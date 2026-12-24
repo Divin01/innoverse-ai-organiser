@@ -8,7 +8,7 @@ import pytest
 from fastapi import HTTPException
 from google.cloud import firestore
 
-from .storage import GuestStorage, Write
+from .mira.storage import GuestStorage, Write
 
 
 def test_guest_transactions():

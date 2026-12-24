@@ -6,8 +6,8 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from .agent import DEFAULT_MODEL, analyse
-from .extraction import Extraction, InvalidDraft, NoteInput, deadline, verified
+from .mira.agent import DEFAULT_MODEL, analyse
+from .mira.extraction import Extraction, InvalidDraft, NoteInput, deadline, verified
 from .main import app
 
 DAY = "2026-12-31"

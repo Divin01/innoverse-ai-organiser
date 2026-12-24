@@ -1,0 +1,12 @@
+.env*
+.venv
+.pytest_cache
+.ruff_cache
+server
+docs
+tests
+*.log
+**/*.pyc
+**/__pycache__
+*adminsdk*.json
+*service-account*.json

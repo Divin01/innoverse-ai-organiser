@@ -1,0 +1,10 @@
+**/__pycache__/**
+*.log
+.env*
+.venv
+test_*.py
+*adminsdk*.json
+*credentials*.json
+*service-account*.json
+.pytest_cache
+.ruff_cache

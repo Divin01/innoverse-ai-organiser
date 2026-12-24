@@ -33,6 +33,7 @@ export async function forward(request: NextRequest, path: "organise" | "workspac
   }
 
   const headers = new Headers({ "Content-Type": "application/json" });
+  if (process.env.MIRA_INTERNAL_KEY) headers.set("x-mira-service", process.env.MIRA_INTERNAL_KEY);
   let guest = request.cookies.get(cookie)?.value;
   if (path === "workspace") {
     if (!guest || !/^[a-f0-9]{64}$/.test(guest)) {

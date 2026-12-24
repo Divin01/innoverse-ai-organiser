@@ -46,8 +46,46 @@ class Extraction(Schema):
     tasks: list[Action] = Field(max_length=60)
 
 
+class Revision(Schema):
+    index: int
+    replacement: Action | None = Field(
+        description="Full corrected task, or null to remove an incorrect task."
+    )
+
+
+class Audit(Schema):
+    revisions: list[Revision] = Field(max_length=60)
+    missed: list[Action] = Field(max_length=60)
+    highlights: list[str] = Field(
+        max_length=3,
+        description="Important decisions, risks or priorities. Each must be one SHORT exact contiguous quote.",
+    )
+
+
 class InvalidDraft(Exception):
     """Model response is incomplete or includes an unsupported passage."""
+
+
+def apply_audit(draft: Extraction, audit: Audit, note: NoteInput) -> dict:
+    changes = {edit.index: edit.replacement for edit in audit.revisions}
+    if len(changes) != len(audit.revisions) or any(
+        i < 0 or i >= len(draft.tasks) for i in changes
+    ):
+        raise InvalidDraft()
+    revised = [changes.get(i, task) for i, task in enumerate(draft.tasks)]
+    tasks = [t for t in revised if t] + audit.missed
+    tasks.sort(key=lambda t: note.text.find(t.excerpt))
+    result = verified(
+        Extraction(title=draft.title, summary=draft.summary, tasks=tasks), note
+    )
+    result["highlights"] = list(
+        dict.fromkeys(
+            quote
+            for quote in audit.highlights
+            if 0 < len(quote) <= 220 and quote in note.text
+        )
+    )
+    return result
 
 
 def deadline(phrase: str, anchor: date) -> str:
@@ -60,6 +98,19 @@ def deadline(phrase: str, anchor: date) -> str:
     offset = {"today": 0, "tonight": 0, "tomorrow": 1, "the day after tomorrow": 2}.get(
         value
     )
+    # A bare weekday means its next occurrence, including the note day itself.
+    weekdays = [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+    ]
+    weekday = value.removeprefix("this ")
+    if weekday in weekdays:
+        offset = (weekdays.index(weekday) - anchor.weekday()) % 7
     days = re.fullmatch(
         r"in (\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten) (day|week)s?",
         value,
@@ -121,10 +172,17 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
                     "unassigned",
                     "unknown",
                 }
-                or re.search(
-                    r"\b(to|for|with|cc)\s+$",
-                    task.excerpt[: match.start()],
-                    re.IGNORECASE,
+                or (
+                    re.search(
+                        r"\b(to|for|with|cc)\s+$",
+                        task.excerpt[: match.start()],
+                        re.IGNORECASE,
+                    )
+                    and not re.match(
+                        r"[,.\s–—-]+(?:he|she|they)\s+(?:will|needs?|has|have|is|are|must|should)\b",
+                        task.excerpt[match.end() :],
+                        re.IGNORECASE,
+                    )
                 )
             ):
                 owner = ""
@@ -135,7 +193,7 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
                 due = deadline(task.due, note.date)
             if not due:
                 checks.append("Check the deadline in the original note.")
-        key = (task.title.casefold(), owner.casefold(), due, task.excerpt)
+        key = (task.title.casefold(), owner.casefold(), due)
         if key in seen:
             continue
         seen.add(key)
