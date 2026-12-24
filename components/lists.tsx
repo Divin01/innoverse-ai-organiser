@@ -1,0 +1,120 @@
+import { useState } from "react";
+import { motion } from "motion/react";
+import { CalendarDays, Check, CheckCircle2, ChevronDown, CircleCheck, Copy, Ellipsis, FileText, Flag, LayoutGrid, List, ListChecks, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { toast } from "sonner";
+import { focusTasks, relative, type Note, type Task } from "@/lib/organiser";
+import { useWorkspace } from "./context";
+import { Empty, IconButton, Options } from "./ui";
+
+function TaskRow({ task }: { task: Task }) {
+  const { update, data, today, editTask, deleteTask, viewNote } = useWorkspace();
+  const project = data.projects.find(p => p.id === task.projectId);
+  const note = data.notes.find(n => n.id === task.noteId);
+  const late = !task.completed && task.date && task.date < today;
+  const done = !!task.completed;
+  const action = task.pinned ? "Unpin task" : "Pin to Today";
+  function change(patch: Partial<Task>) {
+    update(d => ({ ...d, tasks: d.tasks.map(t => t.id === task.id ? { ...t, ...patch } : t) }));
+  }
+  const togglePin = () => change({ pinned: !task.pinned });
+  return <motion.div layout="position" transition={{ duration: .2 }} className={"task-row" + (done ? " done" : "")}>
+    <button role="checkbox" aria-checked={done} aria-label={task.title} className="check-btn" onClick={() => {
+      change({ completed: done ? "" : today });
+      toast(done ? "Task reopened" : "Task completed", { action: { label: "Undo", onClick: () => change({ completed: task.completed }) } });
+    }}><span>{done && <Check size={13} strokeWidth={3}/>}</span></button>
+    <button className="task-title" title={task.title} onClick={() => editTask(task)}>{task.title}</button>
+    <div className="project-col">
+      {project && <span className="tag" data-colour={project.colour} title={project.name}><i/>{project.name}</span>}
+    </div>
+    <button className={"due" + (late ? " late" : "")} onClick={() => editTask(task)} aria-label={"Change due date for " + task.title}>
+      <CalendarDays size={15}/>{relative(task.date, today)}
+    </button>
+    <IconButton icon={Flag} className={"priority" + (task.pinned ? " pinned" : "")} label={action} aria-pressed={task.pinned} onClick={togglePin} size={16}/>
+    <Options label={"Actions for " + task.title} trigger={<Ellipsis size={18}/>} items={[
+      { label: "Edit task", icon: Pencil, action: () => editTask(task) },
+      { label: action, icon: task.pinned ? PinOff : Pin, action: togglePin },
+      ...(note ? [{ label: "View source note", icon: FileText, action: () => viewNote(note) }] : []),
+      { label: "Delete task", icon: Trash2, danger: true, action: () => deleteTask(task) },
+    ]}/>
+  </motion.div>;
+}
+
+export function TaskList({ tasks }: { tasks: Task[] }) {
+  return <div className="task-list">{tasks.map(task => <TaskRow key={task.id} task={task}/>)}</div>;
+}
+
+export function AllTasks({ tasks }: { tasks: Task[] }) {
+  const { today, createTask } = useWorkspace();
+  const [filter, setFilter] = useState("All");
+  const [sort, setSort] = useState("Default order");
+  const visible = filter === "Today" ? focusTasks(tasks, today) : tasks.filter(task => {
+    if (filter === "Completed") return !!task.completed;
+    if (filter === "Open") return !task.completed;
+    return true;
+  });
+  if (sort === "Due date") visible.sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
+  if (sort === "Pinned first") visible.sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  return <>
+    <div className="list-tools">
+      <div className="segmented">
+        {["All", "Today", "Open", "Completed"].map(name => <button key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>{name}</button>)}
+      </div>
+      <Options label="Sort tasks" className="sort" trigger={<>{sort}<ChevronDown size={15}/></>}
+        items={["Default order", "Due date", "Pinned first"].map(order => ({ label: order, selected: order === sort, action: () => setSort(order) }))}/>
+    </div>
+    {visible.length ? <TaskList tasks={visible}/> :
+      <Empty icon={CheckCircle2} title="No tasks here" hint={filter === "Completed" ? "Completed tasks will appear here." : "Add a task or choose another filter."}
+        action="New task" add={() => createTask()}/>}
+  </>;
+}
+
+function NoteCard({ note }: { note: Note }) {
+  const { data, today, viewNote, update } = useWorkspace();
+  const count = data.tasks.filter(t => t.noteId === note.id).length;
+  function remove() {
+    update(d => ({ ...d, notes: d.notes.filter(n => n.id !== note.id) }));
+    toast("Note deleted. Tasks kept.", { action: { label: "Undo", onClick: () => update(d => ({ ...d, notes: [note, ...d.notes] })) } });
+  }
+  return <article className="note-card" data-colour={note.colour}>
+    <div className="note-top">
+      <span className="file-icon"><FileText size={20}/></span>
+      <Options label={"Actions for " + note.title} trigger={<Ellipsis size={19}/>} items={[
+        { label: "Open note", icon: Pencil, action: () => viewNote(note) },
+        { label: "Copy original text", icon: Copy, action: async () => {
+          try { await navigator.clipboard.writeText(note.text); toast.success("Note copied"); }
+          catch { toast.error("Couldn’t access the clipboard. Open the note to copy it."); }
+        } },
+        { label: "Delete note", icon: Trash2, danger: true, action: remove },
+      ]}/>
+    </div>
+    <div className="note-main">
+      <h3><button onClick={() => viewNote(note)}>{note.title}</button></h3>
+      <p>{note.summary || note.text}</p>
+    </div>
+    <div className="note-meta">
+      <time dateTime={note.date}>{relative(note.date, today)}</time><span><ListChecks size={15}/>{count} {count === 1 ? "task" : "tasks"}</span>
+    </div>
+  </article>;
+}
+
+export function Notes({ notes, withTools = false }: { notes: Note[]; withTools?: boolean }) {
+  const { open } = useWorkspace();
+  const [list, setList] = useState(false);
+  const [sort, setSort] = useState("Recently added");
+  const visible = [...notes];
+  if (sort === "Note date") visible.sort((a, b) => b.date.localeCompare(a.date));
+  if (sort === "Title") visible.sort((a, b) => a.title.localeCompare(b.title));
+  return <>
+    {withTools && <div className="list-tools">
+      <Options label="Sort notes" className="sort" align="start" trigger={<>{sort}<ChevronDown size={15}/></>}
+        items={["Recently added", "Note date", "Title"].map(order => ({ label: order, selected: order === sort, action: () => setSort(order) }))}/>
+      <div className="segmented layout-toggle">
+        <IconButton label="Grid view" aria-pressed={!list} icon={LayoutGrid} onClick={() => setList(false)} />
+        <IconButton label="List view" aria-pressed={list} icon={List} onClick={() => setList(true)} />
+      </div>
+    </div>}
+    {visible.length ? <div className={"notes-grid" + (list ? " as-list" : "")}>
+      {visible.map(note => <NoteCard note={note} key={note.id}/>)}
+    </div> : <Empty title="No notes yet" hint="Save a note to see it here." icon={CircleCheck} action="New note" add={() => open({ kind: "compose" })}/>}
+  </>;
+}

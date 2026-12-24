@@ -1,0 +1,134 @@
+import { useState } from "react";
+import { Check, FileText, Flag, Plus, Trash2, X } from "lucide-react";
+import { toast } from "sonner";
+import { colours, newTask, type Editor, type Note, type Project, type Task } from "@/lib/organiser";
+import { useWorkspace } from "./context";
+import { TaskList } from "./lists";
+import { IconButton, ProjectSelect } from "./ui";
+
+function Footer({ save, back, disabled, children }: {
+  save: string; back?: () => void; disabled?: boolean; children?: React.ReactNode;
+}) {
+  const { open } = useWorkspace();
+  return <div className="form-footer">{children}
+    <button type="button" className="secondary push" onClick={back || (() => open(null))}>{back ? "Back" : "Cancel"}</button>
+    <button className="primary" disabled={disabled}>{save}</button>
+  </div>;
+}
+
+export function TaskEditor({ task }: { task: Task }) {
+  const { data, update, open, viewNote, deleteTask } = useWorkspace();
+  const [form, set] = useState(task);
+  const exists = data.tasks.some(t => t.id === form.id);
+  const note = data.notes.find(n => n.id === task.noteId);
+  return <form className="form" onSubmit={e => {
+    e.preventDefault();
+    const value = { ...form, title: form.title.trim(), owner: form.owner.trim() };
+    update(d => ({ ...d, tasks: exists ? d.tasks.map(t => t.id === task.id ? value : t) : [value, ...d.tasks] }));
+    open(null);
+    toast.success(exists ? "Task updated" : "Task added");
+  }}>
+    <label>Task<input autoFocus required maxLength={300} placeholder="What needs doing?" value={form.title} onChange={e => set({ ...form, title: e.target.value })}/></label>
+    <div className="form-row">
+      <label>Owner<input placeholder="Unassigned" maxLength={80} value={form.owner} onChange={e => set({ ...form, owner: e.target.value })}/></label>
+      <label>Due date<input type="date" value={form.date} onChange={e => set({ ...form, date: e.target.value })}/></label>
+    </div>
+    <ProjectSelect value={form.projectId} onChange={projectId => set({ ...form, projectId })}/>
+    <button type="button" className="pin-button" aria-pressed={form.pinned} onClick={() => set({ ...form, pinned: !form.pinned })}>
+      <Flag size={17}/> Pin to Today {form.pinned && <Check size={16}/>}
+    </button>
+    {note && <button type="button" className="source" onClick={() => viewNote(note)}><FileText size={16}/>Source · {note.title}</button>}
+    <Footer save={exists ? "Save changes" : "Add task"} disabled={!form.title.trim()}>
+      {exists && <IconButton label="Delete task" icon={Trash2} className="danger" onClick={() => { deleteTask(task); open(null); }}/>}
+    </Footer>
+  </form>;
+}
+
+export function ProjectEditor({ project }: { project: Project }) {
+  const { data, update, navigate, open } = useWorkspace();
+  const [form, set] = useState(project);
+  const [confirm, setConfirm] = useState(false);
+  const exists = data.projects.some(p => p.id === form.id);
+  const duplicate = data.projects.some(p => p.id !== form.id && p.name.toLowerCase() === form.name.trim().toLowerCase());
+  return <form className="form" onSubmit={e => {
+    e.preventDefault();
+    const value = { ...form, name: form.name.trim() };
+    update(d => ({ ...d, projects: exists ? d.projects.map(p => p.id === project.id ? value : p) : [...d.projects, value] }));
+    open(null);
+    navigate("Project", project.id);
+  }}>
+    <label>Project name<input autoFocus required placeholder="Project name" maxLength={40} value={form.name} onChange={e => set({ ...form, name: e.target.value })}/></label>
+    {duplicate && <p className="danger">This project name is already in use.</p>}
+    <fieldset><legend>Folder colour</legend><div className="colours">
+      {colours.map(colour => <button type="button" aria-label={colour} aria-pressed={form.colour === colour} data-colour={colour}
+        key={colour} onClick={() => set({ ...form, colour })}>{form.colour === colour && <Check size={18} />}</button>)}
+    </div></fieldset>
+    {confirm && <div className="notice">This will remove the folder and keep its notes and tasks.
+      <button type="button" className="danger" onClick={() => {
+        const clear = <T extends Task | Note,>(item: T) => item.projectId === project.id ? { ...item, projectId: "" } : item;
+        update(d => ({ ...d, projects: d.projects.filter(p => p.id !== project.id), notes: d.notes.map(clear), tasks: d.tasks.map(clear) }));
+        navigate("Home");
+        toast("Project removed");
+      }}>Remove project</button>
+    </div>}
+    <Footer save={exists ? "Save changes" : "Create project"} disabled={duplicate || !form.name.trim()}>
+      {exists && <IconButton label="Delete project" className="danger" icon={Trash2} onClick={() => setConfirm(!confirm)}/>}
+    </Footer>
+  </form>;
+}
+
+type Review = Extract<Editor, { kind: "review" }>;
+export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
+  const { data, update, today, open, setDraft, setAnchor, editTask } = useWorkspace();
+  const [form, set] = useState(note);
+  const [tasks, setTasks] = useState(review?.tasks || []);
+  const related = data.tasks.filter(t => t.noteId === note.id);
+  function changeTask(id: string, patch: Partial<Task>) {
+    setTasks(items => items.map(t => t.id === id ? { ...t, ...patch } : t));
+  }
+  function add() {
+    const task = { ...newTask(form.projectId), noteId: note.id };
+    if (review) setTasks([...tasks, task]);
+    else editTask(task);
+  }
+  function back() { open(review?.fromHome ? null : { kind: "compose" }); }
+  return <form className="form" onSubmit={e => {
+    e.preventDefault();
+    const colour = data.projects.find(p => p.id === form.projectId)?.colour || (review ? colours[data.notes.length % colours.length] : note.colour);
+    const value = { ...form, title: form.title.trim(), summary: form.summary.trim(), colour };
+    if (review) {
+      const actions = tasks.map(t => ({ ...t, title: t.title.trim(), owner: t.owner.trim(), projectId: form.projectId }));
+      update(d => d.notes.some(n => n.id === value.id) ? d : { ...d, notes: [value, ...d.notes], tasks: [...actions, ...d.tasks] });
+      setDraft("");
+      setAnchor(today);
+      toast.success("Note saved" + (actions.length ? " with " + actions.length + (actions.length === 1 ? " task" : " tasks") : ""));
+    } else {
+      update(d => ({ ...d, notes: d.notes.map(n => n.id === value.id ? value : n) }));
+      toast.success("Note updated");
+    }
+    open(null);
+  }}>
+    {review && <p className="notice"><strong>Local preview</strong> · Simple rules picked out possible tasks. Check the summary, names and dates before saving. AI is not connected yet.</p>}
+    <label>Title<input required maxLength={120} value={form.title} onChange={e => set({ ...form, title: e.target.value })}/></label>
+    <div className="form-row">
+      <ProjectSelect value={form.projectId} onChange={projectId => set({ ...form, projectId })}/>
+      <label>Note date<input type="date" required readOnly={!!review} value={form.date} onChange={e => set({ ...form, date: e.target.value })}/></label>
+    </div>
+    <label>Summary<textarea rows={3} value={form.summary} onChange={e => set({ ...form, summary: e.target.value })}/></label>
+    <details><summary>Original note</summary><p className="original">{form.text}</p></details>
+    <div className="section-heading"><h3>Action items</h3>
+      <button className="small-link push" type="button" onClick={add}><Plus size={15}/>Add task</button>
+    </div>
+    {review ? tasks.map((t, i) => <div key={t.id} className="action-draft">
+      <div className="action-title"><input aria-label={"Task " + (i + 1)} placeholder="Describe the task" value={t.title} required onChange={e => changeTask(t.id, { title: e.target.value })}/>
+        <IconButton label={"Remove task " + (i + 1)} icon={X} onClick={() => setTasks(tasks.filter(other => t.id !== other.id))}/>
+      </div>
+      <div className="form-row">
+        <label>Owner<input placeholder="Unassigned" value={t.owner} onChange={e => changeTask(t.id, { owner: e.target.value })}/></label>
+        <label>Due date<input type="date" value={t.date} onChange={e => changeTask(t.id, { date: e.target.value })}/></label>
+      </div>
+    </div>) : <TaskList tasks={related}/>}
+    {!(review ? tasks : related).length && <p className="subtle">No action items. You can save the note on its own.</p>}
+    <Footer save={review ? "Save note" : "Save changes"} back={review ? back : undefined} disabled={!form.title.trim() || tasks.some(t => !t.title.trim())}/>
+  </form>;
+}
