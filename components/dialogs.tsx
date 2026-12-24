@@ -45,17 +45,19 @@ function Settings() {
     open(null);
     toast.success("Workspace settings saved");
   }}>
+    <div className="form-fields">
     <label>Display name<input value={name} maxLength={50} required onChange={e => setName(e.target.value)}/></label>
     <label className="toggle"><input type="checkbox" checked={dark} onChange={e => setDark(e.target.checked)}/>Dark mode</label>
     {hasExamples && <label className="toggle"><input type="checkbox" checked={remove} onChange={e => setRemove(e.target.checked)}/>Remove example notes and tasks when saving</label>}
     <p className="notice">This workspace is saved in this browser on this device. Clearing site data removes your notes and tasks.</p>
+    </div>
     <div className="form-footer"><button className="secondary push" type="button" onClick={() => open(null)}>Cancel</button>
       <button disabled={!name.trim()} className="primary">Save changes</button></div>
   </form>;
 }
 
 function Help() {
-  return <div className="form">
+  return <div className="form-fields help-body">
     <p className="help-text">Paste notes or attach a text file, then choose <b>Organise</b>. Review each suggested task and save. This preview uses simple text rules on your device. Turn on the flag beside a task to keep it in Today.</p>
     <div className="result-list">
       {[["Search", "Ctrl / ⌘ K"], ["New note", "N"], ["New task", "T"], ["Organise note", "Ctrl / ⌘ Enter"], ["Help", "?"], ["Close a window", "Esc"]].map(([title, key]) =>
@@ -108,7 +110,7 @@ export function WorkspaceDialog({ editor }: { editor: Editor }) {
           <IconButton icon={X} label="Close" onClick={() => open(null)}/>
         </div>
         {drawer && <Dialog.Description className="visually-hidden">Workspace menu</Dialog.Description>}
-        {body()}
+        <div className="dialog-content">{body()}</div>
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;

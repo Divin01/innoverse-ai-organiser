@@ -35,7 +35,7 @@ Search with **Ctrl / Cmd K**. Outside text fields, **N** creates a note, **T** c
 
 - **Check before saving.** Every suggested task carries its original sentence. This makes an incorrect name or date easier to spot before it reaches the task list.
 - **Keep priorities personal.** Flags bring even undated work into Today. The user decides which items deserve attention.
-- **Adapt to the screen.** Desktop uses a collapsible sidebar. On smaller screens, task metadata moves below the title and primary navigation moves within thumb reach.
+- **Adapt to the screen.** Desktop uses a collapsible sidebar. Home fits the viewport, with the greeting in the content and only the date toolbar fixed above it. Long task lists scroll within their panel. On phones, recent notes swipe horizontally and primary navigation moves within thumb reach. Other pages scroll below their fixed headers. Modal titles and form actions stay visible while fields scroll.
 - **Keep the preview self-contained.** Next.js and TypeScript handle the interface. Radix UI provides dialogs and menus, Lucide provides icons, Motion animates task movement and Sonner provides undo feedback. Figtree and the landscape artwork ship with the app.
 - **Save locally.** Browser storage keeps notes, projects, tasks and settings on this device for this site. Clearing site data removes them. Data does not sync between devices. The calendar follows the device's local date.
 
@@ -49,7 +49,7 @@ The [three built-in samples](lib/organiser.ts) are available in the composer. Th
 | Voice-note transcript | Two tasks appear. The mention of Leo as a recipient does not assign him a task. |
 | Project catch-up | Two actions remain unassigned and undated. A tentative colour change is excluded. |
 
-Chromium checks covered desktop and mobile layouts, saving and reloading, editing tasks within a note, project creation, calendar navigation, search, and light and dark themes.
+Chromium checks covered desktop and mobile layouts, saving and reloading, editing tasks within a note, project creation, calendar navigation, search, and light and dark themes. Scrolling was checked on the production build at six viewport sizes from 320 pixels wide through desktop, including landscape. WebKit checks also confirmed fixed page and modal controls on phone layouts.
 
 ## How AI helped during development
 

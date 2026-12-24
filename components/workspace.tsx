@@ -61,7 +61,6 @@ function CurrentWorkspace() {
     setScreen(next);
     setProjectId(id);
     open(null);
-    window.scrollTo(0, 0);
   }, []);
   const createTask = useCallback((date?: string) => {
     open({ kind: "task", task: newTask(projectId, date ?? today) });

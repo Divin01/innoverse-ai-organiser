@@ -1,11 +1,16 @@
 @media (min-width: 901px) and (max-height: 850px) {
-  .toolbar { height: 70px }
+  :root { --header-height: 70px }
   .greeting { margin-block: 5px 21px }
   .composer:not(.expanded) textarea { min-height: 56px }
   section { margin-top: 26px }
   .section-heading { margin-bottom: 11px }
   .task-row { min-height: 54px }
   .sky { height: 314px }
+  .container.dashboard { gap: 18px; grid-template-rows: auto auto minmax(0, 1fr) minmax(0, 186px); padding-bottom: 18px }
+  .dashboard .greeting { margin-top: 5px }
+  .dashboard .note-card { gap: 7px; padding: 12px }
+  .dashboard .note-top .file-icon { height: 28px; width: 28px }
+  .dashboard .note-card p { font-size: 13px; -webkit-line-clamp: 1 }
 }
 @media (min-width: 1600px) {
   .sky svg { width: min(100%,1550px); display: block; margin-left: auto }
@@ -22,8 +27,9 @@
   .shell > .sidebar { display: none }
   main { margin-left: 0; transition: none; padding-bottom: calc(66px + env(safe-area-inset-bottom)) }
   .mobile-only { display: inline-flex }
+  body [data-sonner-toaster][data-y-position="bottom"] { bottom: calc(82px + env(safe-area-inset-bottom, 0px)) }
   .toolbar > .mobile-only { margin-left: -7px; margin-right: 8px }
-  .toolbar { height: 70px }
+  :root { --header-height: 70px }
   .toolbar-actions { gap: 6px }
   .mobile-nav {
     display: flex; position: fixed; z-index: 5; inset: auto 0 0; background: color-mix(in srgb, var(--paper) 95%, transparent);
@@ -37,6 +43,13 @@
   .nav-bottom { padding-bottom: env(safe-area-inset-bottom) }
   .brand-row { padding-top: env(safe-area-inset-top) }
   .toolbar-actions .icon-btn { height: 35px; width: 35px }
+  .container.dashboard { gap: 18px; grid-template-rows: auto auto minmax(0, 1fr) minmax(0, 204px); padding-bottom: 16px }
+  .dashboard .greeting { margin: 10px 0 0 }
+  .dashboard .notes-grid { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 100%; gap: 12px }
+  .home-notes .dashboard-panel { overflow-y: hidden; scrollbar-gutter: auto; scroll-snap-type: x mandatory }
+  .home-notes .dashboard-panel:has(.empty) { overflow-y: auto }
+  .home-notes .note-card { scroll-snap-align: start }
+  .dashboard .note-card p { -webkit-line-clamp: 1 }
 }
 @media (max-width: 710px) {
   :root { --gutter: 20px }
@@ -69,14 +82,13 @@
   .calendar-grid button { min-height: 43px }
   .form input:not([type=checkbox]), .form select, .form textarea, .search-field input { font-size: 16px }
   .section-heading h2 { font-size: 19px }
-  .dialog { padding: 18px; max-height: 93dvh }
-  .dialog.review .form-footer, .dialog.note .form-footer { bottom: -18px; padding-bottom: 18px; margin-bottom: -18px }
+  .dialog { --dialog-padding: 18px; max-height: min(93dvh, calc(100dvh - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px) - 20px)) }
   .segmented button { padding: 7px 11px; font-size: 13px }
   .sort { padding: 6px; font-size: 13px }
 }
 @media (max-width: 540px) {
   :root { --gutter: 16px }
-  .toolbar { height: 61px }
+  :root { --header-height: 61px }
   .toolbar > .mobile-only { margin-right: 2px }
   .date-label { font-size: 13px; color: var(--body); gap: 4px }
   .date-label svg, .toolbar-actions button:nth-child(2) { display: none }
@@ -117,6 +129,11 @@
   .form-footer { gap: 7px }
   .form-footer button { padding-inline: 12px }
   .form-footer .icon-btn { padding: 0 }
+  .container.dashboard { gap: 16px; grid-template-rows: auto auto minmax(0, 1fr) minmax(0, 192px); padding-bottom: 12px }
+  .dashboard .greeting { margin: 10px 0 0 }
+  .dashboard .note-card { padding: 12px; gap: 7px }
+  .dashboard .note-top .file-icon { width: 28px; height: 28px }
+  .dashboard .note-card p { font-size: 13px; line-height: 1.4 }
 }
 @media (max-width: 365px) {
   .tool-divider { display: none }
@@ -130,4 +147,45 @@
   .project-col { margin-left: 78px }
   .project-col .tag { padding-inline: 5px; font-size: 11px }
   .tag i { display: none }
+}
+@media (max-height: 520px) {
+  .brand-row { min-height: 60px }
+  .nav-body { padding-block: 12px }
+  .nav-bottom { padding-top: 4px }
+  .nav-bottom .nav-link { height: 34px }
+  .profile { margin-top: 6px; padding-block: 12px }
+  .dialog-title { padding-block: 12px }
+  .form-footer { padding-block: 10px }
+}
+@media (max-height: 720px) {
+  .container.dashboard { gap: 12px; grid-template-rows: auto auto minmax(0, 1fr) minmax(0, 96px); padding-bottom: 12px }
+  .dashboard .greeting { margin: 0 }
+  .dashboard .greeting h1 { font-size: 26px }
+  .dashboard .greeting p { font-size: 14px; margin-top: 4px }
+  .dashboard .section-heading { margin-bottom: 6px }
+  .dashboard .note-card { padding: 9px 11px; display: grid; grid-template-columns: 29px minmax(0, 1fr); gap: 0 9px }
+  .dashboard .note-top .icon-btn { display: none }
+  .dashboard .note-card p { display: none }
+  .dashboard .note-main { align-self: center }
+  .dashboard .note-card h3 { font-size: 14px }
+  .dashboard .note-meta { grid-column: 2; justify-content: flex-start; gap: 15px; font-size: 11.5px }
+  .dashboard .note-top { grid-row: 1 / 3 }
+}
+@media (max-height: 520px) and (min-width: 600px) {
+  .container.dashboard { grid-template-columns: minmax(0,1fr) minmax(0,1fr); grid-template-rows: auto minmax(0,1fr) minmax(0,1fr); gap: 10px 18px }
+  .dashboard .greeting { grid-column: 1 / -1 }
+  .dashboard > .composer { grid-column: 1; grid-row: 2 / 4; display: flex; flex-direction: column; min-height: 0 }
+  .dashboard .writing { flex: 1; min-height: 0; overflow: hidden }
+  .dashboard .writing textarea { min-height: 0; height: 100% }
+  .dashboard .composer-tools { flex-shrink: 0; flex-wrap: wrap }
+  .dashboard > section { grid-column: 2 }
+  .dashboard .home-tasks { grid-row: 2 }
+  .dashboard .home-notes { grid-row: 3 }
+  .dashboard .section-heading h2 { font-size: 16px }
+  .dashboard .task-row { grid-template-columns: 24px minmax(0,1fr) 30px 28px; grid-template-rows: auto; min-height: 42px; padding: 0; gap: 4px }
+  .dashboard .task-title { grid-column: 2; grid-row: 1; font-size: 13px; white-space: nowrap }
+  .dashboard .task-row .check-btn { grid-column: 1; grid-row: 1 }
+  .dashboard .task-row .priority { grid-column: 3; grid-row: 1 }
+  .dashboard .task-row > .icon-btn:last-child { grid-column: 4; grid-row: 1 }
+  .dashboard .project-col, .dashboard .due { display: none }
 }

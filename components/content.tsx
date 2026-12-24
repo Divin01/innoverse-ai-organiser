@@ -51,18 +51,25 @@ function Calendar() {
   </>;
 }
 
+function HomeHeading({ hour }: { hour: number }) {
+  const { data, today } = useWorkspace();
+  const focus = focusTasks(data.tasks, today);
+  const pending = focus.filter(t => !t.completed).length;
+  const greeting = hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening";
+  return <div className="greeting">
+      <h1>Good {greeting}, {data.name.split(" ")[0]}</h1>
+      <p>{pending ? <>You have <strong>{pending} {pending === 1 ? "task" : "tasks"}</strong> left for today.</> : "You're all caught up for today."}</p>
+    </div>;
+}
+
 function Home({ hour }: { hour: number }) {
   const { data, today, navigate, createTask } = useWorkspace();
   const focus = focusTasks(data.tasks, today);
   const pending = focus.filter(t => !t.completed).length;
-  const greeting = hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening";
   return <>
-    <header className="greeting">
-      <h1>Good {greeting}, {data.name.split(" ")[0]}</h1>
-      <p>{pending ? <>You have <strong>{pending} {pending === 1 ? "task" : "tasks"}</strong> left for today.</> : "You're all caught up for today."}</p>
-    </header>
+    <HomeHeading hour={hour}/>
     <Composer/>
-    <section>
+    <section className="home-tasks">
       <div className="section-heading">
         <h2>Today’s tasks</h2>
         {focus.length > 0 && <span className="progress" title={`${focus.length - pending} of ${focus.length} complete`}>
@@ -75,23 +82,26 @@ function Home({ hour }: { hour: number }) {
         <IconButton icon={Plus} size={18} label="Add task" onClick={() => createTask()}/>
         <button className="small-link push" onClick={() => navigate("My tasks")}>View all <ArrowRight size={16}/></button>
       </div>
-      {focus.length ? <TaskList tasks={focus}/> :
-        <Empty icon={CheckCircle2} title="Your day is clear" hint="Pin a task or set a deadline to see it here." action="New task" add={() => createTask()}/>}
+      <div className="dashboard-panel" role="region" aria-label="Today's tasks" tabIndex={0}>
+        {focus.length ? <TaskList tasks={focus}/> :
+          <Empty icon={CheckCircle2} title="Your day is clear" hint="Pin a task or set a deadline to see it here." action="New task" add={() => createTask()}/>}
+      </div>
     </section>
-    <section>
+    <section className="home-notes">
       <div className="section-heading">
         <h2>Recent notes</h2>
         <button className="small-link push" onClick={() => navigate("Notes")}>View all <ArrowRight size={16}/></button>
       </div>
-      <Notes notes={data.notes.slice(0, 3)}/>
+      <div className="dashboard-panel" role="region" aria-label="Recent notes" tabIndex={0}>
+        <Notes notes={data.notes.slice(0, 3)}/>
+      </div>
     </section>
   </>;
 }
 
-function Library() {
-  const { data, screen, project, open, createTask, editProject } = useWorkspace();
-  return <>
-    <div className="page-heading">
+function LibraryHeading() {
+  const { screen, project, open, createTask, editProject } = useWorkspace();
+  return <div className="page-heading">
       <h1>{project?.name ?? screen}</h1>
       {project && <IconButton icon={Pencil} label="Edit project" size={16} onClick={() => editProject(project)}/>}
       <div className="push page-actions">
@@ -100,7 +110,12 @@ function Library() {
           <Plus size={18}/>{screen === "Notes" ? "New note" : "New task"}
         </button>}
       </div>
-    </div>
+    </div>;
+}
+
+function Library() {
+  const { data, screen, project } = useWorkspace();
+  return <>
     {screen === "My tasks" && <AllTasks tasks={data.tasks}/>}
     {screen === "Notes" && <Notes notes={data.notes} withTools/>}
     {screen === "Calendar" && <Calendar/>}
@@ -117,8 +132,9 @@ export function Content({ hour }: { hour: number }) {
   const home = screen === "Home";
   return <div className={home ? "home" : "library"}>
     {home && <Landscape/>}
-    <div className="container">
-      <div className="toolbar">
+    <header className="workspace-header">
+      <div className="container">
+        <div className="toolbar">
         <IconButton className="mobile-only" icon={Menu} label="Open menu" onClick={() => open({ kind: "navigation" })}/>
         <button className="date-label" onClick={() => navigate("Calendar")}><CalendarDays size={17}/>{pretty(today, fullDate)}</button>
         <div className="toolbar-actions push">
@@ -127,10 +143,22 @@ export function Content({ hour }: { hour: number }) {
           <IconButton icon={Bell} label="Notifications" className={data.tasks.some(t => !t.completed && t.date && t.date <= today) ? "has-alert" : ""}
             onClick={() => open({ kind: "notifications" })}/>
         </div>
+        </div>
+        {!home && <LibraryHeading/>}
       </div>
-      <motion.div initial={{ opacity: .4, y: 3 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }}>
-        {home ? <Home hour={hour}/> : <Library/>}
-      </motion.div>
-    </div>
+    </header>
+    {home ?
+      <div className="home-content">
+        <motion.div className="container dashboard" initial={{ opacity: .4, y: 3 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }}>
+          <Home hour={hour}/>
+        </motion.div>
+      </div> :
+      <div className="workspace-scroll" role="region" aria-label="Workspace content" tabIndex={0}>
+        <div className="container">
+          <motion.div initial={{ opacity: .4, y: 3 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }}>
+            <Library/>
+          </motion.div>
+        </div>
+      </div>}
   </div>;
 }

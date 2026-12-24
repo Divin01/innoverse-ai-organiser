@@ -1,4 +1,23 @@
-.home { position: relative; isolation: isolate }
+.home, .library { position: relative; isolation: isolate; height: 100%; display: flex; flex-direction: column; min-height: 0 }
+.workspace-header { flex-shrink: 0; padding-top: env(safe-area-inset-top, 0px); position: relative; z-index: 2; scrollbar-gutter: stable; overflow: hidden }
+.workspace-header > .container { padding-bottom: 0 }
+.workspace-scroll { flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: none; scrollbar-gutter: stable; scroll-padding-block: 16px }
+.workspace-scroll:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px }
+.home-content { flex: 1; min-height: 0; overflow: hidden }
+.container.dashboard { width: 100%; height: 100%; display: grid; grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr) minmax(0, 216px); gap: 24px; padding-bottom: 24px }
+.dashboard > * { min-width: 0 }
+.dashboard .greeting { margin: 9px 0 0 }
+.dashboard > section { display: flex; flex-direction: column; min-height: 0; margin: 0 }
+.dashboard .section-heading { flex-shrink: 0; margin-bottom: 12px }
+.dashboard-panel { min-height: 0; overflow: auto; overscroll-behavior: none; scrollbar-gutter: stable; border-radius: 16px }
+.dashboard-panel:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px }
+.home-tasks .dashboard-panel { border: 1px solid var(--line); background: var(--paper) }
+.home-tasks .task-list:not(:empty) { border: 0; border-radius: 0; box-shadow: none }
+.dashboard .notes-grid { height: 100% }
+.dashboard .note-card { min-height: 0; height: 100%; gap: 8px; padding: 14px }
+.dashboard .note-top .file-icon { width: 28px; height: 28px }
+.dashboard .note-main { min-height: 0; overflow: hidden }
+.dashboard .note-card p { min-height: 0; line-height: 1.4 }
 .sky { position: absolute; z-index: -1; inset: 0 0 auto; height: 340px; overflow: hidden; pointer-events: none; mask-image: linear-gradient(black 46%, transparent 99%) }
 .sky svg { width: 100%; height: 100% }
 [data-theme="dark"] .sky { background: #251956 }
@@ -6,7 +25,7 @@
 [data-theme="dark"] .sky { mask-image: linear-gradient(black 28%, transparent 93%) }
 .container { max-width: 1260px; padding: 0 var(--gutter) 50px; margin: auto }
 .toolbar, .toolbar-actions, .date-label, .writing, .composer-tools, .section-heading, .list-tools, .page-heading, .page-actions, .segmented, .note-meta, .note-top { display: flex; align-items: center }
-.toolbar { height: 79px }
+.toolbar { height: var(--header-height) }
 .toolbar-actions { gap: 10px }
 .toolbar-actions .icon-btn { width: 38px; height: 38px; background: color-mix(in srgb, var(--paper) 76%, transparent); border: 1px solid #7b73a21a; color: var(--body); border-radius: 50%; position: relative; box-shadow: 0 1px 4px #29214c06 }
 .toolbar-actions .icon-btn:hover { background: var(--paper) }

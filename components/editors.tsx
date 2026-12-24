@@ -28,6 +28,7 @@ export function TaskEditor({ task }: { task: Task }) {
     open(null);
     toast.success(exists ? "Task updated" : "Task added");
   }}>
+    <div className="form-fields">
     <label>Task<input autoFocus required maxLength={300} placeholder="What needs doing?" value={form.title} onChange={e => set({ ...form, title: e.target.value })}/></label>
     <div className="form-row">
       <label>Owner<input placeholder="Unassigned" maxLength={80} value={form.owner} onChange={e => set({ ...form, owner: e.target.value })}/></label>
@@ -41,6 +42,7 @@ export function TaskEditor({ task }: { task: Task }) {
       <button type="button" className="source" onClick={() => viewNote(note)}><FileText size={16}/>Source · {note.title}</button>
       {task.excerpt && <blockquote>{task.excerpt}</blockquote>}
     </div>}
+    </div>
     <Footer save={exists ? "Save changes" : "Add task"} disabled={!form.title.trim()}>
       {exists && <IconButton label="Delete task" icon={Trash2} className="danger" onClick={() => { deleteTask(task); open(null); }}/>}
     </Footer>
@@ -60,6 +62,7 @@ export function ProjectEditor({ project }: { project: Project }) {
     open(null);
     navigate("Project", project.id);
   }}>
+    <div className="form-fields">
     <label>Project name<input autoFocus required placeholder="Project name" maxLength={40} value={form.name} onChange={e => set({ ...form, name: e.target.value })}/></label>
     {duplicate && <p className="danger">This project name is already in use.</p>}
     <fieldset><legend>Folder colour</legend><div className="colours">
@@ -74,6 +77,7 @@ export function ProjectEditor({ project }: { project: Project }) {
         toast("Project removed");
       }}>Remove project</button>
     </div>}
+    </div>
     <Footer save={exists ? "Save changes" : "Create project"} disabled={duplicate || !form.name.trim()}>
       {exists && <IconButton label="Delete project" className="danger" icon={Trash2} onClick={() => setConfirm(!confirm)}/>}
     </Footer>
@@ -111,6 +115,7 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     }
     open(null);
   }}>
+    <div className="form-fields">
     {review && <p className="notice"><strong>Local preview</strong> · Simple rules picked out possible tasks. Check the summary, names and dates before saving. AI is not connected yet.</p>}
     <label>Title<input required maxLength={120} value={form.title} onChange={e => set({ ...form, title: e.target.value })}/></label>
     <div className="form-row">
@@ -133,6 +138,7 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
       </div>
     </div>) : <TaskList tasks={related}/>}
     {!(review ? tasks : related).length && <p className="subtle">No action items. You can save the note on its own.</p>}
+    </div>
     <Footer save={review ? "Save note" : "Save changes"} back={review ? back : undefined} disabled={!form.title.trim() || tasks.some(t => !t.title.trim())}/>
   </form>;
 }
