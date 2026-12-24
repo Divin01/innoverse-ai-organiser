@@ -1,6 +1,6 @@
 # Requirements
 
-Status: planning only, prepared on 24 December 2026. Nothing below is implemented yet.
+Status: planning only, prepared on 24 December 2026. Nothing below is implemented yet. Language, framework, storage technology and AI model will be decided later; the requirements do not depend on a specific stack.
 
 ## Source and deadline
 
@@ -37,7 +37,7 @@ These are our design choices, rather than additional requirements from the emplo
 | P6 | Use a confirmed note date for clear relative dates; flag ambiguous wording for review. | A historical note saying tomorrow is interpreted from its note date, not the processing date. |
 | P7 | Preserve the user's input when the model fails. Prevent duplicate saves from repeated clicks or UI reruns. | Timeout, invalid output and repeated-save checks do not lose text or create partial/duplicate records. |
 
-The initial app is a single-user organiser run locally. It will use Africa/Johannesburg for the Today boundary and date-only deadlines. A summary with zero actions is a valid result.
+The proposed initial app is a single-user organiser run locally. Use Africa/Johannesburg for the Today boundary and date-only deadlines. A summary with zero actions is a valid result. Before implementation, choose a real personal workflow to guide the examples and interface.
 
 ## Planned sample coverage
 
@@ -54,3 +54,5 @@ Also check empty input, a note with no actions, an invalid calendar date, model 
 Audio capture, accounts, team collaboration, calendar integrations, reminders, document upload and chat over past notes are deferred. They are not needed to meet the brief. Local execution is the initial delivery route; hosting can follow if time remains.
 
 The reviewer assesses problem solving, useful creativity, checked use of AI, clear and honest communication, and working software. The proposed Today view supplies a small creative feature while leaving time for reliable extraction and persistence.
+
+Prepare evidence against each criterion and practise explaining the actual implementation and tradeoffs. See the [README assessment table](../README.md#evidence-for-the-assessment). Decisions, tests and AI-error examples should describe observed work; do not invent achievements or claim incomplete features.
