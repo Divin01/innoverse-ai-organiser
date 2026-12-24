@@ -12,7 +12,7 @@ function Links({ mobile = false }: { mobile?: boolean }) {
   const { data, navigate, screen } = useWorkspace();
   const count = data.tasks.filter(t => !t.completed).length;
   return pages.map(([name, Icon]) => <button key={name} onClick={() => navigate(name)}
-    title={name} aria-label={name} aria-current={screen === name ? "page" : undefined} className="nav-link">
+    title={name} aria-label={mobile && name === "My tasks" ? "Tasks" : name} aria-current={screen === name ? "page" : undefined} className="nav-link">
     <Icon size={20} /><span>{mobile && name === "My tasks" ? "Tasks" : name}</span>
     {!mobile && name === "My tasks" && count > 0 && <small>{count}</small>}
   </button>);

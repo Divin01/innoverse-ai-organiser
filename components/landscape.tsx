@@ -36,7 +36,7 @@ export default function Landscape() {
         <path d="M760 78q43-9 57-21 23-12 46 0 18-15 39-7 17 6 20 13 22-4 32 6l48 4z"/>
         <path d="M593 111q32-10 61-3l53 3zm160 1 35-5 58 4z"/>
       </g>
-      <circle cx="714" cy="119" r="34" fill="#fffbdd"/>
+      <ellipse className="sun" cx="714" cy="119" rx="34" ry="34" fill="#fffbdd"/>
       <path fill="#dfc8e5" d="m0 140 238-58 175 26 48-4 57 21 36-12 39 9 42-1 37 10 16-4 35 7 39-10 55-3 23-17 15 3 32-10 22 7 32-5 91 38v210H0Z"/>
       <path fill="#cbbcec" d="m0 176 347-66 54 8 73-26 39 16 28-1 37 17 34 4 55 25 14-2 51 15 60 8 228-13v190H0Z"/>
       <path fill="#bcaee8" d="m1020 92-33-13-37 17-29 6-35 12-30-3-43 20-21 3-42 18-35 6-33 14-90 9v180h428z"/>
@@ -54,7 +54,7 @@ export default function Landscape() {
         <use href="#pine" x="913" y="102" width="42" height="108"/><use href="#pine" x="958" y="74" width="54" height="123"/>
         <use href="#pine" x="990" y="103" width="41" height="98"/><use href="#pine" x="863" y="140" width="34" height="88"/>
       </g>
-      <g fill="none" stroke="#625487" strokeWidth="1.7" strokeLinecap="round">
+      <g className="birds" fill="none" stroke="#625487" strokeWidth="1.7" strokeLinecap="round">
         <path d="M597 87q6 0 9 4 1-5 8-7M620 73q5-1 8 3 2-4 7-5M633 91q4 0 6 3 1-3 5-4"/>
       </g>
       <rect width="1020" height="346" fill="url(#mist)" />

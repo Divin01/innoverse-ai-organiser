@@ -1,12 +1,12 @@
 # Requirements
 
-Status: planning only, prepared on 24 December 2026. Nothing below is implemented yet. Language, framework, storage technology and AI model will be decided later; the requirements do not depend on a specific stack.
+The Next.js interface and local preview are implemented. The AI model and server integration remain open. See the [current status](../README.md) and [build plan](BUILD_PLAN.md).
 
 ## Source and deadline
 
 The source is The Innoverse's [Junior Developer job specification](https://drive.google.com/file/d/19c9WmmrszBCQUftDWaZ2lfkShlERLypU/view), section 6 on page 3, with assessment criteria on page 4.
 
-The supplied recruitment email asks for a new application by **Friday 8 January 2027**, using the same email address as the previous application. It does not specify a closing time. The application requires a CV PDF, GitHub profile link and completed project link. Resubmitting the application is a later step, outside the current repository setup.
+The supplied recruitment email asks for a new application by **Friday 8 January 2027**, using the same email address as the previous application. It does not specify a closing time. The application requires a CV PDF, GitHub profile link and completed project link.
 
 ## Required by the brief
 
@@ -23,36 +23,36 @@ The supplied recruitment email asks for a new application by **Friday 8 January 
 
 Any language, framework and AI model are allowed. Free options are acceptable. The suggested effort is six to eight hours. A demo video of up to three minutes is optional.
 
-## Proposed product scope
+## Product design and acceptance checks
 
-These are our design choices, rather than additional requirements from the employer.
+These checks describe Mira’s design choices. Model accuracy and failure handling still need verification with the future service.
 
 | ID | Proposed behaviour | Acceptance check |
 | --- | --- | --- |
 | P1 | Add a note with text and a visible note date; review the summary and editable tasks before saving. | Corrections survive saving; processing alone does not create tasks. |
 | P2 | Store original notes, summaries and related tasks persistently. | Save two notes, restart the app and recover both sets of tasks and their source notes. |
-| P3 | Offer a Today view alongside All tasks and Done. Today includes overdue, due-today and manually pinned open tasks. All tasks includes undated work. | No task is lost because its due date is missing. Completed tasks leave the open views. |
+| P3 | Offer a Today view alongside All tasks and Done. Today includes overdue, due-today and manually pinned open tasks. All tasks includes undated work. | No task is lost because its due date is missing. The Open filter excludes completed items. Today keeps tasks completed today to show progress. |
 | P4 | Let the user pin important tasks, mark tasks done and reopen them. | Importance and completion survive a restart. |
 | P5 | Keep missing owners and dates empty; display them as Unassigned and No due date. | The model does not manufacture names or deadlines. |
 | P6 | Use a confirmed note date for clear relative dates; flag ambiguous wording for review. | A historical note saying tomorrow is interpreted from its note date, not the processing date. |
 | P7 | Preserve the user's input when the model fails. Prevent duplicate saves from repeated clicks or UI reruns. | Timeout, invalid output and repeated-save checks do not lose text or create partial/duplicate records. |
 
-The proposed initial app is a single-user organiser run locally. Use Africa/Johannesburg for the Today boundary and date-only deadlines. A summary with zero actions is a valid result. Before implementation, choose a real personal workflow to guide the examples and interface.
+The app runs locally for a single user. It uses the device’s calendar day for Today. A summary with zero actions is a valid result.
 
-## Planned sample coverage
+## Sample coverage
 
-| Sample to create during the build | What to check |
+| Sample in the composer | What to check |
 | --- | --- |
 | Meeting notes with explicit names and calendar dates | Correct summary, action count, owners and dates. |
 | Messy voice-note transcript with a fixed note date and clear relative deadlines | Correct relative dates; filler and discussion do not become extra tasks. |
 | Informal project notes with missing owners, missing dates and ambiguous commitments | Unknown values stay empty; uncertainty is visible; nothing is invented. |
 
-Also check empty input, a note with no actions, an invalid calendar date, model failure, task persistence and completion changes. Use synthetic notes rather than private correspondence. Expected outcomes and observed results are still to be written and tested.
+Also check empty input, a note with no actions, an invalid calendar date, model failure, task persistence and completion changes. Use synthetic notes rather than private correspondence. [Local results](../README.md#testing-and-samples) are recorded. Repeat the checks once the model is connected.
 
 ## Scope limits and assessment
 
-Audio capture, accounts, team collaboration, calendar integrations, reminders, document upload and chat over past notes are deferred. They are not needed to meet the brief. Local execution is the initial delivery route; hosting can follow if time remains.
+Audio capture, accounts, team collaboration, calendar integrations, reminders, rich document import and chat over past notes are deferred. They are not needed to meet the brief. Local execution is the initial delivery route; hosting can follow if time remains.
 
-The reviewer assesses problem solving, useful creativity, checked use of AI, clear and honest communication, and working software. The proposed Today view supplies a small creative feature while leaving time for reliable extraction and persistence.
+The reviewer assesses problem solving, useful creativity, checked use of AI, clear and honest communication, and working software. Today brings deadlines and personally flagged tasks together.
 
-Prepare evidence against each criterion and practise explaining the actual implementation and tradeoffs. See the [README assessment table](../README.md#evidence-for-the-assessment). Decisions, tests and AI-error examples should describe observed work; do not invent achievements or claim incomplete features.
+Prepare evidence against each criterion and practise explaining the actual implementation and tradeoffs. See the [assessment table](BUILD_PLAN.md#evidence-for-the-assessment). Decisions, tests and AI-error examples should describe observed work; do not invent achievements or claim incomplete features.

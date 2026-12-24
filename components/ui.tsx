@@ -1,5 +1,5 @@
 import * as Menu from "@radix-ui/react-dropdown-menu";
-import { Check, ChevronDown, Plus, X, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, Plus, type LucideIcon } from "lucide-react";
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 import { useWorkspace } from "./context";
 
@@ -16,7 +16,7 @@ export function Options({ label, trigger, items, align = "end", className = "ico
   label: string; trigger: ReactNode; items: Option[]; align?: "start" | "end"; className?: string;
 }) {
   return <Menu.Root modal={false}>
-    <Menu.Trigger className={className} aria-label={label} title={label}>{trigger}</Menu.Trigger>
+    <Menu.Trigger type="button" className={className} aria-label={label} title={label}>{trigger}</Menu.Trigger>
     <Menu.Portal>
       <Menu.Content className="dropdown" align={align} sideOffset={6} collisionPadding={12}
         onCloseAutoFocus={event => {
@@ -34,16 +34,12 @@ export function Options({ label, trigger, items, align = "end", className = "ico
 export function ProjectSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
   const { data } = useWorkspace();
   return <label>Project<span className="select-wrap">
-    <select value={value} onChange={e => onChange(e.target.value)}>
+    <select aria-label="Project" value={value} onChange={e => onChange(e.target.value)}>
       <option value="">No project</option>
       {data.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
     </select>
     <ChevronDown size={16} />
   </span></label>;
-}
-
-export function Close({ onClick }: { onClick: () => void }) {
-  return <IconButton className="close" icon={X} label="Close" onClick={onClick}/>;
 }
 
 export function Empty({ icon: Icon, title, hint, action, add }: {

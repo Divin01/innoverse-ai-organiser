@@ -18,15 +18,15 @@ function TaskRow({ task }: { task: Task }) {
   }
   const togglePin = () => change({ pinned: !task.pinned });
   return <motion.div layout="position" transition={{ duration: .2 }} className={"task-row" + (done ? " done" : "")}>
-    <button role="checkbox" aria-checked={done} aria-label={task.title} className="check-btn" onClick={() => {
+    <button type="button" role="checkbox" aria-checked={done} aria-label={task.title} className="check-btn" onClick={() => {
       change({ completed: done ? "" : today });
       toast(done ? "Task reopened" : "Task completed", { action: { label: "Undo", onClick: () => change({ completed: task.completed }) } });
     }}><span>{done && <Check size={13} strokeWidth={3}/>}</span></button>
-    <button className="task-title" title={task.title} onClick={() => editTask(task)}>{task.title}</button>
+    <button type="button" className="task-title" title={task.title} onClick={() => editTask(task)}>{task.title}</button>
     <div className="project-col">
       {project && <span className="tag" data-colour={project.colour} title={project.name}><i/>{project.name}</span>}
     </div>
-    <button className={"due" + (late ? " late" : "")} onClick={() => editTask(task)} aria-label={"Change due date for " + task.title}>
+    <button type="button" className={"due" + (late ? " late" : "")} onClick={() => editTask(task)} aria-label={"Change due date for " + task.title}>
       <CalendarDays size={15}/>{relative(task.date, today)}
     </button>
     <IconButton icon={Flag} className={"priority" + (task.pinned ? " pinned" : "")} label={action} aria-pressed={task.pinned} onClick={togglePin} size={16}/>
@@ -44,7 +44,7 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
 }
 
 export function AllTasks({ tasks }: { tasks: Task[] }) {
-  const { today, createTask } = useWorkspace();
+  const { today } = useWorkspace();
   const [filter, setFilter] = useState("All");
   const [sort, setSort] = useState("Default order");
   const visible = filter === "Today" ? focusTasks(tasks, today) : tasks.filter(task => {
@@ -63,8 +63,7 @@ export function AllTasks({ tasks }: { tasks: Task[] }) {
         items={["Default order", "Due date", "Pinned first"].map(order => ({ label: order, selected: order === sort, action: () => setSort(order) }))}/>
     </div>
     {visible.length ? <TaskList tasks={visible}/> :
-      <Empty icon={CheckCircle2} title="No tasks here" hint={filter === "Completed" ? "Completed tasks will appear here." : "Add a task or choose another filter."}
-        action="New task" add={() => createTask()}/>}
+      <Empty icon={CheckCircle2} title="No tasks here" hint={filter === "Completed" ? "Completed tasks will appear here." : "Add a task or choose another filter."}/>}
   </>;
 }
 
@@ -72,8 +71,13 @@ function NoteCard({ note }: { note: Note }) {
   const { data, today, viewNote, update } = useWorkspace();
   const count = data.tasks.filter(t => t.noteId === note.id).length;
   function remove() {
-    update(d => ({ ...d, notes: d.notes.filter(n => n.id !== note.id) }));
-    toast("Note deleted. Tasks kept.", { action: { label: "Undo", onClick: () => update(d => ({ ...d, notes: [note, ...d.notes] })) } });
+    const sources = new Map(data.tasks.filter(t => t.noteId === note.id).map(t => [t.id, t.excerpt]));
+    update(d => ({ ...d, notes: d.notes.filter(n => n.id !== note.id),
+      tasks: d.tasks.map(t => t.noteId === note.id ? { ...t, noteId: undefined, excerpt: undefined } : t) }));
+    toast("Note deleted. Tasks kept.", { action: { label: "Undo", onClick: () => update(d => ({
+      ...d, notes: [note, ...d.notes],
+      tasks: d.tasks.map(t => sources.has(t.id) ? { ...t, noteId: note.id, excerpt: sources.get(t.id) } : t),
+    })) } });
   }
   return <article className="note-card" data-colour={note.colour}>
     <div className="note-top">
@@ -98,7 +102,7 @@ function NoteCard({ note }: { note: Note }) {
 }
 
 export function Notes({ notes, withTools = false }: { notes: Note[]; withTools?: boolean }) {
-  const { open } = useWorkspace();
+  const { screen, open } = useWorkspace();
   const [list, setList] = useState(false);
   const [sort, setSort] = useState("Recently added");
   const visible = [...notes];
@@ -115,6 +119,6 @@ export function Notes({ notes, withTools = false }: { notes: Note[]; withTools?:
     </div>}
     {visible.length ? <div className={"notes-grid" + (list ? " as-list" : "")}>
       {visible.map(note => <NoteCard note={note} key={note.id}/>)}
-    </div> : <Empty title="No notes yet" hint="Save a note to see it here." icon={CircleCheck} action="New note" add={() => open({ kind: "compose" })}/>}
+    </div> : <Empty title="No notes yet" hint="Save a note to see it here." icon={CircleCheck} action={screen === "Home" ? "New note" : undefined} add={() => open({ kind: "compose" })}/>}
   </>;
 }

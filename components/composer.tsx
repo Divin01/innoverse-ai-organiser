@@ -6,7 +6,7 @@ import { IconButton, Options } from "./ui";
 import { useWorkspace } from "./context";
 
 export function Composer({ expanded = false }: { expanded?: boolean }) {
-  const { open, screen, project, draft, setDraft, anchor, setAnchor } = useWorkspace();
+  const { open, screen, project, draft, setDraft, anchor, setAnchor, today } = useWorkspace();
   const field = useRef<HTMLTextAreaElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const picker = useRef<HTMLInputElement>(null);
@@ -57,7 +57,7 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
       }}/>
       <IconButton icon={Paperclip} label="Attach text file (.txt or .md)" onClick={() => input.current?.click()} size={19}/>
       <div className="date-picker">
-        <IconButton icon={CalendarDays} label={"Note date · " + pretty(anchor)} size={18}
+        <IconButton icon={CalendarDays} className={anchor !== today ? "selected-date" : ""} label={"Note date · " + pretty(anchor)} size={18}
           onClick={() => { if (picker.current?.showPicker) picker.current.showPicker(); else picker.current?.focus(); }}/>
         <input type="date" aria-label="Note date" ref={picker} value={anchor} onChange={e => { if (e.target.value) setAnchor(e.target.value); }}/>
       </div>

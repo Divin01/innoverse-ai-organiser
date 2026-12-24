@@ -32,7 +32,7 @@
 .writing .icon-btn { margin: -3px -4px 0 0; color: var(--faint) }
 .composer-tools { gap: 5px; margin-top: 6px }
 .composer-tools .icon-btn { color: var(--body) }
-.composer-tools .icon-btn:hover { color: var(--accent-ink); background: var(--active) }
+.composer-tools .icon-btn:hover, .composer-tools .selected-date { color: var(--accent-ink); background: var(--active) }
 .date-picker { position: relative; height: 33px }
 .date-picker input { position: absolute; bottom: -3px; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; left: 0; pointer-events: none }
 .date-picker:focus-within { outline: 2px solid var(--accent); border-radius: 8px }
@@ -43,7 +43,8 @@
 .organise svg { fill: #ffffff28 }
 section { margin-top: 34px }
 .section-heading { gap: 10px; margin-bottom: 14px; min-height: 32px }
-.count { margin: 0; border-radius: 50%; font-size: 13px }
+.progress { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-weight: 550; font-variant-numeric: tabular-nums; font-size: 13px; margin-left: 2px }
+.progress circle { transition: stroke-dashoffset .35s ease }
 .section-heading > .icon-btn { width: 28px; height: 28px; margin-left: -4px }
 .task-list:not(:empty) { border-radius: 16px; border: 1px solid var(--line); box-shadow: 0 2px 4px #34234b03; padding: 0 19px; background: var(--paper) }
 .task-row {

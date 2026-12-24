@@ -56,6 +56,8 @@
 .original { font-size: 14.5px; white-space: pre-wrap; color: var(--body); margin-top: 9px; overflow-wrap: anywhere; max-height: 220px; overflow-y: auto }
 .form .section-heading { margin: 0 0 -9px }
 .action-draft { border-radius: 14px; background: var(--subtle); padding: 13px }
+.form blockquote { border-left: 2px solid var(--accent-ink); padding-left: 10px; margin: 10px 0 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere }
+.action-draft blockquote { margin: 0 0 11px }
 .action-title { display: flex; align-items: center; gap: 6px; margin: 0 -4px 10px 0 }
 .action-title input:not([type=checkbox]) { margin-top: 0 }
 .dialog .task-list { padding: 0 12px }

@@ -37,7 +37,10 @@ export function TaskEditor({ task }: { task: Task }) {
     <button type="button" className="pin-button" aria-pressed={form.pinned} onClick={() => set({ ...form, pinned: !form.pinned })}>
       <Flag size={17}/> Pin to Today {form.pinned && <Check size={16}/>}
     </button>
-    {note && <button type="button" className="source" onClick={() => viewNote(note)}><FileText size={16}/>Source · {note.title}</button>}
+    {note && <div>
+      <button type="button" className="source" onClick={() => viewNote(note)}><FileText size={16}/>Source · {note.title}</button>
+      {task.excerpt && <blockquote>{task.excerpt}</blockquote>}
+    </div>}
     <Footer save={exists ? "Save changes" : "Add task"} disabled={!form.title.trim()}>
       {exists && <IconButton label="Delete task" icon={Trash2} className="danger" onClick={() => { deleteTask(task); open(null); }}/>}
     </Footer>
@@ -79,7 +82,7 @@ export function ProjectEditor({ project }: { project: Project }) {
 
 type Review = Extract<Editor, { kind: "review" }>;
 export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
-  const { data, update, today, open, setDraft, setAnchor, editTask } = useWorkspace();
+  const { data, update, open, setDraft, setAnchor, editTask } = useWorkspace();
   const [form, set] = useState(note);
   const [tasks, setTasks] = useState(review?.tasks || []);
   const related = data.tasks.filter(t => t.noteId === note.id);
@@ -100,7 +103,7 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
       const actions = tasks.map(t => ({ ...t, title: t.title.trim(), owner: t.owner.trim(), projectId: form.projectId }));
       update(d => d.notes.some(n => n.id === value.id) ? d : { ...d, notes: [value, ...d.notes], tasks: [...actions, ...d.tasks] });
       setDraft("");
-      setAnchor(today);
+      setAnchor("");
       toast.success("Note saved" + (actions.length ? " with " + actions.length + (actions.length === 1 ? " task" : " tasks") : ""));
     } else {
       update(d => ({ ...d, notes: d.notes.map(n => n.id === value.id ? value : n) }));
@@ -120,6 +123,7 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
       <button className="small-link push" type="button" onClick={add}><Plus size={15}/>Add task</button>
     </div>
     {review ? tasks.map((t, i) => <div key={t.id} className="action-draft">
+      {t.excerpt && <blockquote>{t.excerpt}</blockquote>}
       <div className="action-title"><input aria-label={"Task " + (i + 1)} placeholder="Describe the task" value={t.title} required onChange={e => changeTask(t.id, { title: e.target.value })}/>
         <IconButton label={"Remove task " + (i + 1)} icon={X} onClick={() => setTasks(tasks.filter(other => t.id !== other.id))}/>
       </div>

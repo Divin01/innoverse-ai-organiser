@@ -59,13 +59,19 @@ function Home({ hour }: { hour: number }) {
   return <>
     <header className="greeting">
       <h1>Good {greeting}, {data.name.split(" ")[0]}</h1>
-      <p>{pending ? <>You have <strong>{pending} {pending === 1 ? "task" : "tasks"}</strong> to focus on today.</> : "You're all caught up for today."}</p>
+      <p>{pending ? <>You have <strong>{pending} {pending === 1 ? "task" : "tasks"}</strong> left for today.</> : "You're all caught up for today."}</p>
     </header>
     <Composer/>
     <section>
       <div className="section-heading">
         <h2>Today’s tasks</h2>
-        <span className="count">{focus.length}</span>
+        {focus.length > 0 && <span className="progress" title={`${focus.length - pending} of ${focus.length} complete`}>
+          <svg width="16" height="16" viewBox="0 0 20 20" aria-hidden>
+            <circle cx="10" cy="10" r="8" fill="none" stroke="var(--line)" strokeWidth="3" />
+            <circle cx="10" cy="10" r="8" fill="none" stroke="var(--accent)" strokeWidth="3" strokeLinecap="round" pathLength="100"
+              strokeDasharray="100" strokeDashoffset={100 * pending / focus.length} transform="rotate(-90 10 10)"/>
+          </svg>{focus.length - pending}/{focus.length}<span className="visually-hidden"> completed</span>
+        </span>}
         <IconButton icon={Plus} size={18} label="Add task" onClick={() => createTask()}/>
         <button className="small-link push" onClick={() => navigate("My tasks")}>View all <ArrowRight size={16}/></button>
       </div>

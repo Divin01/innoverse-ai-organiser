@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { MotionConfig } from "motion/react";
 import { Toaster, toast } from "sonner";
-import { colours, dateKey, newTask, type Data, type Editor, type Project, type Screen, type Task } from "@/lib/organiser";
+import { colours, dateKey, newTask, recordId, type Data, type Editor, type Project, type Screen, type Task } from "@/lib/organiser";
 import { exampleData } from "@/lib/example-data";
 import { Sidebar, MobileNav } from "./navigation";
 import { WorkspaceDialog } from "./dialogs";
@@ -36,7 +36,8 @@ function CurrentWorkspace() {
   const [screen, setScreen] = useState<Screen>("Home");
   const [projectId, setProjectId] = useState("");
   const [draft, setDraft] = useState("");
-  const [anchor, setAnchor] = useState(today);
+  const [noteDate, setAnchor] = useState("");
+  const anchor = noteDate || today;
   const project = data.projects.find(p => p.id === projectId);
 
   useEffect(() => {
@@ -84,7 +85,7 @@ function CurrentWorkspace() {
   }, [editor, createTask]);
 
   function editProject(item?: Project) {
-    open({ kind: "project", project: item || { id: crypto.randomUUID(), name: "", colour: colours[data.projects.length % colours.length] } });
+    open({ kind: "project", project: item || { id: recordId(), name: "", colour: colours[data.projects.length % colours.length] } });
   }
   function deleteTask(task: Task) {
     setData(d => ({ ...d, tasks: d.tasks.filter(t => t.id !== task.id) }));

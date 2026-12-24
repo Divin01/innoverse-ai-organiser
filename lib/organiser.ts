@@ -5,6 +5,7 @@ export type Task = {
   id: string;
   title: string;
   noteId?: string;
+  excerpt?: string;
   owner: string;
   date: string;
   projectId: string;
@@ -61,8 +62,12 @@ export function focusTasks(tasks: Task[], today: string) {
       || Number(b.pinned) - Number(a.pinned));
 }
 
+// A phone accessing a LAN dev server over HTTP may not expose randomUUID.
+export function recordId() {
+  return crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
+}
 export function newTask(projectId = "", date = ""): Task {
-  return { id: crypto.randomUUID(), title: "", projectId, date, owner: "", pinned: false, completed: "" };
+  return { id: recordId(), title: "", projectId, date, owner: "", pinned: false, completed: "" };
 }
 
 export const samples = [
@@ -74,7 +79,7 @@ export const samples = [
 // A deliberately small local preview for the review UI. Replace at the model boundary.
 export function draftNote(text: string, date: string, projectId = "") {
   const parts = text.trim().split(/\n+|(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
-  const id = crypto.randomUUID();
+  const id = recordId();
   const tasks: Task[] = [];
   const context: string[] = [];
   for (const part of parts) {
@@ -99,7 +104,7 @@ export function draftNote(text: string, date: string, projectId = "") {
     }
     const title = (deadline && due ? raw.slice(0, due.index) : raw).trim();
     if (!title) continue;
-    tasks.push({ ...newTask(projectId, deadline), noteId: id, title: title[0].toUpperCase() + title.slice(1),
+    tasks.push({ ...newTask(projectId, deadline), noteId: id, excerpt: part, title: title[0].toUpperCase() + title.slice(1),
       owner: assigned?.[1] || "" });
   }
   const title = samples.find(s => s.text === text.trim())?.title || parts[0]?.replace(/^[-*• ]+/, "").replace(/[.!]$/, "").split(/\s+/).slice(0, 7).join(" ").slice(0, 72) || "Untitled note";
