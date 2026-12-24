@@ -17,16 +17,27 @@ class NoteInput(Schema):
     @field_validator("date", mode="before")
     @classmethod
     def calendar_day(cls, value):
-        if not isinstance(value, str) or not re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value):
+        if not isinstance(value, str) or not re.fullmatch(
+            r"[0-9]{4}-[0-9]{2}-[0-9]{2}", value
+        ):
             raise ValueError("Use YYYY-MM-DD")
         return value
 
 
 class Action(Schema):
     title: str = Field(min_length=1, max_length=300)
-    excerpt: str = Field(min_length=1, max_length=900, description="Verbatim contiguous passage containing the commitment, person and timing.")
-    owner: str | None = Field(max_length=80, description="Explicit assignee as written, otherwise null.")
-    due: str | None = Field(max_length=100, description="Exact timing words from the excerpt, including vague deadlines, otherwise null.")
+    excerpt: str = Field(
+        min_length=1,
+        max_length=900,
+        description="Verbatim contiguous passage containing the commitment, person and timing.",
+    )
+    owner: str | None = Field(
+        max_length=80, description="Explicit assignee as written, otherwise null."
+    )
+    due: str | None = Field(
+        max_length=100,
+        description="Exact timing words from the excerpt, including vague deadlines, otherwise null.",
+    )
 
 
 class Extraction(Schema):
@@ -41,11 +52,34 @@ class InvalidDraft(Exception):
 
 def deadline(phrase: str, anchor: date) -> str:
     """Resolve unambiguous English dates only. Never guess missing years or date order."""
-    value = re.sub(r"^(?:due\s+)?(?:by|on|before the end of|end of)\s+", "", phrase.lower().strip(" .,"))
-    offset = {"today": 0, "tonight": 0, "tomorrow": 1, "the day after tomorrow": 2}.get(value)
-    days = re.fullmatch(r"in (\d{1,3}) days?", value)
+    value = re.sub(
+        r"^(?:due\s+)?(?:by|on|before the end of|end of)\s+",
+        "",
+        phrase.lower().strip(" .,"),
+    )
+    offset = {"today": 0, "tonight": 0, "tomorrow": 1, "the day after tomorrow": 2}.get(
+        value
+    )
+    days = re.fullmatch(
+        r"in (\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten) (day|week)s?",
+        value,
+    )
     if days:
-        offset = int(days[1])
+        numbers = [
+            "zero",
+            "one",
+            "two",
+            "three",
+            "four",
+            "five",
+            "six",
+            "seven",
+            "eight",
+            "nine",
+            "ten",
+        ]
+        count = int(days[1]) if days[1].isdigit() else numbers.index(days[1])
+        offset = count * (7 if days[2] == "week" else 1)
     try:
         if offset is not None:
             return (anchor + timedelta(days=offset)).isoformat()
@@ -74,8 +108,24 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
             match = re.search(rf"(?<!\w){name}(?!\w)", task.excerpt, re.IGNORECASE)
             if (
                 not match
-                or owner.lower() in {"i", "me", "we", "us", "you", "he", "she", "they", "unassigned", "unknown"}
-                or re.search(r"\b(to|for|with|cc)\s+$", task.excerpt[:match.start()], re.IGNORECASE)
+                or owner.lower()
+                in {
+                    "i",
+                    "me",
+                    "we",
+                    "us",
+                    "you",
+                    "he",
+                    "she",
+                    "they",
+                    "unassigned",
+                    "unknown",
+                }
+                or re.search(
+                    r"\b(to|for|with|cc)\s+$",
+                    task.excerpt[: match.start()],
+                    re.IGNORECASE,
+                )
             ):
                 owner = ""
                 checks.append("Confirm who owns this task.")
@@ -89,5 +139,13 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
         if key in seen:
             continue
         seen.add(key)
-        tasks.append(dict(title=task.title, excerpt=task.excerpt, owner=owner, date=due, check=" ".join(checks)))
-    return dict(title=draft.title, summary=draft.summary, tasks=tasks)
+        tasks.append(
+            {
+                "title": task.title,
+                "excerpt": task.excerpt,
+                "owner": owner,
+                "date": due,
+                "check": " ".join(checks),
+            }
+        )
+    return {"title": draft.title, "summary": draft.summary, "tasks": tasks}

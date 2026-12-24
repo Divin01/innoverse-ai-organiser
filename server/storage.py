@@ -30,7 +30,9 @@ class GuestStorage:
     def __init__(self, db: firestore.AsyncClient, secret: str):
         key = bytes.fromhex(secret)
         self.cipher = Fernet(base64.urlsafe_b64encode(key))
-        self.doc = db.collection("mira_workspaces").document(hashlib.sha256(key).hexdigest())
+        self.doc = db.collection("mira_workspaces").document(
+            hashlib.sha256(key).hexdigest()
+        )
         self.db = db
 
     async def read(self):
@@ -38,7 +40,10 @@ class GuestStorage:
         if not current.exists:
             return {"revision": 0, "data": None}
         data = self.cipher.decrypt(current.get("snapshot"))
-        return {"revision": current.get("revision"), "data": Workspace.model_validate_json(data)}
+        return {
+            "revision": current.get("revision"),
+            "data": Workspace.model_validate_json(data),
+        }
 
     async def save(self, change: Write):
         content = change.data.model_dump_json().encode() if change.data else None
@@ -51,17 +56,24 @@ class GuestStorage:
             revision = current.get("revision") if current.exists else 0
             if revision != change.revision:
                 # A dropped acknowledgement can be retried without duplicating the save.
-                if content and current.exists and self.cipher.decrypt(current.get("snapshot")) == content:
+                if (
+                    content
+                    and current.exists
+                    and self.cipher.decrypt(current.get("snapshot")) == content
+                ):
                     return {"revision": revision}
                 raise HTTPException(409)
             if content is None:
                 transaction.delete(self.doc)
                 return {"revision": 0}
-            transaction.set(self.doc, {
-                "revision": revision + 1,
-                "snapshot": self.cipher.encrypt(content),
-                "updated": firestore.SERVER_TIMESTAMP,
-            })
+            transaction.set(
+                self.doc,
+                {
+                    "revision": revision + 1,
+                    "snapshot": self.cipher.encrypt(content),
+                    "updated": firestore.SERVER_TIMESTAMP,
+                },
+            )
             return {"revision": revision + 1}
 
         return await commit(self.db.transaction())

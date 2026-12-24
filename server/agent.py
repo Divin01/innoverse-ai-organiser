@@ -41,8 +41,11 @@ def inference_schema(value):
     if isinstance(value, list):
         return [inference_schema(v) for v in value]
     if isinstance(value, dict):
-        return {k: inference_schema(v) for k, v in value.items()
-                if k not in {"minLength", "maxLength", "maxItems"}}
+        return {
+            k: inference_schema(v)
+            for k, v in value.items()
+            if k not in {"minLength", "maxLength", "maxItems"}
+        }
     return value
 
 
@@ -53,7 +56,9 @@ class AgentError(Exception):
     pass
 
 
-async def generate(client: genai.Client, model: str, note: NoteInput, retry: bool) -> AsyncIterator[dict]:
+async def generate(
+    client: genai.Client, model: str, note: NoteInput, retry: bool
+) -> AsyncIterator[dict]:
     instructions = INSTRUCTIONS
     if retry:
         instructions += "\nRedo extraction carefully. The previous response failed validation. Copy exact substrings from text, including punctuation and case."
@@ -61,7 +66,11 @@ async def generate(client: genai.Client, model: str, note: NoteInput, retry: boo
         model=model,
         input=note.model_dump_json(),
         system_instruction=instructions,
-        response_format={"type": "text", "mime_type": "application/json", "schema": RESPONSE_SCHEMA},
+        response_format={
+            "type": "text",
+            "mime_type": "application/json",
+            "schema": RESPONSE_SCHEMA,
+        },
         generation_config={"max_output_tokens": 16_384, "thinking_level": "low"},
         store=False,
         stream=True,
@@ -87,27 +96,36 @@ async def generate(client: genai.Client, model: str, note: NoteInput, retry: boo
                     continue
                 if isinstance(partial, dict) and isinstance(partial.get("tasks"), list):
                     summary = partial.get("summary")
-                    total = sum(isinstance(t, dict) and Action.model_fields.keys() <= t.keys() for t in partial["tasks"])
-                    if isinstance(summary, str) and 0 < len(summary) <= 900 and count < total <= 60:
+                    total = sum(
+                        isinstance(t, dict) and Action.model_fields.keys() <= t.keys()
+                        for t in partial["tasks"]
+                    )
+                    if (
+                        isinstance(summary, str)
+                        and 0 < len(summary) <= 900
+                        and count < total <= 60
+                    ):
                         count = total
-                        yield dict(type="actions", summary=summary, count=total)
+                        yield {"type": "actions", "summary": summary, "count": total}
     if not completed:
         raise AgentError("interrupted")
     if not raw:
         raise AgentError("blocked")
-    yield dict(type="checking")
+    yield {"type": "checking"}
     draft = Extraction.model_validate_json(raw)
-    yield dict(type="result", draft=verified(draft, note))
+    yield {"type": "result", "draft": verified(draft, note)}
 
 
-async def analyse(client: genai.Client | None, model: str, note: NoteInput) -> AsyncIterator[dict]:
+async def analyse(
+    client: genai.Client | None, model: str, note: NoteInput
+) -> AsyncIterator[dict]:
     if client is None:
-        yield dict(type="error", code="setup")
+        yield {"type": "error", "code": "setup"}
         return
     try:
         async with asyncio.timeout(55):
             for attempt in range(2):
-                yield dict(type="retry" if attempt else "reading")
+                yield {"type": "retry" if attempt else "reading"}
                 try:
                     async for event in generate(client, model, note, bool(attempt)):
                         yield event
@@ -119,13 +137,22 @@ async def analyse(client: genai.Client | None, model: str, note: NoteInput) -> A
         code = "timeout"
     except AgentError as exc:
         code = str(exc)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001 - isolate SDK and transport failures after headers have been sent
         # Provider errors can include request content. Never log payloads or keys.
         status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
         LOG.warning("Gemini request failed (%s, status %s)", type(exc).__name__, status)
-        code = {400: "setup", 401: "setup", 403: "setup", 404: "setup", 429: "busy", 503: "busy"}.get(status, "interrupted")
-    yield dict(type="error", code=code)
+        code = {
+            400: "setup",
+            401: "setup",
+            403: "setup",
+            404: "setup",
+            429: "busy",
+            503: "busy",
+        }.get(status, "interrupted")
+    yield {"type": "error", "code": code}
 
 
 def encode(event: dict) -> bytes:
-    return (json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n").encode()
+    return (
+        json.dumps(event, ensure_ascii=False, separators=(",", ":")) + "\n"
+    ).encode()

@@ -38,8 +38,8 @@ function MiraOrb() {
   </div>;
 }
 
-function Activity({ progress }: { progress: Progress | null }) {
-  const index = !progress ? 0 : progress.type === "actions" ? 2 : progress.type === "checking" ? 3 : 1;
+function Activity({ progress, ready }: { progress: Progress | null; ready: boolean }) {
+  const index = ready ? steps.length : !progress ? 0 : progress.type === "actions" ? 2 : progress.type === "checking" ? 3 : 1;
   return <ol className="activity" aria-label="Analysis steps">
     {steps.map(({ label, icon: Icon }, i) => {
       const status = i < index ? "done" : i === index ? "current" : "pending";
@@ -62,8 +62,16 @@ export function AgentScreen({ request }: { request: RequestDraft }) {
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   const [progress, setProgress] = useState<Progress | null>(null);
+  const [ready, setReady] = useState<Awaited<ReturnType<typeof analyse>> | null>(null);
   const words = request.text.split(/\s+/).length;
   const back = () => open(request.fromHome ? null : { kind: "compose" });
+
+  useEffect(() => {
+    if (!ready) return;
+    // Let the completed checkmarks settle before the editable fields take focus.
+    const transition = window.setTimeout(() => open(ready), window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 650);
+    return () => window.clearTimeout(transition);
+  }, [ready, open]);
 
   useEffect(() => {
     const stop = new AbortController();
@@ -74,7 +82,7 @@ export function AgentScreen({ request }: { request: RequestDraft }) {
       if (signal.aborted) return;
       try {
         const next = await analyse(request, signal, setProgress);
-        if (!signal.aborted) open(next);
+        if (!signal.aborted) setReady(next);
       } catch (cause) {
         if (stop.signal.aborted) return;
         const code = timeout.aborted ? "timeout" : cause instanceof Error ? cause.message : "";
@@ -82,19 +90,20 @@ export function AgentScreen({ request }: { request: RequestDraft }) {
       }
     });
     return () => stop.abort();
-  }, [request, open, attempt]);
+  }, [request, attempt]);
 
   return <Dialog.Root open onOpenChange={value => { if (!value) back(); }}>
     <Dialog.Portal>
       <Dialog.Content className="agent-screen" aria-describedby={undefined}>
         <div className="agent-top">
           <span className="brand"><Image src={mark} alt="" width={33} height={33} unoptimized/> Mira</span>
-          <button className="secondary" onClick={back}><X size={16}/>{error ? "Back to note" : "Cancel"}</button>
+          {ready ? <button className="secondary" onClick={() => open(ready)}>Review now</button>
+            : <button className="secondary" onClick={back}><X size={16}/>{error ? "Back to note" : "Cancel"}</button>}
         </div>
         <div className="agent-body">
           <div className="agent-centre">
             <MiraOrb/>
-            <Dialog.Title>{error ? "Your note is still here" : "Organising your note"}</Dialog.Title>
+            <Dialog.Title>{error ? "Your note is still here" : ready ? "Ready for review" : "Organising your note"}</Dialog.Title>
             {error ? <div className="agent-failure">
               <p role="alert">{error}</p>
               <div>
@@ -110,7 +119,7 @@ export function AgentScreen({ request }: { request: RequestDraft }) {
               </div>
             </div> : <>
               <p className="agent-meta">{words.toLocaleString()} {words === 1 ? "word" : "words"}<span>·</span>{pretty(request.date, { day: "numeric", month: "long", year: "numeric" })}</p>
-              <div role="status" aria-live="polite"><Activity progress={progress}/></div>
+              <div role="status" aria-live="polite"><Activity progress={progress} ready={!!ready}/></div>
               <p className="agent-hint">You’ll review everything before it’s saved.</p>
             </>}
           </div>

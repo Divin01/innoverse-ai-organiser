@@ -56,11 +56,12 @@ export function useBackup(data: Data, restore: (data: Data) => void, storageErro
         if (state.mode === "checking") {
           const remote = snapshot.parse(await backupRequest());
           if (!active) return;
-          if (remote.data && (storageError || localStorage.getItem(key) !== String(remote.revision))) {
+          if (remote.data && JSON.stringify(remote.data) !== JSON.stringify(workspaceSchema.parse(current))) {
             set({ mode: "conflict", remote: remote.data, revision: remote.revision });
+            toast("Backup differs from this browser. Choose a copy in Settings.", { id: "cloud" });
           } else {
-            const same = remote.data && JSON.stringify(remote.data) === JSON.stringify(workspaceSchema.parse(current));
-            set({ mode: same ? "saved" : "saving", revision: remote.revision, saved: current });
+            if (remote.data) localStorage.setItem(key, String(remote.revision));
+            set({ mode: remote.data ? "saved" : "saving", revision: remote.revision, saved: current });
           }
         } else if (state.mode === "saved") {
           set({ mode: "saving", revision: state.revision, saved: current });
@@ -88,10 +89,10 @@ export function useBackup(data: Data, restore: (data: Data) => void, storageErro
     }
     const timer = window.setTimeout(sync, state.mode === "saved" ? 350 : 0);
     return () => { active = false; window.clearTimeout(timer); };
-  }, [state, current, storageError]);
+  }, [state, current]);
 
   return {
-    state, pending,
+    state, pending, storageError,
     connect: () => set({ mode: "checking" }),
     remove: () => { if (state.mode === "saved") set({ mode: "deleting", revision: state.revision }); },
     resolve: (remote: boolean) => {
@@ -109,7 +110,18 @@ export function useBackup(data: Data, restore: (data: Data) => void, storageErro
 
 export function BackupSettings({ backup }: { backup: ReturnType<typeof useBackup> }) {
   const [confirm, setConfirm] = useState(false);
-  const { state, pending } = backup;
+  const { state, pending, storageError } = backup;
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    const request = new AbortController();
+    fetch("/api/status", { signal: request.signal, cache: "no-store" })
+      .then(response => response.ok ? response.json() : null)
+      .then(status => setAvailable(status?.firestore === true))
+      .catch(() => {});
+    return () => request.abort();
+  }, []);
+  if (storageError) return <p className="notice">Browser storage couldn’t be opened. Changes will only last in this tab.</p>;
+  if (state.mode === "off" && !available) return <p className="notice">This workspace is saved in this browser on this device. Clearing site data removes your notes and tasks.</p>;
   return <div className="notice backup-settings">
     <strong><Cloud size={17}/>Firestore backup</strong>
     <p aria-live="polite">{pending ? "Updating backup…" :

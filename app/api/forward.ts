@@ -21,8 +21,8 @@ async function readBody(request: Request, limit: number) {
   }
 }
 
-// Only these two private endpoints are reachable. Never forward user-supplied headers.
-export async function forward(request: NextRequest, path: "organise" | "workspace") {
+// Only known private endpoints are reachable. Never forward user-supplied headers.
+export async function forward(request: NextRequest, path: "organise" | "workspace" | "health") {
   const { method } = request;
   const origin = request.headers.get("origin");
   if ((origin && URL.parse(origin)?.host !== request.headers.get("host")) || request.headers.get("sec-fetch-site") === "cross-site") {

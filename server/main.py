@@ -7,11 +7,14 @@ from pathlib import Path
 from time import monotonic
 from typing import Annotated
 
+from cryptography.fernet import InvalidToken
 from dotenv import load_dotenv
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, StreamingResponse
 from google import genai
+from google.api_core.exceptions import GoogleAPICallError, RetryError
+from google.auth.exceptions import GoogleAuthError
 from google.cloud import firestore
 
 from .agent import DEFAULT_MODEL, analyse, encode
@@ -31,11 +34,20 @@ async def lifespan(app: FastAPI):
     app.state.limiter = asyncio.Semaphore(6)
     app.state.requests = deque()
     app.state.db = None
-    if os.getenv("FIRESTORE_PROJECT_ID") or os.getenv("GOOGLE_APPLICATION_CREDENTIALS") or os.getenv("FIRESTORE_EMULATOR_HOST"):
+    if (
+        os.getenv("FIRESTORE_PROJECT_ID")
+        or os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
+        or os.getenv("FIRESTORE_EMULATOR_HOST")
+    ):
         try:
-            app.state.db = firestore.AsyncClient(project=os.getenv("FIRESTORE_PROJECT_ID", "mira-c5664"))
-        except Exception as exc:
-            log.warning("Firestore unavailable (%s). Browser storage remains active.", type(exc).__name__)
+            app.state.db = firestore.AsyncClient(
+                project=os.getenv("FIRESTORE_PROJECT_ID", "mira-c5664")
+            )
+        except (GoogleAuthError, OSError, ValueError) as exc:
+            log.warning(
+                "Firestore unavailable (%s). Browser storage remains active.",
+                type(exc).__name__,
+            )
     try:
         yield
     finally:
@@ -56,7 +68,10 @@ async def invalid_input(request: Request, exc: RequestValidationError):
 
 @app.get("/health")
 async def health():
-    return {"gemini": app.state.client is not None, "firestore": app.state.db is not None}
+    return {
+        "gemini": app.state.client is not None,
+        "firestore": app.state.db is not None,
+    }
 
 
 @app.post("/organise")
@@ -77,7 +92,9 @@ async def organise(note: NoteInput, request: Request):
                     break
                 yield encode(event)
 
-    return StreamingResponse(events(), media_type="application/x-ndjson", headers=private)
+    return StreamingResponse(
+        events(), media_type="application/x-ndjson", headers=private
+    )
 
 
 Guest = Annotated[str, Header(alias="X-Mira-Guest", pattern=r"^[0-9a-f]{64}$")]
@@ -92,7 +109,15 @@ async def workspace(guest: str, change: Write | None = None):
             return await (storage.save(change) if change else storage.read())
     except HTTPException:
         raise
-    except Exception as exc:
+    except (
+        GoogleAuthError,
+        GoogleAPICallError,
+        RetryError,
+        InvalidToken,
+        TimeoutError,
+        ValueError,
+        KeyError,
+    ) as exc:
         log.warning("Firestore operation failed (%s)", type(exc).__name__)
         raise HTTPException(503) from None
 
