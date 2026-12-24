@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 import { Cloud } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -10,7 +10,7 @@ const colour = z.enum(colours);
 export const workspaceSchema = z.object({
   name: text, dark: z.boolean(),
   projects: z.array(z.object({ id: text, name: text, colour })),
-  notes: z.array(z.object({ id: text, title: text, text, date: day, colour, projectId: text, summary: text })),
+  notes: z.array(z.object({ id: text, title: text, text, date: day, colour, projectId: text, summary: text, highlights: z.array(text).optional() })),
   tasks: z.array(z.object({
     id: text, title: text, projectId: text, owner: text, date: day, completed: day, pinned: z.boolean(),
     noteId: text.optional(), excerpt: text.optional(),
@@ -34,15 +34,20 @@ async function backupRequest(change?: { data: Data | null; revision: number }) {
   return response.json();
 }
 
-function initial(): State {
+function initial(data: Data): State {
   try {
-    if (localStorage.getItem(key) !== null) return { mode: "checking" };
+    const preference = localStorage.getItem(key);
+    if (preference === "off") return { mode: "off" };
+    if (preference !== null || (!data.notes.length && !data.tasks.length && !data.projects.length && !data.name)) {
+      return { mode: "checking" };
+    }
   } catch { /* Browser storage is unavailable. */ }
   return { mode: "off" };
 }
 
 export function useBackup(data: Data, restore: (data: Data) => void, storageError: boolean) {
-  const [state, set] = useState<State>(() => storageError ? { mode: "off" } : initial());
+  const [state, set] = useState<State>(() => storageError ? { mode: "off" } : initial(data));
+  const onRestore = useEffectEvent(restore);
   // Keep an in-flight write stable. Later edits are queued against its returned revision.
   const current = state.mode === "saving" && state.saved ? state.saved : data;
   const pending = state.mode === "saving" || state.mode === "deleting" || state.mode === "checking";
@@ -54,14 +59,26 @@ export function useBackup(data: Data, restore: (data: Data) => void, storageErro
     async function sync() {
       try {
         if (state.mode === "checking") {
+          if (localStorage.getItem(key) === null) {
+            const status = await fetch("/api/status", { cache: "no-store" });
+            if (status.ok && !(await status.json()).firestore) {
+              if (active) set({ mode: "off" });
+              return;
+            }
+          }
           const remote = snapshot.parse(await backupRequest());
           if (!active) return;
-          if (remote.data && JSON.stringify(remote.data) !== JSON.stringify(workspaceSchema.parse(current))) {
+          const blank = !current.notes.length && !current.tasks.length && !current.projects.length && !current.name;
+          if (remote.data && blank) {
+            localStorage.setItem(key, String(remote.revision));
+            set({ mode: "saved", saved: remote.data, revision: remote.revision });
+            onRestore(remote.data);
+          } else if (remote.data && JSON.stringify(remote.data) !== JSON.stringify(workspaceSchema.parse(current))) {
             set({ mode: "conflict", remote: remote.data, revision: remote.revision });
             toast("Backup differs from this browser. Choose a copy in Settings.", { id: "cloud" });
           } else {
-            if (remote.data) localStorage.setItem(key, String(remote.revision));
-            set({ mode: remote.data ? "saved" : "saving", revision: remote.revision, saved: current });
+            localStorage.setItem(key, String(remote.revision));
+            set({ mode: remote.data || blank ? "saved" : "saving", revision: remote.revision, saved: current });
           }
         } else if (state.mode === "saved") {
           set({ mode: "saving", revision: state.revision, saved: current });
@@ -70,7 +87,7 @@ export function useBackup(data: Data, restore: (data: Data) => void, storageErro
           const result = await backupRequest({ data: removing ? null : workspaceSchema.parse(current), revision: state.revision });
           if (!active) return;
           if (removing) {
-            localStorage.removeItem(key);
+            localStorage.setItem(key, "off");
             set({ mode: "off" });
           } else {
             localStorage.setItem(key, String(result.revision));
@@ -87,9 +104,15 @@ export function useBackup(data: Data, restore: (data: Data) => void, storageErro
         toast.error(detail, { id: "cloud" });
       }
     }
-    const timer = window.setTimeout(sync, state.mode === "saved" ? 350 : 0);
+    const timer = window.setTimeout(sync, state.mode === "saved" ? 70 : 0);
     return () => { active = false; window.clearTimeout(timer); };
   }, [state, current]);
+
+  useEffect(() => {
+    const retry = () => { if (state.mode === "error") set({ mode: "checking" }); };
+    window.addEventListener("online", retry);
+    return () => window.removeEventListener("online", retry);
+  }, [state.mode]);
 
   return {
     state, pending, storageError,
@@ -127,7 +150,7 @@ export function BackupSettings({ backup }: { backup: ReturnType<typeof useBackup
     <p aria-live="polite">{pending ? "Updating backup…" :
       state.mode === "error" ? state.detail :
       state.mode === "conflict" ? "A different backup exists. Choose which copy to keep. The other copy will be replaced." :
-      state.mode === "saved" ? "Automatic backup is on. Keep this browser’s cookies to access the encrypted copy." :
+      state.mode === "saved" ? "Changes are saved to Firestore. Keep this browser’s cookies to access the encrypted copy." :
       "Saved in this browser. Optionally back up the entire workspace to Firestore. Access depends on this browser’s cookies."}</p>
     {!pending && (state.mode === "saved"
       ? <button type="button" className="danger" onClick={() => confirm ? backup.remove() : setConfirm(true)}>

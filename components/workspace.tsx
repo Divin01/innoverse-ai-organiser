@@ -4,7 +4,8 @@ import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { MotionConfig } from "motion/react";
 import { Toaster, toast } from "sonner";
 import { colours, dateKey, newTask, recordId, type Data, type Editor, type Project, type Screen, type Task } from "@/lib/organiser";
-import { exampleData } from "@/lib/example-data";
+import { AgentScreen } from "./agent";
+import { LoadingWorkspace } from "./loading";
 import { Sidebar, MobileNav } from "./navigation";
 import { WorkspaceDialog } from "./dialogs";
 import { Content } from "./content";
@@ -16,13 +17,13 @@ const subscribe = () => () => {};
 const client = () => true;
 const server = () => false;
 function readData() {
-  const day = dateKey(new Date());
+  const empty: Data = { name: "", dark: false, tasks: [], projects: [], notes: [] };
   try {
     const raw = localStorage.getItem(key);
-    const data: Data = raw ? workspaceSchema.parse(JSON.parse(raw)) : exampleData(day);
+    const data = raw ? workspaceSchema.parse(JSON.parse(raw)) : empty;
     return { data, error: false };
   } catch {
-    return { data: exampleData(day), error: true };
+    return { data: empty, error: true };
   }
 }
 
@@ -103,10 +104,15 @@ function CurrentWorkspace() {
     <MotionConfig reducedMotion="user">
       <div className={"shell" + (compact ? " compact" : "")}>
         <Sidebar/>
-        <main><Content key={screen + projectId} hour={now.getHours()}/></main>
+        <main>
+          <div className="workspace-page" hidden={editor?.kind === "organise"}>
+            <Content key={screen + projectId} hour={now.getHours()}/>
+          </div>
+          {editor?.kind === "organise" && <AgentScreen request={editor}/>}
+        </main>
         <MobileNav/>
       </div>
-      {editor && <WorkspaceDialog key={editor.kind} editor={editor}/>}
+      {editor && editor.kind !== "organise" && <WorkspaceDialog key={editor.kind} editor={editor}/>}
       <Toaster position="bottom-center" theme={data.dark ? "dark" : "light"} closeButton offset={28} mobileOffset={{ bottom: 90 }} />
     </MotionConfig>
   </Context.Provider>;
@@ -114,5 +120,5 @@ function CurrentWorkspace() {
 
 export default function Workspace() {
   const mounted = useSyncExternalStore(subscribe, client, server);
-  return mounted ? <CurrentWorkspace/> : <div role="status" className="loading">Opening Mira…</div>;
+  return mounted ? <CurrentWorkspace/> : <LoadingWorkspace/>;
 }

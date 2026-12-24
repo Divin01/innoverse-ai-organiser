@@ -1,8 +1,6 @@
-import * as Dialog from "@radix-ui/react-dialog";
-import Image from "next/image";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { AlignLeft, Check, ListChecks, RotateCw, ScanSearch, ShieldCheck, X } from "lucide-react";
-import mark from "@/app/icon.svg";
+import { FileText } from "lucide-react";
 import { analyse, type Progress, type RequestDraft } from "@/lib/analysis";
 import { draftNote, pretty } from "@/lib/organiser";
 import { useWorkspace } from "./context";
@@ -22,7 +20,7 @@ const steps = [
   { icon: ScanSearch, label: "Read the original note" },
   { icon: AlignLeft, label: "Summarise key points" },
   { icon: ListChecks, label: "Identify action items" },
-  { icon: ShieldCheck, label: "Verify sources, owners and dates" },
+  { icon: ShieldCheck, label: "Check for missed tasks, names and dates" },
 ];
 
 function MiraOrb() {
@@ -58,7 +56,16 @@ function Activity({ progress, ready }: { progress: Progress | null; ready: boole
 }
 
 export function AgentScreen({ request }: { request: RequestDraft }) {
-  const { open } = useWorkspace();
+  const { open, project } = useWorkspace();
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    panel.current?.focus();
+    function escape(e: KeyboardEvent) {
+      if (e.key === "Escape") open(request.fromHome ? null : { kind: "compose" });
+    }
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [open, request]);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   const [progress, setProgress] = useState<Progress | null>(null);
@@ -69,7 +76,7 @@ export function AgentScreen({ request }: { request: RequestDraft }) {
   useEffect(() => {
     if (!ready) return;
     // Let the completed checkmarks settle before the editable fields take focus.
-    const transition = window.setTimeout(() => open(ready), window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 650);
+    const transition = window.setTimeout(() => open(ready), window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180);
     return () => window.clearTimeout(transition);
   }, [ready, open]);
 
@@ -92,18 +99,16 @@ export function AgentScreen({ request }: { request: RequestDraft }) {
     return () => stop.abort();
   }, [request, attempt]);
 
-  return <Dialog.Root open onOpenChange={value => { if (!value) back(); }}>
-    <Dialog.Portal>
-      <Dialog.Content className="agent-screen" aria-describedby={undefined}>
+  return <div className="agent-screen" ref={panel} tabIndex={-1} role="region" aria-labelledby="agent-title">
         <div className="agent-top">
-          <span className="brand"><Image src={mark} alt="" width={33} height={33} unoptimized/> Mira</span>
+          <span className="analysis-context"><FileText size={17}/>{project?.name || "New note"}</span>
           {ready ? <button className="secondary" onClick={() => open(ready)}>Review now</button>
             : <button className="secondary" onClick={back}><X size={16}/>{error ? "Back to note" : "Cancel"}</button>}
         </div>
         <div className="agent-body">
           <div className="agent-centre">
             <MiraOrb/>
-            <Dialog.Title>{error ? "Your note is still here" : ready ? "Ready for review" : "Organising your note"}</Dialog.Title>
+            <h2 id="agent-title">{error ? "Your note is still here" : ready ? "Ready for review" : "Organising your note"}</h2>
             {error ? <div className="agent-failure">
               <p role="alert">{error}</p>
               <div>
@@ -124,7 +129,5 @@ export function AgentScreen({ request }: { request: RequestDraft }) {
             </>}
           </div>
         </div>
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+      </div>;
 }

@@ -57,8 +57,9 @@ function HomeHeading({ hour }: { hour: number }) {
   const pending = focus.filter(t => !t.completed).length;
   const greeting = hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening";
   return <div className="greeting">
-      <h1>Good {greeting}, {data.name.split(" ")[0]}</h1>
-      <p>{pending ? <>You have <strong>{pending} {pending === 1 ? "task" : "tasks"}</strong> left for today.</> : "You're all caught up for today."}</p>
+      <h1>Good {greeting}{data.name && ", " + data.name.split(" ")[0]}</h1>
+      <p>{!data.notes.length && !data.tasks.length ? "Turn a rough note into a summary and tasks you can track." :
+        pending ? <>You have <strong>{pending} {pending === 1 ? "task" : "tasks"}</strong> left for today.</> : "You're all caught up for today."}</p>
     </div>;
 }
 
@@ -124,7 +125,7 @@ function Library() {
 }
 
 export function Content({ hour }: { hour: number }) {
-  const { screen, today, open, data, update, navigate } = useWorkspace();
+  const { screen, today, open, data, update, navigate, backup } = useWorkspace();
   const home = screen === "Home";
   return <div className={home ? "home" : "library"}>
     {home && <Landscape/>}
@@ -134,6 +135,9 @@ export function Content({ hour }: { hour: number }) {
         <IconButton className="mobile-only" icon={Menu} label="Open menu" onClick={() => open({ kind: "navigation" })}/>
         <button className="date-label" onClick={() => navigate("Calendar")}><CalendarDays size={17}/>{pretty(today, fullDate)}</button>
         <div className="toolbar-actions push">
+          {backup.state.mode !== "off" && <button className="sync-indicator" onClick={() => open({ kind: "settings" })}>
+            <span data-sync={backup.state.mode}/>{backup.pending ? "Syncing" : backup.state.mode === "saved" ? "Synced" : "Check sync"}
+          </button>}
           <IconButton className="mobile-only" icon={Search} label="Search workspace" onClick={() => open({ kind: "search" })}/>
           <IconButton icon={data.dark ? Sun : Moon} label={data.dark ? "Use light mode" : "Use dark mode"} onClick={() => update(d => ({ ...d, dark: !d.dark }))}/>
           <IconButton icon={Bell} label="Notifications" className={data.tasks.some(t => !t.completed && t.date && t.date <= today) ? "has-alert" : ""}

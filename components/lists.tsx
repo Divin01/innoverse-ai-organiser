@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { motion } from "motion/react";
-import { CalendarDays, Check, CheckCircle2, ChevronDown, CircleCheck, Copy, Ellipsis, FileText, Flag, LayoutGrid, List, ListChecks, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { CalendarDays, Check, CheckCircle2, ChevronDown, Copy, Ellipsis, FileText, Flag, LayoutGrid, List, ListChecks, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { focusTasks, relative, type Note, type Task } from "@/lib/organiser";
 import { useWorkspace } from "./context";
@@ -48,7 +48,8 @@ export function AllTasks({ tasks }: { tasks: Task[] }) {
   const [filter, setFilter] = useState("All");
   const [sort, setSort] = useState("Default order");
   const visible = filter === "Today" ? focusTasks(tasks, today) : tasks.filter(task => {
-    if (filter === "Completed") return !!task.completed;
+    if (filter === "Done") return !!task.completed;
+    if (filter === "Due") return !task.completed && !!task.date && task.date <= today;
     if (filter === "Open") return !task.completed;
     return true;
   });
@@ -57,13 +58,13 @@ export function AllTasks({ tasks }: { tasks: Task[] }) {
   return <>
     <div className="list-tools">
       <div className="segmented">
-        {["All", "Today", "Open", "Completed"].map(name => <button key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>{name}</button>)}
+        {["All", "Today", "Due", "Open", "Done"].map(name => <button key={name} aria-pressed={filter === name} onClick={() => setFilter(name)}>{name}</button>)}
       </div>
       <Options label="Sort tasks" className="sort" trigger={<>{sort}<ChevronDown size={15}/></>}
         items={["Default order", "Due date", "Pinned first"].map(order => ({ label: order, selected: order === sort, action: () => setSort(order) }))}/>
     </div>
     {visible.length ? <TaskList tasks={visible}/> :
-      <Empty icon={CheckCircle2} title="No tasks here" hint={filter === "Completed" ? "Completed tasks will appear here." : "Add a task or choose another filter."}/>}
+      <Empty icon={CheckCircle2} title="No tasks here" hint={filter === "Done" ? "Completed tasks will appear here." : filter === "Due" ? "Tasks due today or overdue appear here." : "Add a task or choose another filter."}/>}
   </>;
 }
 
@@ -92,7 +93,8 @@ function NoteCard({ note }: { note: Note }) {
       ]}/>
     </div>
     <div className="note-main">
-      <h3><button onClick={() => viewNote(note)}>{note.title}</button></h3>
+      <h3>{note.title}</h3>
+      <button type="button" className="open-card" aria-label={note.title} onClick={() => viewNote(note)}/>
       <p>{note.summary || note.text}</p>
     </div>
     <div className="note-meta">
@@ -119,6 +121,6 @@ export function Notes({ notes, withTools = false }: { notes: Note[]; withTools?:
     </div>}
     {visible.length ? <div className={"notes-grid" + (list ? " as-list" : "")}>
       {visible.map(note => <NoteCard note={note} key={note.id}/>)}
-    </div> : <Empty title="No notes yet" hint="Save a note to see it here." icon={CircleCheck} action={screen === "Home" ? "New note" : undefined} add={() => open({ kind: "compose" })}/>}
+    </div> : <Empty title="No notes yet" hint="Your summaries and their linked tasks will appear here." icon={FileText} action={screen === "Home" ? undefined : "New note"} add={() => open({ kind: "compose" })}/>}
   </>;
 }

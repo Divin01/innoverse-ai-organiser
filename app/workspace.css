@@ -92,10 +92,15 @@ section { margin-top: 34px }
 .file-icon svg { stroke-width: 1.9 }
 .note-top .icon-btn { margin: -8px -6px 0 0; z-index: 1 }
 .note-main { min-width: 0 }
-.note-card h3 button { letter-spacing: inherit; width: 100%; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; display: block }
-.note-card h3 button::after { content: ""; position: absolute; inset: 0; border-radius: 16px }
-.note-card h3 button:focus-visible { outline: none }
-.note-card h3 button:focus-visible::after { outline: 2px solid var(--accent) }
+.note-card h3 { white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.open-card { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: 16px; z-index: 1 }
+.note-top .icon-btn { position: relative; z-index: 2 }
+.note-card { isolation: isolate }
+.highlights { background: var(--active); border-radius: 13px; padding: 14px 16px; color: var(--body) }
+.highlights h3 { font-size: 14px; color: var(--accent-ink) }
+.highlights ul { padding-left: 16px; margin: 8px 0 0; font-size: 14px; overflow-wrap: anywhere }
+.highlights li + li { margin-top: 5px }
+.highlights li::marker { color: var(--accent-ink) }
 .note-card p { font-size: 14px; line-height: 1.5; color: color-mix(in srgb, var(--muted) 70%, var(--body)); margin-top: 6px; min-height: 3em; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere }
 .note-meta { margin-top: auto; padding-top: 4px; gap: 10px; color: var(--muted); font-size: 12.5px; font-weight: 500 }
 .note-meta span { display: flex; align-items: center; gap: 5px }
@@ -125,8 +130,20 @@ section { margin-top: 34px }
 .calendar-grid button[aria-pressed="true"] { background: var(--active); color: var(--accent-ink) }
 .calendar-grid button span { height: 10px; display: flex; justify-content: center; gap: 3px }
 .calendar-grid i { margin: 0 }
-.empty { border: 1px dashed var(--line); padding: 36px 15px; border-radius: 16px; text-align: center; color: var(--muted) }
+.empty { background: linear-gradient(120deg,var(--paper),color-mix(in srgb,var(--active) 25%,var(--paper))); border: 1px solid var(--line); padding: 28px 15px; border-radius: 16px; text-align: center; color: var(--muted) }
 .empty h3 { margin: 10px 0 4px; color: var(--body) }
-.empty > svg { margin: 0 auto; color: var(--accent-ink) }
+.empty > svg { margin: 0 auto 14px; color: var(--accent-ink); background: var(--active); border-radius: 16px; padding: 11px; width: 46px; height: 46px }
 .empty p { font-size: 14px }
 .empty .secondary { margin-top: 20px }
+.skeleton .container { padding-top: 34px }
+.skeleton .sidebar { padding: 28px 20px }
+.skeleton i, .skeleton .container div {
+  display: block; width: 100%; border-radius: 12px; background: linear-gradient(110deg, var(--subtle) 30%,var(--hover) 50%,var(--subtle) 70%);
+  background-size: 240% 100%; height: 34px; margin-bottom: 17px; animation: placeholder 1.6s linear infinite;
+}
+.skeleton .container i:first-child { width: 23%; height: 18px; margin-bottom: 40px }
+.skeleton .container i:nth-child(2) { width: 49%; height: 46px }
+.skeleton .container i:nth-child(3) { width: 38%; height: 18px }
+.skeleton .container div { height: 150px; margin: 30px 0 }
+.skeleton .container i:nth-child(5) { width: 26%; height: 24px }
+@keyframes placeholder { to { background-position: -240% 0 } }

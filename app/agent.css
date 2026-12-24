@@ -21,8 +21,20 @@
   .draft-target { display: none }
   .review .action-title { gap: 1px }
 }
+.workspace-page { height: 100% }
+.sync-indicator { display: inline-flex; gap: 6px; align-items: center; padding: 6px 10px; border-radius: 20px; background: color-mix(in srgb, var(--paper) 82%, transparent); font-size: 13px; color: var(--body) }
+.sync-indicator span { width: 7px; height: 7px; border-radius: 50%; background: var(--accent) }
+.sync-indicator span[data-sync=saved] { background: #139c79 }
+.sync-indicator span:is([data-sync=error],[data-sync=conflict]) { background: #db7a36 }
+@media (max-width: 710px) {
+  .sync-indicator { display: none }
+  .list-tools { flex-wrap: wrap; gap: 10px }
+  .list-tools .segmented button { padding-inline: clamp(7px,2.45vw,11px) }
+  .agent-top .analysis-context { max-width: 54%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+}
+.analysis-context { display: flex; align-items: center; gap: 8px; color: var(--muted); font-weight: 570; font-size: 15px; min-width: 0; overflow-wrap: anywhere }
 .agent-screen {
-  position: fixed; inset: 0; z-index: 22; height: 100dvh; display: flex; flex-direction: column;
+  position: relative; height: 100%; display: flex; flex-direction: column;
   overflow: hidden; outline: none; animation: fade-in .22s ease-out;
   background: radial-gradient(ellipse 52% 46% at 47% 35%, #9770ff14, transparent),
     radial-gradient(ellipse 76% 56% at 0 100%, #a4afff24, transparent),
@@ -32,7 +44,7 @@
   display: flex; align-items: center; justify-content: space-between; flex: none;
   padding: calc(env(safe-area-inset-top, 0px) + 20px) clamp(18px, 3.5vw, 66px) 16px;
 }
-.agent-top .brand { font-size: 24px }
+.agent-top { gap: 15px }
 .agent-top .secondary { border-radius: 22px; height: 37px; gap: 6px; padding-inline: 14px }
 .agent-body { display: flex; overflow: hidden auto; overscroll-behavior: none; flex: 1; min-height: 0 }
 .agent-centre {

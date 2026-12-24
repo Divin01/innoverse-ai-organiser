@@ -145,6 +145,34 @@ def deadline(phrase: str, anchor: date) -> str:
     return ""
 
 
+def contextual_evidence(task: Action, text: str) -> tuple[str, str]:
+    """Recover a clipped antecedent only when it is adjacent and unambiguous."""
+    quote, owner = task.excerpt, task.owner or ""
+    if text.count(quote) != 1:
+        return quote, owner
+    position = text.index(quote)
+    prefix = text[max(0, position - 110) : position]
+    # Include names split away from their verb by the model, e.g. 'Sarah | is sending'.
+    if owner and re.match(r"(?i)^(will|needs?|must|has|is|should|to)\b", quote):
+        subject = re.search(rf"(?<!\w){re.escape(owner)}\s+$", prefix, re.IGNORECASE)
+        if subject:
+            return subject[0] + quote, owner
+    if not re.match(
+        r"(?i)^(he|she|they)\s+(will|needs?|has|have|is|are|must|should)\b", quote
+    ):
+        return quote, owner
+    antecedent = re.search(
+        r"(?i:\b(?:with|spoke to|talked to|met|called|asked|phoned|checked in with))\s+"
+        r"(?P<actor>[A-ZÀ-ÖØ-Þ][\w'-]+(?:\s+[A-ZÀ-ÖØ-Þ][\w'-]+)?)"
+        r"[,.\s:–—-]+$",
+        prefix,
+    )
+    if not antecedent or (owner and owner.casefold() != antecedent["actor"].casefold()):
+        return quote, owner
+    extended = antecedent[0] + quote
+    return (extended, antecedent["actor"]) if len(extended) <= 900 else (quote, owner)
+
+
 def verified(draft: Extraction, note: NoteInput) -> dict:
     tasks = []
     seen = set()
@@ -152,11 +180,13 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
         if task.excerpt not in note.text:
             raise InvalidDraft()
         checks = []
-        owner = task.owner or ""
+        excerpt, owner = contextual_evidence(task, note.text)
+        if len(excerpt) > 900:
+            raise InvalidDraft()
         if owner:
             name = re.escape(owner)
             # Full names or handles, never a substring of another name or a recipient.
-            match = re.search(rf"(?<!\w){name}(?!\w)", task.excerpt, re.IGNORECASE)
+            match = re.search(rf"(?<!\w){name}(?!\w)", excerpt, re.IGNORECASE)
             if (
                 not match
                 or owner.lower()
@@ -175,18 +205,20 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
                 or (
                     re.search(
                         r"\b(to|for|with|cc)\s+$",
-                        task.excerpt[: match.start()],
+                        excerpt[: match.start()],
                         re.IGNORECASE,
                     )
                     and not re.match(
                         r"[,.\s–—-]+(?:he|she|they)\s+(?:will|needs?|has|have|is|are|must|should)\b",
-                        task.excerpt[match.end() :],
+                        excerpt[match.end() :],
                         re.IGNORECASE,
                     )
                 )
             ):
                 owner = ""
                 checks.append("Confirm who owns this task.")
+        elif re.match(r"(?i)^(he|she|they)\b", excerpt):
+            checks.append("Confirm who owns this task.")
         due = ""
         if task.due:
             if task.due.casefold() in task.excerpt.casefold():
@@ -200,7 +232,7 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
         tasks.append(
             {
                 "title": task.title,
-                "excerpt": task.excerpt,
+                "excerpt": excerpt,
                 "owner": owner,
                 "date": due,
                 "check": " ".join(checks),

@@ -131,6 +131,10 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
       <label>Note date<input type="date" required readOnly={!!review} value={form.date} onChange={e => set({ ...form, date: e.target.value })}/></label>
     </div>
     <label>Summary<textarea rows={3} value={form.summary} onChange={e => set({ ...form, summary: e.target.value })}/></label>
+    {!!form.highlights?.length && <div className="highlights">
+      <h3>Key points</h3>
+      <ul>{form.highlights.map(quote => <li key={quote}>{quote}</li>)}</ul>
+    </div>}
     <details><summary>Original note</summary><p className="original">{form.text}</p></details>
     </div>
     <div className="note-actions">

@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { relative, type Editor } from "@/lib/organiser";
 import { useWorkspace } from "./context";
 import { Composer } from "./composer";
-import { AgentScreen } from "./agent";
 import { BackupSettings } from "./backup";
 import { NoteEditor, ProjectEditor, TaskEditor } from "./editors";
 import { Sidebar } from "./navigation";
@@ -48,13 +47,13 @@ function Settings() {
     toast.success("Workspace settings saved");
   }}>
     <div className="form-fields">
-    <label>Display name<input value={name} maxLength={50} required onChange={e => setName(e.target.value)}/></label>
+    <label>Display name<input value={name} maxLength={50} placeholder="Your name (optional)" onChange={e => setName(e.target.value)}/></label>
     <label className="toggle"><input type="checkbox" checked={dark} onChange={e => setDark(e.target.checked)}/>Dark mode</label>
     {hasExamples && <label className="toggle"><input type="checkbox" checked={remove} onChange={e => setRemove(e.target.checked)}/>Remove example notes and tasks when saving</label>}
     <BackupSettings backup={backup}/>
     </div>
     <div className="form-footer"><button className="secondary push" type="button" onClick={() => open(null)}>Cancel</button>
-      <button disabled={!name.trim()} className="primary">Save changes</button></div>
+      <button className="primary">Save changes</button></div>
   </form>;
 }
 
@@ -80,11 +79,7 @@ function Notifications() {
   </div>;
 }
 
-export function WorkspaceDialog({ editor }: { editor: Editor }) {
-  return editor.kind === "organise" ? <AgentScreen request={editor}/> : <EditorDialog editor={editor}/>;
-}
-
-function EditorDialog({ editor }: { editor: Exclude<Editor, { kind: "organise" }> }) {
+export function WorkspaceDialog({ editor }: { editor: Exclude<Editor, { kind: "organise" }> }) {
   const { open, data } = useWorkspace();
   const drawer = editor.kind === "navigation";
   function body() {

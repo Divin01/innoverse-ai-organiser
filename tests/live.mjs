@@ -7,10 +7,12 @@ const expected = [
   [["Amina", "2027-01-01"], ["", date], ["", ""]],
   [["", "2027-01-01"], ["", ""]],
   [["", ""], ["", ""]],
+  [["Thabo", "2027-01-01"], ["Sarah", "2027-01-01"], ["", ""]],
 ];
 
 for (const [i, sample] of samples.entries()) {
-  const res = await fetch("http://127.0.0.1:3000/api/organise", {
+  const started = Date.now();
+  const res = await fetch(new URL("/api/organise", process.env.MIRA_TEST_ORIGIN || "http://127.0.0.1:3000"), {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ text: sample.text, date }),
   });
@@ -19,7 +21,10 @@ for (const [i, sample] of samples.entries()) {
   const { type, draft, code } = events.at(-1);
   assert.equal(type, "result", code);
   assert.ok(draft.summary.trim() && draft.title.trim());
-  console.log(sample.title, draft);
+  assert.ok(events.some(e => e.type === "checking"));
+  console.log(sample.title, Date.now() - started, "ms", draft);
+  assert.ok(draft.highlights.every(q => sample.text.includes(q)));
+  if (i === 3) assert.ok(draft.highlights.some(q => /hold|login/i.test(q)));
   assert.deepEqual(draft.tasks.map(t => [t.owner, t.date]), expected[i]);
   for (const t of draft.tasks) assert.ok(t.excerpt && sample.text.includes(t.excerpt));
   if (i === 2) assert.ok(draft.tasks[1].check);

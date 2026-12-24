@@ -15,6 +15,7 @@ const result = z.object({
   title: z.string().trim().min(1).max(120),
   summary: z.string().trim().min(1).max(900),
   tasks: z.array(item).max(60),
+  highlights: z.array(z.string().min(1).max(220)).max(3).default([]),
 });
 const event = z.discriminatedUnion("type", [
   z.object({ type: z.literal("reading") }),
@@ -29,6 +30,7 @@ export type Progress = Exclude<z.infer<typeof event>, { type: "result" | "error"
 function review(request: RequestDraft, draft: z.infer<typeof result>): Review {
   const { text, date, projectId, fromHome } = request;
   const note: Note = { id: recordId(), title: draft.title, summary: draft.summary, text, date, projectId, colour: "violet" };
+  note.highlights = draft.highlights.filter(quote => text.includes(quote));
   const checks: Record<string, string> = {};
   const tasks = draft.tasks.map(({ title, date, owner, excerpt, check }) => {
     if (!text.includes(excerpt)) throw new Error("invalid");

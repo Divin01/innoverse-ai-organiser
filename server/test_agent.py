@@ -6,9 +6,9 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
+from .main import app
 from .mira.agent import DEFAULT_MODEL, analyse
 from .mira.extraction import Extraction, InvalidDraft, NoteInput, deadline, verified
-from .main import app
 
 DAY = "2026-12-31"
 TEXT = "Amina will send the agenda to Leo tomorrow."
@@ -27,6 +27,8 @@ DRAFT = {"title": "Meeting prep", "summary": TEXT, "tasks": [TASK]}
     [
         ("today", DAY),
         ("Tomorrow", "2027-01-01"),
+        ("by Friday", "2027-01-01"),
+        ("Thursday", DAY),
         ("by 8 January 2027", "2027-01-08"),
         ("January 8th, 2027", "2027-01-08"),
         ("in three days", "2027-01-03"),
@@ -100,12 +102,14 @@ def collect(*results):
     outputs = iter(results)
 
     async def create(**kwargs):
-        assert kwargs["store"] is False and kwargs["stream"] is True
+        assert kwargs["store"] is False
         assert kwargs["response_format"]["mime_type"] == "application/json"
         item = next(outputs)
         if isinstance(item, Exception):
             raise item
-        return Stream(item)
+        if kwargs.get("stream"):
+            return Stream(item)
+        return SimpleNamespace(status="completed", output_text=json.dumps(item))
 
     async def run():
         client = SimpleNamespace(
@@ -117,7 +121,11 @@ def collect(*results):
 
 
 def test_stream_and_correction():
-    events = collect('{"title":', json.dumps(DRAFT))
+    events = collect(
+        '{"title":',
+        json.dumps(DRAFT),
+        {"revisions": [], "missed": [], "highlights": []},
+    )
     assert [e["type"] for e in events] == [
         "reading",
         "checking",
@@ -128,6 +136,54 @@ def test_stream_and_correction():
         "result",
     ]
     assert events[-1]["draft"]["tasks"][0]["date"] == "2027-01-01"
+
+
+def test_review_recovers_a_missed_task_and_checks_quotes():
+    review = {
+        "missed": [TASK],
+        "revisions": [],
+        "highlights": ["not in source", "send the agenda"],
+    }
+    result = collect(json.dumps({**DRAFT, "tasks": []}), review)[-1]["draft"]
+    assert result["highlights"] == ["send the agenda"]
+    assert result["tasks"][0]["owner"] == "Amina"
+
+
+def test_review_can_remove_a_duplicate_and_correct_an_owner():
+    draft = {**DRAFT, "tasks": [{**TASK, "owner": "Leo"}, TASK]}
+    edits = [{"index": 0, "replacement": TASK}, {"index": 1, "replacement": None}]
+    result = collect(
+        json.dumps(draft), {"revisions": edits, "missed": [], "highlights": []}
+    )[-1]["draft"]
+    assert [t["owner"] for t in result["tasks"]] == ["Amina"]
+
+
+def test_clear_pronoun_uses_quoted_name():
+    text = "Quick sync with Thabo, he needs to fix the login bug by Friday"
+    task = {
+        **TASK,
+        "excerpt": text,
+        "owner": "Thabo",
+        "due": "Friday",
+        "title": "Fix login",
+    }
+    draft = Extraction.model_validate({**DRAFT, "tasks": [task]})
+    result = verified(draft, NoteInput(text=text, date=DAY))
+    assert result["tasks"][0]["owner"] == "Thabo"
+    assert result["tasks"][0]["date"] == "2027-01-01"
+
+
+@pytest.mark.parametrize("actor", ["Thabo", None])
+def test_clipped_pronoun_expands_only_for_one_clear_antecedent(actor):
+    quote = "he needs to fix the login bug by Friday"
+    task = {**TASK, "excerpt": quote, "owner": actor, "due": "Friday"}
+    draft = Extraction.model_validate({**DRAFT, "tasks": [task]})
+    source = "Quick sync with Thabo, " + quote
+    result = verified(draft, NoteInput(text=source, date=DAY))["tasks"][0]
+    assert result["owner"] == "Thabo" and result["excerpt"] in source
+    assert "Thabo" in result["excerpt"]
+    unclear = NoteInput(text="Quick sync with Thabo and Ben, " + quote, date=DAY)
+    assert verified(draft, unclear)["tasks"][0]["owner"] == ""
 
 
 def test_invalid_response_and_timeout_never_produce_a_partial_result():

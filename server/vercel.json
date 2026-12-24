@@ -2,5 +2,5 @@
   "$schema": "https://openapi.vercel.sh/vercel.json",
   "framework": "fastapi",
   "regions": ["iad1"],
-  "functions": { "main.py": { "maxDuration": 60 } }
+  "functions": { "mira/api.py": { "maxDuration": 60 } }
 }

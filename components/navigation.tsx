@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { CalendarDays, CheckSquare2, ChevronsUpDown, CircleHelp, FileText, Folder, House, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings2, Settings, X, type LucideIcon } from "lucide-react";
-import avatar from "@/app/avatar.webp";
+import { UserRound } from "lucide-react";
 import mark from "@/app/icon.svg";
 import { useWorkspace } from "./context";
 import { IconButton } from "./ui";
@@ -46,9 +46,8 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
       <button className="nav-link" title="Settings" aria-label="Settings" onClick={() => open({ kind: "settings" })}><Settings size={20}/><span>Settings</span></button>
       <button className="nav-link" title="Help & shortcuts" aria-label="Help and shortcuts" onClick={() => open({ kind: "help" })}><CircleHelp size={20}/><span>Help &amp; shortcuts</span></button>
       <button className="profile" title="Workspace settings" onClick={() => open({ kind: "settings" })}>
-        {data.name === "Divin Daniel" ? <Image src={avatar} alt="" width={37} height={37} unoptimized/> :
-          <b>{data.name.charAt(0).toUpperCase()}</b>}
-        <span><strong>{data.name}</strong>Personal workspace</span><ChevronsUpDown size={16}/>
+        <b>{data.name ? data.name.charAt(0).toUpperCase() : <UserRound size={18}/>}</b>
+        <span><strong>{data.name || "My workspace"}</strong>{data.name ? "Personal workspace" : "Personal settings"}</span><ChevronsUpDown size={16}/>
       </button>
     </div>
   </aside>;

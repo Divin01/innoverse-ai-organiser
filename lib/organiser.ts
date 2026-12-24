@@ -17,6 +17,7 @@ export type Note = {
   title: string;
   text: string;
   summary: string;
+  highlights?: string[];
   date: string;
   projectId: string;
   colour: Colour;
@@ -48,7 +49,7 @@ export function shift(key: string, days: number) {
   return dateKey(d);
 }
 export function pretty(key: string, options: Intl.DateTimeFormatOptions = { day: "numeric", month: "short" }) {
-  return key ? dateOf(key).toLocaleDateString("en-GB", options) : "No date";
+  return key ? dateOf(key).toLocaleDateString("en-GB", options) : "No due date";
 }
 export function relative(key: string, today: string) {
   if (key === today) return "Today";
@@ -75,6 +76,7 @@ export const samples = [
   { title: "Design review", text: "We agreed to simplify the mobile checkout and test it with three users.\n- Amina will update the checkout screens by tomorrow.\n- Send the prototype to the team today.\n- Confirm the testing schedule." },
   { title: "Voice-note transcript", text: "Okay, quick thought after the launch call. The new landing page is live and the signup form looks good. I need to check the analytics tomorrow. Also, send the launch recap to Leo." },
   { title: "Project catch-up", text: "The project is on track. We might change the colour palette at some point.\nTODO: Review the accessibility feedback.\n- Organise a planning session next week." },
+  { title: "Launch handover", text: "Quick sync with Thabo, he needs to fix the login bug by Friday and Sarah is sending the client deck tomorrow. Oh, also remind me to book the venue next week. Important: the launch is on hold until the login works." },
 ];
 
 // Explicit offline option. Keep this separate from the Gemini request.
