@@ -13,6 +13,7 @@
 .dashboard-panel:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: -2px }
 .home-tasks .dashboard-panel { border: 1px solid var(--line); background: var(--paper) }
 .home-tasks .task-list:not(:empty) { border: 0; border-radius: 0; box-shadow: none }
+.dashboard .empty { padding: 12px }
 .dashboard .notes-grid { height: 100% }
 .dashboard .note-card { min-height: 0; height: 100%; gap: 8px; padding: 14px }
 .dashboard .note-top .file-icon { width: 28px; height: 28px }
