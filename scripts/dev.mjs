@@ -1,7 +1,8 @@
 import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { concurrently } from "concurrently";
 
-const python = process.platform === "win32" ? ".venv/Scripts/python.exe" : ".venv/bin/python";
+const python = join(".venv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
 const runtime = existsSync(python) ? python : "python";
 const { result } = concurrently([
   { name: "web", command: "next dev" },

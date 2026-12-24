@@ -1,6 +1,6 @@
 # Requirements
 
-The Next.js interface and local preview are implemented. The AI model and server integration remain open. See the [current status](../README.md) and [build plan](BUILD_PLAN.md).
+The Next.js interface calls the Python Gemini agent. The three public samples have been checked live. The optional Firestore backup has been tested with the emulator. See the [current status](../README.md) and [build plan](BUILD_PLAN.md).
 
 ## Source and deadline
 
@@ -25,7 +25,7 @@ Any language, framework and AI model are allowed. Free options are acceptable. T
 
 ## Product design and acceptance checks
 
-These checks describe Mira’s design choices. Model accuracy and failure handling still need verification with the future service.
+These checks describe Mira’s design choices. The live sample results and automated failure checks are recorded in the README.
 
 | ID | Proposed behaviour | Acceptance check |
 | --- | --- | --- |
@@ -47,7 +47,7 @@ The app runs locally for a single user. It uses the device’s calendar day for 
 | Messy voice-note transcript with a fixed note date and clear relative deadlines | Correct relative dates; filler and discussion do not become extra tasks. |
 | Informal project notes with missing owners, missing dates and ambiguous commitments | Unknown values stay empty; uncertainty is visible; nothing is invented. |
 
-Also check empty input, a note with no actions, an invalid calendar date, model failure, task persistence and completion changes. Use synthetic notes rather than private correspondence. [Local results](../README.md#testing-and-samples) are recorded. Repeat the checks once the model is connected.
+Also check empty input, a note with no actions, an invalid calendar date, model failure, task persistence and completion changes. Use synthetic notes rather than private correspondence. [Live sample results](../README.md#testing-and-samples) are recorded. Repeat the checks when changing the model or instructions.
 
 ## Scope limits and assessment
 
