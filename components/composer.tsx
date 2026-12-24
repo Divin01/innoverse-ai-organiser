@@ -1,7 +1,7 @@
 import { useRef } from "react";
 import { CalendarDays, ChevronDown, FileText, Maximize2, Paperclip, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { draftNote, pretty, samples } from "@/lib/organiser";
+import { pretty, samples } from "@/lib/organiser";
 import { IconButton, Options } from "./ui";
 import { useWorkspace } from "./context";
 
@@ -17,8 +17,11 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
       toast("Paste some notes or try an example first.");
       return;
     }
-    const draftItems = draftNote(draft, anchor, project?.id);
-    open({ kind: "review", ...draftItems, fromHome: !expanded && screen === "Home" });
+    if (draft.trim().length > 50000) {
+      toast.error("Please split this note into sections of up to 50,000 characters.");
+      return;
+    }
+    open({ kind: "organise", text: draft.trim(), date: anchor, projectId: project?.id ?? "", fromHome: !expanded && screen === "Home" });
   }
 
   async function importText(file: File) {
@@ -49,6 +52,7 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
         onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); review(); } }} />
       {!expanded && <IconButton icon={Maximize2} size={16} label="Expand editor" onClick={() => open({ kind: "compose" })}/>}
     </div>
+    {draft.trim() && <p className="composer-disclosure">Organise sends this note and its date to Gemini for analysis.</p>}
     <div className="composer-tools">
       <input hidden ref={input} type="file" aria-label="Choose a text file" accept=".txt,.md,text/plain,text/markdown" onChange={e => {
         const file = e.currentTarget.files?.[0];

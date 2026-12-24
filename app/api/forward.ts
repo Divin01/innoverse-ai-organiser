@@ -1,0 +1,70 @@
+import { randomBytes } from "node:crypto";
+import { NextRequest, NextResponse } from "next/server";
+
+const api = process.env.MIRA_SERVER_URL || "http://127.0.0.1:8010";
+const cookie = "mira-guest";
+
+async function readBody(request: Request, limit: number) {
+  if (!request.body || Number(request.headers.get("content-length")) > limit) return null;
+  const reader = request.body.getReader();
+  const chunks = [];
+  let size = 0;
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) return Buffer.concat(chunks);
+    size += value.length;
+    if (size > limit) {
+      await reader.cancel();
+      return null;
+    }
+    chunks.push(value);
+  }
+}
+
+// Only these two private endpoints are reachable. Never forward user-supplied headers.
+export async function forward(request: NextRequest, path: "organise" | "workspace") {
+  const { method } = request;
+  const origin = request.headers.get("origin");
+  if ((origin && URL.parse(origin)?.host !== request.headers.get("host")) || request.headers.get("sec-fetch-site") === "cross-site") {
+    return new Response(null, { status: 403 });
+  }
+  if (method !== "GET" && request.headers.get("content-type")?.split(";")[0] !== "application/json") {
+    return new Response(null, { status: 415 });
+  }
+
+  const headers = new Headers({ "Content-Type": "application/json" });
+  let guest = request.cookies.get(cookie)?.value;
+  if (path === "workspace") {
+    if (!guest || !/^[a-f0-9]{64}$/.test(guest)) {
+      if (method !== "GET") return new Response(null, { status: 409 });
+      guest = randomBytes(32).toString("hex");
+    }
+    headers.set("X-Mira-Guest", guest);
+  }
+  try {
+    const body = method === "GET" ? undefined : await readBody(request, path === "organise" ? 320000 : 720000);
+    if (body === null) return new Response(null, { status: 413 });
+    const upstream = await fetch(api + "/" + path, {
+      method, headers, body, redirect: "error", cache: "no-store",
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(path === "organise" ? 60000 : 12000)]),
+    });
+    const response = new NextResponse(upstream.ok ? upstream.body : null, {
+      status: upstream.status,
+      headers: {
+        "Content-Type": path === "organise" ? "application/x-ndjson" : "application/json",
+        "Cache-Control": "private, no-store, no-transform",
+        "X-Accel-Buffering": "no",
+        "X-Content-Type-Options": "nosniff",
+      },
+    });
+    if (path === "workspace" && guest && upstream.ok && method === "GET") {
+      response.cookies.set(cookie, guest, {
+        httpOnly: true, sameSite: "strict", secure: request.nextUrl.protocol === "https:",
+        path: "/api/workspace", maxAge: 365 * 86400,
+      });
+    }
+    return response;
+  } catch {
+    return new Response(null, { status: 503 });
+  }
+}

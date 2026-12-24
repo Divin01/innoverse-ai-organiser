@@ -1,0 +1,73 @@
+import { z } from "zod";
+import { newTask, recordId, type Editor, type Note } from "./organiser";
+
+export type RequestDraft = Extract<Editor, { kind: "organise" }>;
+type Review = Extract<Editor, { kind: "review" }>;
+
+const item = z.object({
+  title: z.string().trim().min(1).max(300),
+  excerpt: z.string().min(1).max(900),
+  owner: z.string().max(80),
+  date: z.union([z.iso.date(), z.literal("")]),
+  check: z.string().max(240),
+});
+const result = z.object({
+  title: z.string().trim().min(1).max(120),
+  summary: z.string().trim().min(1).max(900),
+  tasks: z.array(item).max(60),
+});
+const event = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("reading") }),
+  z.object({ type: z.literal("actions"), summary: z.string().max(900), count: z.number().int().min(0).max(60) }),
+  z.object({ type: z.literal("checking") }),
+  z.object({ type: z.literal("retry") }),
+  z.object({ type: z.literal("result"), draft: result }),
+  z.object({ type: z.literal("error"), code: z.string() }),
+]);
+export type Progress = Exclude<z.infer<typeof event>, { type: "result" | "error" }>;
+
+function review(request: RequestDraft, draft: z.infer<typeof result>): Review {
+  const { text, date, projectId, fromHome } = request;
+  const note: Note = { id: recordId(), title: draft.title, summary: draft.summary, text, date, projectId, colour: "violet" };
+  const checks: Record<string, string> = {};
+  const tasks = draft.tasks.map(({ title, date, owner, excerpt, check }) => {
+    if (!text.includes(excerpt)) throw new Error("invalid");
+    const task = { ...newTask(projectId, date), title, owner, excerpt, noteId: note.id };
+    if (check) checks[task.id] = check;
+    return task;
+  });
+  return { kind: "review", note, tasks, checks, source: "Gemini", fromHome };
+}
+
+export async function analyse(request: RequestDraft, signal: AbortSignal, onProgress: (value: Progress) => void): Promise<Review> {
+  const response = await fetch("/api/organise", {
+    method: "POST", headers: { "Content-Type": "application/json" }, signal,
+    body: JSON.stringify({ text: request.text, date: request.date }),
+  });
+  if (response.status === 429) throw new Error("busy");
+  if (response.status === 413 || response.status === 422) throw new Error("input");
+  if (!response.ok || !response.body) throw new Error("offline");
+  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+  let buffer = "";
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) throw new Error("interrupted");
+      buffer += value;
+      if (buffer.length > 512000) throw new Error("invalid");
+      const lines = buffer.split("\n");
+      buffer = lines.pop()!;
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        const parsed = event.safeParse(JSON.parse(line));
+        if (!parsed.success) throw new Error("invalid");
+        const message = parsed.data;
+        if (message.type === "error") throw new Error(message.code);
+        if (message.type === "result") return review(request, message.draft);
+        onProgress(message);
+      }
+    }
+  } finally {
+    await reader.cancel().catch(() => {});
+  }
+}

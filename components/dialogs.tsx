@@ -5,6 +5,8 @@ import { toast } from "sonner";
 import { relative, type Editor } from "@/lib/organiser";
 import { useWorkspace } from "./context";
 import { Composer } from "./composer";
+import { AgentScreen } from "./agent";
+import { BackupSettings } from "./backup";
 import { NoteEditor, ProjectEditor, TaskEditor } from "./editors";
 import { Sidebar } from "./navigation";
 import { Empty, IconButton } from "./ui";
@@ -31,7 +33,7 @@ function SearchBox() {
 }
 
 function Settings() {
-  const { data, update, open } = useWorkspace();
+  const { data, update, open, backup } = useWorkspace();
   const [name, setName] = useState(data.name);
   const [dark, setDark] = useState(data.dark);
   const [remove, setRemove] = useState(false);
@@ -49,7 +51,7 @@ function Settings() {
     <label>Display name<input value={name} maxLength={50} required onChange={e => setName(e.target.value)}/></label>
     <label className="toggle"><input type="checkbox" checked={dark} onChange={e => setDark(e.target.checked)}/>Dark mode</label>
     {hasExamples && <label className="toggle"><input type="checkbox" checked={remove} onChange={e => setRemove(e.target.checked)}/>Remove example notes and tasks when saving</label>}
-    <p className="notice">This workspace is saved in this browser on this device. Clearing site data removes your notes and tasks.</p>
+    <BackupSettings backup={backup}/>
     </div>
     <div className="form-footer"><button className="secondary push" type="button" onClick={() => open(null)}>Cancel</button>
       <button disabled={!name.trim()} className="primary">Save changes</button></div>
@@ -58,7 +60,7 @@ function Settings() {
 
 function Help() {
   return <div className="form-fields help-body">
-    <p className="help-text">Paste notes or attach a text file, then choose <b>Organise</b>. Review each suggested task and save. This preview uses simple text rules on your device. Turn on the flag beside a task to keep it in Today.</p>
+    <p className="help-text">Paste notes or attach a text file, then choose <b>Organise</b>. Mira sends that note and its date to Gemini. Check the suggested tasks against their sources before saving. Flag a task to keep it in Today. If Gemini is unavailable you can choose a local draft using simple rules.</p>
     <div className="result-list">
       {[["Search", "Ctrl / ⌘ K"], ["New note", "N"], ["New task", "T"], ["Organise note", "Ctrl / ⌘ Enter"], ["Help", "?"], ["Close a window", "Esc"]].map(([title, key]) =>
         <div key={title}>{title}<kbd>{key}</kbd></div>)}
@@ -79,6 +81,10 @@ function Notifications() {
 }
 
 export function WorkspaceDialog({ editor }: { editor: Editor }) {
+  return editor.kind === "organise" ? <AgentScreen request={editor}/> : <EditorDialog editor={editor}/>;
+}
+
+function EditorDialog({ editor }: { editor: Exclude<Editor, { kind: "organise" }> }) {
   const { open, data } = useWorkspace();
   const drawer = editor.kind === "navigation";
   function body() {

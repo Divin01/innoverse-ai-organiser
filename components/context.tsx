@@ -3,6 +3,7 @@ import type { Dispatch, SetStateAction } from "react";
 import type { Data, Editor, Note, Project, Screen, Task } from "@/lib/organiser";
 
 type WorkspaceState = {
+  backup: ReturnType<typeof import("./backup").useBackup>;
   data: Data;
   update: (fn: (current: Data) => Data) => void;
   today: string;

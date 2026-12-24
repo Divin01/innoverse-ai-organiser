@@ -9,6 +9,7 @@ import { Sidebar, MobileNav } from "./navigation";
 import { WorkspaceDialog } from "./dialogs";
 import { Content } from "./content";
 import { Context } from "./context";
+import { useBackup, workspaceSchema } from "./backup";
 
 const key = "mira.workspace.v1";
 const subscribe = () => () => {};
@@ -18,8 +19,7 @@ function readData() {
   const day = dateKey(new Date());
   try {
     const raw = localStorage.getItem(key);
-    const data: Data = raw ? JSON.parse(raw) : exampleData(day);
-    if (![data.notes, data.tasks, data.projects].every(Array.isArray) || typeof data.name !== "string") throw new Error();
+    const data: Data = raw ? workspaceSchema.parse(JSON.parse(raw)) : exampleData(day);
     return { data, error: false };
   } catch {
     return { data: exampleData(day), error: true };
@@ -31,6 +31,11 @@ function CurrentWorkspace() {
   const [data, setData] = useState(start.data);
   const [compact, setCompact] = useState(false);
   const [editor, open] = useState<Editor | null>(null);
+  const backup = useBackup(data, restored => {
+    setData(restored);
+    open(null);
+    toast.success("Workspace restored");
+  }, start.error);
   const [now, setNow] = useState(() => new Date());
   const today = dateKey(now);
   const [screen, setScreen] = useState<Screen>("Home");
@@ -93,7 +98,7 @@ function CurrentWorkspace() {
   return <Context.Provider value={{
     data, update: setData, today, screen, project, open, navigate, editProject, deleteTask,
     editTask: task => open({ kind: "task", task }), createTask, viewNote: note => open({ kind: "note", note }),
-    draft, setDraft, anchor, setAnchor, compact, setCompact,
+    draft, setDraft, anchor, setAnchor, compact, setCompact, backup,
   }}>
     <MotionConfig reducedMotion="user">
       <div className={"shell" + (compact ? " compact" : "")}>

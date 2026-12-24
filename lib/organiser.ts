@@ -33,7 +33,8 @@ export type Editor =
   | { kind: "task"; task: Task }
   | { kind: "note"; note: Note }
   | { kind: "compose" }
-  | { kind: "review"; note: Note; tasks: Task[]; fromHome: boolean }
+  | { kind: "organise"; text: string; date: string; projectId: string; fromHome: boolean }
+  | { kind: "review"; note: Note; tasks: Task[]; fromHome: boolean; source: "Gemini" | "Local"; checks?: Record<string, string> }
   | { kind: "project"; project: Project }
   | { kind: "settings" | "search" | "help" | "notifications" | "navigation" };
 
@@ -76,7 +77,7 @@ export const samples = [
   { title: "Project catch-up", text: "The project is on track. We might change the colour palette at some point.\nTODO: Review the accessibility feedback.\n- Organise a planning session next week." },
 ];
 
-// A deliberately small local preview for the review UI. Replace at the model boundary.
+// Explicit offline option. Keep this separate from the Gemini request.
 export function draftNote(text: string, date: string, projectId = "") {
   const parts = text.trim().split(/\n+|(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
   const id = recordId();

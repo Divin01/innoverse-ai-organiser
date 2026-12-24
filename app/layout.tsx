@@ -4,6 +4,7 @@ import "./globals.css";
 import "./workspace.css";
 import "./dialogs.css";
 import "./mobile.css";
+import "./agent.css";
 
 export const metadata: Metadata = {
   title: "Mira — Notes & tasks",

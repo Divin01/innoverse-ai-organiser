@@ -9,3 +9,12 @@ next-env.d.ts
 *.log
 .DS_Store
 .vercel/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
+*.py[cod]
+.firebase/
+*firebase-adminsdk*.json
+*service-account*.json
+server/credentials*.json

@@ -1,0 +1,121 @@
+import * as Dialog from "@radix-ui/react-dialog";
+import Image from "next/image";
+import { useEffect, useState } from "react";
+import { AlignLeft, Check, ListChecks, RotateCw, ScanSearch, ShieldCheck, X } from "lucide-react";
+import mark from "@/app/icon.svg";
+import { analyse, type Progress, type RequestDraft } from "@/lib/analysis";
+import { draftNote, pretty } from "@/lib/organiser";
+import { useWorkspace } from "./context";
+
+const errors: Record<string, string> = {
+  offline: "The analysis service is offline. Check your connection or start Mira’s Python server.",
+  setup: "Gemini isn’t configured on this server. You can still make a draft using local text rules.",
+  busy: "Gemini is busy or the request limit was reached. Wait a moment and try again.",
+  invalid: "Some suggestions couldn’t be verified against the note. Try again or split it into shorter sections.",
+  input: "Check the note date and keep the text under 50,000 characters.",
+  timeout: "Analysis took longer than expected. Try again or use a shorter note.",
+  blocked: "Gemini couldn’t process this note. You can edit the text or use local rules.",
+  interrupted: "The connection closed before the analysis finished. Please try again.",
+};
+
+const steps = [
+  { icon: ScanSearch, label: "Read the original note" },
+  { icon: AlignLeft, label: "Summarise key points" },
+  { icon: ListChecks, label: "Identify action items" },
+  { icon: ShieldCheck, label: "Verify sources, owners and dates" },
+];
+
+function MiraOrb() {
+  return <div className="mira-orb" aria-hidden>
+    <div className="orb-halo"/>
+    <div className="orb-core">
+      <div className="orb-wave"/><div className="orb-wave"/><div className="orb-wave"/>
+      <svg viewBox="0 0 80 80" fill="white">
+        <path d="M40 4C44 29 51 36 76 40C51 44 44 51 40 76C36 51 29 44 4 40C29 36 36 29 40 4Z"/>
+      </svg>
+    </div>
+    <div className="orb-stars"><i/><i/><i/><i/></div>
+  </div>;
+}
+
+function Activity({ progress }: { progress: Progress | null }) {
+  const index = !progress ? 0 : progress.type === "actions" ? 2 : progress.type === "checking" ? 3 : 1;
+  return <ol className="activity" aria-label="Analysis steps">
+    {steps.map(({ label, icon: Icon }, i) => {
+      const status = i < index ? "done" : i === index ? "current" : "pending";
+      return <li key={label} data-step={status} aria-current={i === index ? "step" : undefined}>
+        <span className="step-symbol">{i < index ? <Check size={16}/> : <Icon size={17}/>}</span>
+        <div>
+          {label}
+          {i === 1 && progress?.type === "actions" && <p>{progress.summary}</p>}
+          {i === 1 && progress?.type === "retry" && <p>Rechecking the response against your note</p>}
+        </div>
+        {i === 2 && progress?.type === "actions" && progress.count > 0 && <b>{progress.count}</b>}
+        {i === index && <span className="step-pulse" aria-hidden><i/><i/><i/></span>}
+      </li>;
+    })}
+  </ol>;
+}
+
+export function AgentScreen({ request }: { request: RequestDraft }) {
+  const { open } = useWorkspace();
+  const [attempt, setAttempt] = useState(0);
+  const [error, setError] = useState("");
+  const [progress, setProgress] = useState<Progress | null>(null);
+  const words = request.text.split(/\s+/).length;
+  const back = () => open(request.fromHome ? null : { kind: "compose" });
+
+  useEffect(() => {
+    const stop = new AbortController();
+    const timeout = AbortSignal.timeout(65000);
+    const signal = AbortSignal.any([stop.signal, timeout]);
+    // Wait until React has completed the mount, including the development cleanup pass.
+    queueMicrotask(async () => {
+      if (signal.aborted) return;
+      try {
+        const next = await analyse(request, signal, setProgress);
+        if (!signal.aborted) open(next);
+      } catch (cause) {
+        if (stop.signal.aborted) return;
+        const code = timeout.aborted ? "timeout" : cause instanceof Error ? cause.message : "";
+        setError(errors[code] ?? "Mira couldn’t finish the analysis. Please try again.");
+      }
+    });
+    return () => stop.abort();
+  }, [request, open, attempt]);
+
+  return <Dialog.Root open onOpenChange={value => { if (!value) back(); }}>
+    <Dialog.Portal>
+      <Dialog.Content className="agent-screen" aria-describedby={undefined}>
+        <div className="agent-top">
+          <span className="brand"><Image src={mark} alt="" width={33} height={33} unoptimized/> Mira</span>
+          <button className="secondary" onClick={back}><X size={16}/>{error ? "Back to note" : "Cancel"}</button>
+        </div>
+        <div className="agent-body">
+          <div className="agent-centre">
+            <MiraOrb/>
+            <Dialog.Title>{error ? "Your note is still here" : "Organising your note"}</Dialog.Title>
+            {error ? <div className="agent-failure">
+              <p role="alert">{error}</p>
+              <div>
+                <button className="secondary" onClick={() => open({
+                  kind: "review", source: "Local", fromHome: request.fromHome,
+                  ...draftNote(request.text, request.date, request.projectId),
+                })}>Use local rules</button>
+                <button className="primary" onClick={() => {
+                  setProgress(null);
+                  setError("");
+                  setAttempt(n => n + 1);
+                }}><RotateCw size={16}/>Try again</button>
+              </div>
+            </div> : <>
+              <p className="agent-meta">{words.toLocaleString()} {words === 1 ? "word" : "words"}<span>·</span>{pretty(request.date, { day: "numeric", month: "long", year: "numeric" })}</p>
+              <div role="status" aria-live="polite"><Activity progress={progress}/></div>
+              <p className="agent-hint">You’ll review everything before it’s saved.</p>
+            </>}
+          </div>
+        </div>
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+}
