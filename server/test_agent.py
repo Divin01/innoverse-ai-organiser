@@ -138,6 +138,24 @@ def test_stream_and_correction():
     assert events[-1]["draft"]["tasks"][0]["date"] == "2027-01-01"
 
 
+def test_uncovered_bullet_and_cancellation():
+    from .mira.extraction import uncovered_requests
+
+    assert (
+        uncovered_requests("- Confirm the test schedule.", [])[0].title
+        == "Confirm the test schedule"
+    )
+    assert not uncovered_requests("- Confirm the test schedule.\nCancelled.", [])
+    assert not uncovered_requests(
+        "- Send the agenda tomorrow.",
+        [
+            Extraction.model_validate(
+                {**DRAFT, "tasks": [{**TASK, "excerpt": "Send the agenda"}]}
+            ).tasks[0]
+        ],
+    )
+
+
 def test_review_recovers_a_missed_task_and_checks_quotes():
     review = {
         "missed": [TASK],

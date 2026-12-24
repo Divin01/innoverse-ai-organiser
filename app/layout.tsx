@@ -7,7 +7,7 @@ import "./mobile.css";
 import "./agent.css";
 
 export const metadata: Metadata = {
-  title: "Mira — Notes & tasks",
+  title: "Mira - Notes & tasks",
   description: "Collect notes, review action items and plan your day in one personal workspace.",
 };
 

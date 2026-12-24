@@ -10,7 +10,7 @@ Paste meeting notes, a voice-note transcript or a rough list. Mira creates a sho
 
 Tested with Node.js 22.14, npm and Python 3.13. Use a [Gemini API key from AI Studio](https://aistudio.google.com/apikey). Firestore is optional.
 
-**Windows PowerShell** — run from the repository root.
+**Windows PowerShell** - run from the repository root.
 
 ```powershell
 npm ci

@@ -1,8 +1,10 @@
 """One encrypted, versioned snapshot per guest browser. No collection scans."""
 
+import asyncio
 import base64
 import hashlib
 from typing import Annotated
+from weakref import WeakValueDictionary
 
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
@@ -24,6 +26,11 @@ class Workspace(BaseModel):
 class Write(Schema):
     revision: Annotated[int, Field(strict=True, ge=0)]
     data: Workspace | None
+
+
+# Coalesce contention from two tabs on one worker. The database transaction
+# remains the authority across workers, including when Vercel scales out.
+_write_locks: WeakValueDictionary[tuple, asyncio.Lock] = WeakValueDictionary()
 
 
 class GuestStorage:
@@ -76,4 +83,7 @@ class GuestStorage:
             )
             return {"revision": revision + 1}
 
-        return await commit(self.db.transaction())
+        lock_key = (asyncio.get_running_loop(), self.doc.path)
+        lock = _write_locks.setdefault(lock_key, asyncio.Lock())
+        async with lock:
+            return await commit(self.db.transaction())

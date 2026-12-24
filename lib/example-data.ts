@@ -22,13 +22,13 @@ export function exampleData(today: string): Data {
     notes: [
       { id: "sync", title: "Design team sync", projectId: "design", colour: "violet", date: yesterday,
         summary: "We reviewed the onboarding flow and agreed on a simpler first step for new users.",
-        text: "Design sync — reduce sign-up friction. We agreed on a simpler first step. Divin to review the onboarding wireframes today and share design assets with the team tomorrow. Nia will schedule the usability sessions in three days." },
+        text: "Design sync - reduce sign-up friction. We agreed on a simpler first step. Divin to review the onboarding wireframes today and share design assets with the team tomorrow. Nia will schedule the usability sessions in three days." },
       { id: "sprint", title: "Sprint planning", projectId: "dev", colour: "blue", date: yesterday,
         summary: "This sprint focuses on API documentation, authentication and the next release.",
         text: "Priority for the next release is authentication. Divin will finalise the API documentation tomorrow and test the new authentication flow the day after." },
       { id: "week", title: "Weekly reset", projectId: "personal", colour: "amber", date: shift(today, -3),
         summary: "A few personal errands to take care of and ideas for getting outdoors this weekend.",
-        text: "Personal errands — book a dentist appointment in three days. Make time to get outdoors, maybe with friends. Plan a weekend hike." },
+        text: "Personal errands - book a dentist appointment in three days. Make time to get outdoors, maybe with friends. Plan a weekend hike." },
     ],
   };
 }
