@@ -82,19 +82,15 @@ function Home({ hour }: { hour: number }) {
         <IconButton icon={Plus} size={18} label="Add task" onClick={() => createTask()}/>
         <button className="small-link push" onClick={() => navigate("My tasks")}>View all <ArrowRight size={16}/></button>
       </div>
-      <div className="dashboard-panel" role="region" aria-label="Today's tasks" tabIndex={0}>
-        {focus.length ? <TaskList tasks={focus}/> :
-          <Empty icon={CheckCircle2} title="Your day is clear" hint="Pin a task or set a deadline to see it here." action="New task" add={() => createTask()}/>}
-      </div>
+      {focus.length ? <TaskList tasks={focus}/> :
+        <Empty icon={CheckCircle2} title="Your day is clear" hint="Pin a task or set a deadline to see it here." action="New task" add={() => createTask()}/>}
     </section>
     <section className="home-notes">
       <div className="section-heading">
         <h2>Recent notes</h2>
         <button className="small-link push" onClick={() => navigate("Notes")}>View all <ArrowRight size={16}/></button>
       </div>
-      <div className="dashboard-panel" role="region" aria-label="Recent notes" tabIndex={0}>
-        <Notes notes={data.notes.slice(0, 3)}/>
-      </div>
+      <Notes notes={data.notes.slice(0, 3)}/>
     </section>
   </>;
 }
@@ -147,18 +143,12 @@ export function Content({ hour }: { hour: number }) {
         {!home && <LibraryHeading/>}
       </div>
     </header>
-    {home ?
-      <div className="home-content">
-        <motion.div className="container dashboard" initial={{ opacity: .4, y: 3 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }}>
-          <Home hour={hour}/>
+    <div className="workspace-scroll" role="region" aria-label="Workspace content" tabIndex={0}>
+      <div className="container">
+        <motion.div initial={{ opacity: .4, y: 3 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }}>
+          {home ? <Home hour={hour}/> : <Library/>}
         </motion.div>
-      </div> :
-      <div className="workspace-scroll" role="region" aria-label="Workspace content" tabIndex={0}>
-        <div className="container">
-          <motion.div initial={{ opacity: .4, y: 3 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }}>
-            <Library/>
-          </motion.div>
-        </div>
-      </div>}
+      </div>
+    </div>
   </div>;
 }

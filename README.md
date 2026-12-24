@@ -35,7 +35,7 @@ Search with **Ctrl / Cmd K**. Outside text fields, **N** creates a note, **T** c
 
 - **Check before saving.** Every suggested task carries its original sentence. This makes an incorrect name or date easier to spot before it reaches the task list.
 - **Keep priorities personal.** Flags bring even undated work into Today. The user decides which items deserve attention.
-- **Adapt to the screen.** Desktop uses a collapsible sidebar. Home fits the viewport, with the greeting in the content and only the date toolbar fixed above it. Long task lists scroll within their panel. On phones, recent notes swipe horizontally and primary navigation moves within thumb reach. Other pages scroll below their fixed headers. Modal titles and form actions stay visible while fields scroll.
+- **Adapt to the screen.** Desktop uses a collapsible sidebar. Home scrolls naturally below the fixed date toolbar, including the greeting, full task list and recent notes with their original spacing. On phones, note cards stack vertically and primary navigation moves within thumb reach. Other pages scroll below their fixed headers. Modal titles and form actions stay visible while fields scroll.
 - **Keep the preview self-contained.** Next.js and TypeScript handle the interface. Radix UI provides dialogs and menus, Lucide provides icons, Motion animates task movement and Sonner provides undo feedback. Figtree and the landscape artwork ship with the app.
 - **Save locally.** Browser storage keeps notes, projects, tasks and settings on this device for this site. Clearing site data removes them. Data does not sync between devices. The calendar follows the device's local date.
 
