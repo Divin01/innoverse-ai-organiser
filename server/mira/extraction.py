@@ -213,7 +213,13 @@ def open_requests(text: str, existing: list[Action]) -> list[Action]:
             and not re.search(r"(?i)\b(?:keep|leave|left)\b[^.!?]*\bunassigned\b", line)
             and (
                 terms.intersection(re.findall(r"[a-z0-9]{3,}", line.lower()))
-                or (i < 2 and re.search(r"(?i)\b(?:it|that|this)\b", line))
+                or (
+                    i < 2
+                    and re.search(
+                        r"(?i)\b(?:it|(?:that|this)(?=\s+(?:is|has|was|can|instead|for now)\b|[ ,.!?]*$))\b",
+                        line,
+                    )
+                )
             )
             for i, line in enumerate(re.split(r"[.!?\n]", later))
             if line.strip()
@@ -432,6 +438,22 @@ def contextual_evidence(task: Action, text: str) -> tuple[str, str]:
         timing = TIMING.match(text, start)
         if timing and len(task.due) < len(timing[0]) and timing.end() - position <= 900:
             quote = text[position : timing.end()]
+    # Sometimes the excerpt stops immediately before the due phrase. Recover
+    # only a contiguous suffix of this clause, never the next speaker's words.
+    end = position + len(quote)
+    joiner = re.match(r",?[ \t]+", text[end:])
+    if (
+        joiner
+        and not TIMING.search(HEADER.sub("", quote))
+        and not quote.endswith((".", "?", "!"))
+    ):
+        suffix = TIMING.match(text, end + joiner.end())
+        if (
+            suffix
+            and suffix.end() - position <= 900
+            and (not task.due or task.due.casefold() in suffix[0].casefold())
+        ):
+            quote = text[position : suffix.end()]
     # Include names split away from their verb by the model, e.g. 'Sarah | is sending'.
     if owner and re.match(r"(?i)^(will|needs?|must|has|is|should|to)\b", quote):
         subject = re.search(rf"(?<!\w){re.escape(owner)}\s+$", prefix, re.IGNORECASE)
@@ -479,7 +501,8 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
         )
         if task.uncertain in {"owner", "both"} and not (direct and not changed):
             owner, unclear = "", True
-        if OPEN_REQUEST.search(excerpt) and not SPEECH.search(body):
+        open_assignment = OPEN_REQUEST.search(excerpt) and not SPEECH.search(body)
+        if open_assignment:
             owner, unclear = "", False
         if unclear:
             checks.append("Confirm who owns this task.")
@@ -514,6 +537,7 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
         ask = []
         if (
             not owner
+            and not open_assignment
             and (
                 unclear
                 or (turn and not turn.speaker and SPEECH.search(excerpt))
@@ -527,6 +551,7 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
             ask.append("owner")
         if (
             not due
+            and not changed
             and (
                 clock
                 or task.uncertain in {"date", "both"}
@@ -542,6 +567,36 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
             )
         ):
             ask.append("deadline")
+        # An accepted handoff can include a more precise time than the earlier
+        # request. Match the same outcome and day, never two independent promises.
+        if direct and turn and owner == turn.speaker:
+            for previous in tasks.copy():
+                if (
+                    previous["title"].casefold() != title.casefold()
+                    or previous["date"] != due
+                    or previous.get("time") not in (None, clock)
+                    or not re.search(
+                        r"(?i)\b(?:can|could|would) you\b", previous["excerpt"]
+                    )
+                ):
+                    continue
+                start = note.text.find(previous["excerpt"])
+                if start < 0 or start >= turn.start:
+                    continue
+                between = note.text[start + len(previous["excerpt"]) : turn.start]
+                if previous["owner"] == owner or re.search(
+                    r"(?i)\b(?:on leave|cover|instead|can't|cannot|unavailable|take over)\b",
+                    between,
+                ):
+                    tasks.remove(previous)
+                    seen.discard(
+                        (
+                            title.casefold(),
+                            previous["owner"].casefold(),
+                            due,
+                            previous.get("time"),
+                        )
+                    )
         key = (title.casefold(), owner.casefold(), due, clock)
         if key in seen:
             continue

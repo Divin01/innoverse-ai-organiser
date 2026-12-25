@@ -37,14 +37,15 @@ function MiraOrb() {
 }
 
 function Activity({ progress, ready }: { progress: Progress | null; ready: boolean }) {
-  const index = ready ? steps.length : !progress ? 0 : progress.type === "actions" ? 2 : ["checking", "reconciling"].includes(progress.type) ? 3 : 1;
+  const index = ready ? steps.length : !progress ? 0 : progress.type === "actions" ? 2 : ["checking", "reconciling", "resolving"].includes(progress.type) ? 3 : 1;
   return <ol className="activity" aria-label="Analysis steps">
     {steps.map(({ label, icon: Icon }, i) => {
       const status = i < index ? "done" : i === index ? "current" : "pending";
       return <li key={label} data-step={status} aria-current={i === index ? "step" : undefined}>
         <span className="step-symbol">{i < index ? <Check size={16}/> : <Icon size={17}/>}</span>
         <div>
-          {i === 3 && progress?.type === "reconciling" ? "Review decisions, handovers and open questions" : label}
+          {i === 3 && progress?.type === "resolving" ? "Recheck unclear details against the original note" :
+            i === 3 && progress?.type === "reconciling" ? "Review decisions, handovers and open questions" : label}
           {i === 1 && progress?.type === "actions" && <p>{progress.summary}</p>}
           {i === 1 && progress?.type === "retry" && <p>Rechecking the response against your note</p>}
         </div>

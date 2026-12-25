@@ -36,6 +36,7 @@ const event = z.discriminatedUnion("type", [
   z.object({ type: z.literal("actions"), summary: z.string().max(900), count: z.number().int().min(0).max(60) }),
   z.object({ type: z.literal("checking") }),
   z.object({ type: z.literal("reconciling") }),
+  z.object({ type: z.literal("resolving") }),
   z.object({ type: z.literal("retry") }),
   z.object({ type: z.literal("result"), draft: result }),
   z.object({ type: z.literal("error"), code: z.string() }),

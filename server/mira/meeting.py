@@ -90,7 +90,8 @@ NON_NAMES = GENERIC | {
     "somebody",
 }
 SPEECH = re.compile(
-    rf"(?:{FIRST}|(?:^|[.!?]\s+)(?:and )?(?:yes[, ]+)?(?:i['’]m )?still on track (?:for|to)\b|\b(?:put|count|sign) me (?:down|in|up) (?:to|for)\b)", re.IGNORECASE
+    rf"(?:{FIRST}|(?:^|[.!?]\s+)(?:and )?(?:yes[, ]+)?(?:i['’]m )?still on track (?:for|to)\b|\b(?:put|count|sign) me (?:down|in|up) (?:to|for)\b)",
+    re.IGNORECASE,
 )
 OPEN_REQUEST = re.compile(
     r"\b(?:(?:someone|somebody|one of us) (?:needs? to|has to|must|should)|(?:we )?need (?:someone|somebody) to)\s+",

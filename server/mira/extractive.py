@@ -21,6 +21,14 @@ def fallback(note: NoteInput) -> dict:
         if lead:
             lead_text = lead[0].lower()
             body = body[lead.end() :].strip()
+            # Spoken confirmations often use a noun phrase or "get X done".
+            if lead_text.endswith("on track for") and re.search(
+                r"(?i)\b(?:report|proposal|draft|invoice|presentation|deck|documentation|brief)\b",
+                body,
+            ):
+                body = "Deliver " + body
+            body = re.sub(r"(?i)^get (.{2,100}?) done\b", r"Complete \1", body)
+            body = re.sub(r"(?i)\s+as (?:discussed|agreed)[.!]?$", "", body)
             for ending, start in (
                 ("sending", "Send"),
                 ("doing", "Do"),

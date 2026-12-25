@@ -10,6 +10,7 @@ import { useWorkspace } from "./context";
 export function Composer({ expanded = false }: { expanded?: boolean }) {
   const { open, screen, project, backup, draft, setDraft, attachment, attach, reference, setAnchor, today, clock } = useWorkspace();
   const { date, time } = reference ?? { date: today, time: clock };
+  const typing = useRef(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const input = useRef<HTMLInputElement>(null);
   const [showDate, setShowDate] = useState(false);
@@ -64,7 +65,7 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
         toast("Attachment removed", { action: { label: "Undo", onClick: () => { setDraft(draft); attach(attachment); } } });
       }}/>
     </div> : <div className="writing">
-      <textarea ref={field} aria-label="Note text" placeholder="Paste your notes, meeting transcript, or a quick thought…"
+      <textarea ref={field} autoFocus={expanded} aria-label="Note text" placeholder="Paste your notes, meeting transcript, or a quick thought…"
         rows={expanded ? 12 : 2} value={draft} readOnly={reading} onChange={e => {
           const el = e.currentTarget;
           setDraft(el.value);
@@ -72,11 +73,16 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
             const height = parseFloat(getComputedStyle(el).lineHeight);
             if (el.scrollHeight > height * 4.5 || el.value.length > 420 || el.value.split("\n").length >= 5) {
               attach("Pasted note");
-              if ((e.nativeEvent as InputEvent).inputType === "insertText" && (e.nativeEvent as InputEvent).data?.length === 1) open({ kind: "compose" });
+              if (typing.current) open({ kind: "compose" });
             }
           }
         }}
-        onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); review(); } }} />
+        onKeyUp={() => { typing.current = false; }}
+        onPaste={() => { typing.current = false; }}
+        onKeyDown={e => {
+          typing.current = !e.metaKey && !e.ctrlKey && (e.key.length === 1 || e.key === "Enter");
+          if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); review(); }
+        }} />
       {!expanded && <IconButton icon={Maximize2} size={16} label="Expand editor" onClick={() => open({ kind: "compose" })}/>}
     </div>}
     {reading && <p className="composer-disclosure" role="status">Reading document…</p>}

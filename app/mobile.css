@@ -129,7 +129,7 @@
 }
 @media (max-width: 365px) {
   .tool-divider { display: none }
-  .note-reference:has(input) button { height: 26px; margin-left: auto }
+  .note-reference:has(input) .small-link { height: 26px; margin-left: auto }
   .note-reference input { font-size: 13px }
   .example-btn { font-size: 12px }
   .organise { padding-inline: 8px }

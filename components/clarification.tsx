@@ -32,7 +32,7 @@ export function Clarification({ prompt, request, resume, finish }: {
       });
       const answered = prompt.fields.every(({ taskId }, i) => taskId !== task.id || answers[i]?.trim());
       if (answered && (patch.owner !== task.owner || patch.date !== task.date)) {
-        checks[task.id] = "Updated with your answer. The original quote is unchanged.";
+        delete checks[task.id];
       }
       return patch;
     });

@@ -3,6 +3,7 @@
 from datetime import date
 from io import BytesIO
 from pathlib import Path
+from typing import Annotated
 from unicodedata import name, normalize
 from xml.sax.saxutils import escape
 
@@ -13,7 +14,14 @@ from reportlab.lib.pagesizes import A4
 from reportlab.lib.styles import ParagraphStyle
 from reportlab.pdfbase import pdfmetrics
 from reportlab.pdfbase.ttfonts import TTFont
-from reportlab.platypus import Paragraph, SimpleDocTemplate, Spacer, Table, TableStyle
+from reportlab.platypus import (
+    CondPageBreak,
+    Paragraph,
+    SimpleDocTemplate,
+    Spacer,
+    Table,
+    TableStyle,
+)
 
 from .extraction import Schema
 
@@ -44,7 +52,7 @@ class Document(Schema):
     time: str = Field(max_length=5)
     project: str = Field(max_length=40)
     summary: str = Field(max_length=50_000)
-    points: list[str] = Field(max_length=12)
+    points: list[Annotated[str, Field(max_length=500)]] = Field(max_length=12)
     items: list[Item] = Field(max_length=100)
     original: str = Field(max_length=50_000)
 
@@ -57,12 +65,12 @@ def literal(value):
         for c in normalize("NFC", " ".join(value.split()))
         if c not in "\ufe0f\u200d"
     )
-    return escape(text)
+    return text
 
 
 def line(value, size=10, colour=INK, bold=False, **options):
     return Paragraph(
-        literal(value),
+        escape(literal(value)),
         ParagraphStyle(
             "Note",
             fontName="Bold" if bold else "Book",
@@ -175,6 +183,7 @@ def render(note: Document) -> bytes:
         row = Table(
             [[line(f"{i:02d}", 9, MUTED), action, status]],
             colWidths=[30, BODY - 84, 54],
+            splitInRow=1,
         )
         row.setStyle(
             TableStyle(
@@ -190,7 +199,15 @@ def render(note: Document) -> bytes:
         )
         story.append(row)
     if note.original:
-        story.append(section("Original note"))
-        story.extend(line(s, 9, MUTED) for s in note.original.splitlines() if s.strip())
+        source = [line(s, 10, MUTED) for s in note.original.splitlines() if s.strip()]
+        # Move the whole section if it would leave only the end on a fresh page.
+        height = 42
+        for paragraph in source:
+            height += paragraph.wrap(BODY, HEIGHT)[1] + 4
+            if height > 540:
+                break
+        story.extend(
+            [CondPageBreak(min(height, 540)), section("Original note"), *source]
+        )
     doc.build(story, onFirstPage=stationery, onLaterPages=stationery)
     return out.getvalue()

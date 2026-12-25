@@ -359,7 +359,12 @@ async def generate(
             raise AgentError("interrupted")
         final = MeetingReview.model_validate_json(check.output_text)
     result = apply_audit(draft, audit, note, meeting=final)
-    if not retry and asyncio.get_running_loop().time() - started < 45:
+    if (
+        not retry
+        and asyncio.get_running_loop().time() - started < 45
+        and any(task.get("ask") for task in result["tasks"])
+    ):
+        yield {"type": "resolving"}
         await resolve_flags(client, model, note, result)
     yield {"type": "result", "draft": result}
 

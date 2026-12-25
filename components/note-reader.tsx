@@ -6,9 +6,11 @@ import { useWorkspace } from "./context";
 
 export function SourceQuote({ task }: { task: Task }) {
   if (!task.excerpt) return null;
+  const body = task.excerpt.replace(/^\[?\d{1,3}:\d\d(?::\d\d)?\]?\s+(?:[-–—]\s+)?/, "");
+  const quote = task.speaker && body.startsWith(task.speaker + ":") ? body.slice(task.speaker.length + 1).trim() : task.excerpt;
   return <blockquote>
     {(task.timestamp || task.speaker) && <span className="quote-label">{task.timestamp && <span className="offset">Transcript {task.timestamp}</span>}{task.speaker || "Unidentified speaker"}</span>}
-    {task.excerpt}
+    {quote}
   </blockquote>;
 }
 
