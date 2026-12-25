@@ -10,6 +10,7 @@ const item = z.object({
   speaker: z.string().max(80).optional(), timestamp: z.string().max(12).optional(),
   owner: z.string().max(80),
   date: z.union([z.iso.date(), z.literal("")]),
+  time: z.iso.time({ precision: -1 }).optional(),
   check: z.string().max(240),
 });
 const result = z.object({
@@ -35,13 +36,13 @@ export type Progress = Exclude<z.infer<typeof event>, { type: "result" | "error"
 
 function review(request: RequestDraft, draft: z.infer<typeof result>): Review {
   const { text, date, projectId, fromHome } = request;
-  const note: Note = { id: recordId(), title: draft.title, summary: draft.summary, text, date, projectId, colour: "violet" };
+  const note: Note = { id: recordId(), title: draft.title, summary: draft.summary, text, date, time: request.time || undefined, projectId, colour: "violet" };
   note.highlights = draft.highlights.filter(quote => text.includes(quote));
   note.insights = draft.insights?.filter(item => text.includes(item.excerpt));
   const checks: Record<string, string> = {};
-  const tasks = draft.tasks.map(({ title, date, owner, excerpt, check, timestamp, speaker }) => {
+  const tasks = draft.tasks.map(({ title, date, time, owner, excerpt, check, timestamp, speaker }) => {
     if (!text.includes(excerpt)) throw new Error("invalid");
-    const task = { ...newTask(projectId, date), title, owner, excerpt, timestamp, speaker, noteId: note.id };
+    const task = { ...newTask(projectId, date), time, title, owner, excerpt, timestamp, speaker, noteId: note.id };
     if (check) checks[task.id] = check;
     return task;
   });
@@ -51,7 +52,7 @@ function review(request: RequestDraft, draft: z.infer<typeof result>): Review {
 export async function analyse(request: RequestDraft, signal: AbortSignal, onProgress: (value: Progress) => void): Promise<Review> {
   const response = await fetch("/api/organise", {
     method: "POST", headers: { "Content-Type": "application/json" }, signal,
-    body: JSON.stringify({ text: request.text, date: request.date }),
+    body: JSON.stringify({ text: request.text, date: request.date, time: request.time || undefined }),
   });
   if (response.status === 429) throw new Error("busy");
   if (response.status === 413 || response.status === 422) throw new Error("input");

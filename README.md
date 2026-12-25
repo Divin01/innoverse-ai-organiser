@@ -14,9 +14,11 @@ Mira turns rough meeting notes and voice-note transcripts into a short summary, 
 
 **For a meeting with several speakers**, choose **Team transcript**. Look at the speaker and timestamp beside each quote. Expand a decision or open question to see its source. Use **Create** to accept the suggested Cedar project, change its name if needed, or dismiss the suggestion. A new project, its note and the actions are saved together. Repeat the example to see **Link** for the existing project.
 
+Mira shows local time in 24-hour format. The calendar beside the paperclip lets you set a note’s date and time or switch back to **Use now**. Try **Design review** to see a timed deadline alongside a date-only task. A time such as “14:30” without a day needs a date before saving. Day-only tasks stay open through the end of that day. Timed tasks become overdue after the due minute, and checking off a task records the completion time. Existing dates keep their original precision. Times stay on the local clock as entered when you move between time zones.
+
 New guests start with three example projects, three notes and seven tasks. The dates are set once. In **Settings**, **Clear workspace** removes all notes, tasks and projects after confirmation, including your own work. The workspace stays empty until you add something or choose **Restore example workspace**. Existing workspaces can add the examples from Settings without losing their work.
 
-Use synthetic notes on the public demo. Organise sends the current note and date to an external model. The live app backs up saved work to Firestore.
+Use synthetic notes on the public demo. Organise sends the current note, date and time to an external model. The live app backs up saved work to Firestore.
 
 ![Home with the three example projects, their notes and tasks](docs/mira-production-desktop.png)
 
@@ -24,12 +26,12 @@ Use synthetic notes on the public demo. Organise sends the current note and date
 
 ## How the agent works
 
-- **Capture.** Paste text or attach a small `.txt` or `.md` file. Next.js forwards the current note and reference date to [FastAPI](server/mira/api.py) over a same-origin route. The maximum note length is 50,000 characters.
+- **Capture.** Paste text or attach a small `.txt` or `.md` file. Next.js forwards the current note, reference date and time to [FastAPI](server/mira/api.py) over a same-origin route. The maximum note length is 50,000 characters.
 - **Find candidate actions.** A [small English classifier](server/mira/intent.py) scores individual clauses using wording, speaker context and signals such as completed work or speculation. It was [trained on synthetic sentences](server/train_intent.py) using logistic regression. Its predictions help direct the second pass to possible omissions. Rebuild its weights with `python -m server.train_intent`. The model uses no guest notes for training.
 - **Extract.** The [Python agent](server/mira/agent.py) uses the Google Gen AI SDK and [Gemini 3.5 Flash-Lite](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite). The [Interactions API](https://aistudio.google.com/docs/interactions-overview) runs with `store=False`. [Structured output](https://aistudio.google.com/docs/structured-output) gives each task a title, optional owner, deadline phrase and verbatim excerpt. The response stream drives the progress display.
 - **Review.** A second structured Gemini request compares the draft with the original. It can correct or remove tasks, recover omissions and highlight up to three decisions or risks. A malformed result or invalid task quotation triggers one retry.
 - **Reconcile meetings.** Two or more detected speaker turns or 3,500 characters trigger a third pass over the original and the revised task list. It checks for later handovers, changed priorities, omitted deliverables, decisions, risks and open questions. The [speaker parser](server/mira/meeting.py) uses the exact quote’s location to distinguish “I’ll do it” from a request addressed to someone else. An ambiguous name or unidentifiable speaker can stay unassigned. Timecodes locate evidence, while the note date anchors deadlines.
-- **Verify.** [Python checks](server/mira/extraction.py) validate quotations, remove unsupported owners, catch duplicates and look for overlooked direct requests. Recovered commands are flagged for review. Calendar code resolves supported English timing phrases against the note date. A bare weekday includes the same day. Vague timing stays undated.
+- **Verify.** [Python checks](server/mira/extraction.py) validate quotations, remove unsupported owners, catch duplicates and look for overlooked direct requests. Recovered commands are flagged for review. [Calendar code](server/mira/timing.py) resolves supported English timing phrases against the note date and time, including explicit clocks and relative durations such as “in two hours”. A bare weekday includes the same day. Vague timing stays undated.
 - **Save.** The [browser](lib/analysis.ts) validates the response. The user can edit tasks, title, summary and project before saving. The original is preserved. Project matching happens in the browser, so the cloud model never needs the existing project list. Only **Save note** adds the note and its tasks to the workspace together. A note with zero tasks is valid. AI can still miss context, which is why the original text stays available.
 
 Saved notes open in reading mode. Choose **Edit** to update a note. **Save changes** returns to the reading view and retains the linked actions.
@@ -92,7 +94,7 @@ Run **`npm run test:live`** with both services running. Optionally set `MIRA_TES
 | Sample | Actions | Observed result |
 | --- | ---: | --- |
 | Launch handover | 3 | Thabo and Sarah each had a 1 January 2027 deadline. The venue request had no exact date. The launch hold was highlighted. |
-| Design review | 3 | Amina’s task was due 1 January. The prototype was due 31 December. Schedule confirmation had no deadline. |
+| Design review | 3 | Amina’s task was due 1 January at 14:30. The prototype was due 31 December. Schedule confirmation had no deadline. |
 | Voice-note transcript | 2 | Analytics was due 1 January. The recap was undated. Leo remained a recipient. |
 | Project catch-up | 2 | Both tasks stayed unassigned and undated. “Next week” was flagged. The tentative colour change produced no task. |
 | Team transcript | 5 | The poster deadline was flagged after a later change. Evan owned the poster, Nandi owned the budget check and the unnamed speaker’s booking remained unassigned. Related deliverables can be grouped differently between runs. |

@@ -66,6 +66,12 @@ rewrites. Give up to three short exact quotes for key decisions, blockers, risks
 or priorities worth remembering. Omit filler and repeated task descriptions.
 When there is nothing to fix or highlight, return empty lists."""
 MEETING = """
+Keep deadlines out of task titles so they remain editable in the due fields.
+For each deadline quote the complete timing in due AND in the excerpt, e.g.
+"tomorrow at 14:30", "by 3 pm on Friday" or "in two hours". Check that minutes
+and AM/PM survived each revision. Never calculate a clock or borrow the note's
+reference time, a transcript offset, or a different task's time. If the day or
+hour is absent leave it absent. Flag contradictory or withdrawn times.
 When the note has speaker headings, treat the lines until the next heading as
 that person's words. A timestamp is evidence location, never a deadline.
 "I'll do it" belongs to the named speaker only if the deliverable is clear.

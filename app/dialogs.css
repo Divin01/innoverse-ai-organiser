@@ -42,6 +42,16 @@
 .form textarea { resize: vertical }
 .form input:not([type=checkbox]):focus, .form :is(select,textarea):focus, .search-field:focus-within { outline: none; border-color: #9678fc; box-shadow: 0 0 0 3px #8455fc12 }
 .form-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px }
+.form-row.schedule-fields { grid-template-columns: minmax(0,1fr) minmax(145px,.78fr) minmax(122px,.62fr); gap: 10px }
+.schedule-fields input:is([type=date],[type=time]) { padding-inline: 8px }
+.task .form-fields, .note-fields, .action-draft { container-type: inline-size }
+@container (max-width: 398px) {
+  .form-row.schedule-fields { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr); gap: 9px }
+  .schedule-fields label:first-child { grid-column: 1 / -1 }
+}
+@container (max-width: 267px) {
+  .form-row.schedule-fields { grid-template-columns: minmax(0,1fr) }
+}
 .form-footer { display: flex; flex-shrink: 0; align-items: center; gap: 9px; padding: 17px var(--dialog-padding) var(--dialog-padding); border-top: 1px solid var(--line); background: var(--paper) }
 .pin-button, .source { align-self: flex-start; background: var(--subtle); color: var(--body); padding: 8px 12px; font-weight: 550 }
 .source { white-space: normal; overflow-wrap: anywhere }
@@ -66,7 +76,7 @@
 .action-title { display: flex; align-items: center; gap: 6px; margin: 0 -4px 10px 0 }
 .action-title input:not([type=checkbox]) { margin-top: 0 }
 .dialog .task-list { padding: 0 12px }
-.dialog .task-row { grid-template-columns: 28px minmax(0,1fr) 100px 32px 32px }
+.dialog .task-row { grid-template-columns: 28px minmax(0,1fr) 143px 32px 32px }
 .dialog .project-col { display: none }
 .help-text { color: var(--body); line-height: 1.6 }
 .help-body .result-list { max-height: none; overflow: visible; flex-shrink: 0 }
@@ -78,9 +88,12 @@
 .result-list button:hover { background: var(--subtle); color: var(--accent-ink) }
 .result-list small, .result-list kbd { margin-left: auto; color: var(--muted) }
 .result-list button span { min-width: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.notifications .result-list small { flex: none; white-space: nowrap; text-align: right }
+.notifications .result-list strong { display: block; font-size: 12px; font-weight: 600 }
+.notifications .result-list button span { white-space: normal; overflow-wrap: anywhere }
 .search .dialog-content, .notifications .dialog-content, .compose .dialog-content { padding: 0 var(--dialog-padding) var(--dialog-padding) }
 .search-field { flex-shrink: 0 }
-.compose .expanded { display: flex; flex-direction: column; min-height: 0; overflow: hidden }
+.compose .expanded { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; overscroll-behavior: contain }
 .expanded .writing { min-height: 0; flex-shrink: 1; overflow: hidden }
 .expanded textarea { min-height: 64px; overflow-y: auto }
 .expanded .composer-tools { flex-shrink: 0 }
@@ -133,7 +146,7 @@
 .insight summary span { display: inline-block; padding: 1px 7px; margin-right: 6px; color: var(--accent-ink); font-size: 12px; border-radius: 6px; font-weight: 655; background: var(--paper) }
 .insight summary span[data-kind="Risk"] { color: var(--danger) }
 .insight blockquote { font-size: 13.5px; margin-top: 7px; border-color: var(--faint) }
-.quote-label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--body); font-weight: 620; margin-bottom: 4px }
-.quote-label time, .reader-tasks time { font-variant-numeric: tabular-nums; color: var(--accent-ink); font-weight: 600 }
-.reader-tasks time { margin-right: 4px }
+.quote-label { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13px; color: var(--body); font-weight: 620; margin-bottom: 4px }
+.quote-label .offset, .reader-tasks .offset { font-variant-numeric: tabular-nums; color: var(--accent-ink); font-weight: 600 }
+.reader-tasks .offset { margin-right: 4px }
 .reader .form-fields:focus { outline: none }

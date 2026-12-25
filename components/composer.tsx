@@ -1,15 +1,16 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
 import { CalendarDays, ChevronDown, FileText, Maximize2, Paperclip, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { pretty, samples } from "@/lib/organiser";
+import { pretty, samples, withTime } from "@/lib/organiser";
 import { IconButton, Options } from "./ui";
 import { useWorkspace } from "./context";
 
 export function Composer({ expanded = false }: { expanded?: boolean }) {
-  const { open, screen, project, backup, draft, setDraft, anchor, setAnchor, today } = useWorkspace();
+  const { open, screen, project, backup, draft, setDraft, reference, setAnchor, today, clock } = useWorkspace();
+  const { date, time } = reference ?? { date: today, time: clock };
   const field = useRef<HTMLTextAreaElement>(null);
   const input = useRef<HTMLInputElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
+  const [showDate, setShowDate] = useState(false);
 
   function review() {
     if (!draft.trim()) {
@@ -21,7 +22,8 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
       toast.error("Please split this note into sections of up to 50,000 characters.");
       return;
     }
-    open({ kind: "organise", text: draft.trim(), date: anchor, projectId: project?.id ?? "", fromHome: !expanded && screen === "Home" });
+    setShowDate(false);
+    open({ kind: "organise", text: draft.trim(), date, time, projectId: project?.id ?? "", fromHome: !expanded && screen === "Home" });
   }
 
   async function importText(file: File) {
@@ -52,7 +54,18 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
         onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); review(); } }} />
       {!expanded && <IconButton icon={Maximize2} size={16} label="Expand editor" onClick={() => open({ kind: "compose" })}/>}
     </div>
-    {draft.trim() && <p className="composer-disclosure">Mira sends this note and its date to an external AI service.{backup.state.mode === "saved" && " Saved work syncs to Firestore."}</p>}
+    {draft.trim() && <p className="composer-disclosure">Mira sends this note, date and time to an external AI service.{backup.state.mode === "saved" && " Saved work syncs to Firestore."}</p>}
+    {(showDate || reference) && <div className="note-reference">
+      {showDate ? <>
+        <label>Note date<input type="date" value={date} onChange={e => {
+          if (e.target.value) setAnchor({ date: e.target.value, time });
+        }}/></label>
+        <label>Note time<input type="time" value={time} onChange={e => setAnchor({ date, time: e.target.value })}/></label>
+        <button type="button" className="small-link" onClick={() => { setAnchor(); setShowDate(false); }}>Use now</button>
+      </> : <button type="button" className="small-link" onClick={() => setShowDate(true)}>
+        {withTime(pretty(date, { day: "numeric", month: "short", year: "numeric" }), time)}
+      </button>}
+    </div>}
     <div className="composer-tools">
       <input hidden ref={input} type="file" aria-label="Choose a text file" accept=".txt,.md,text/plain,text/markdown" onChange={e => {
         const file = e.currentTarget.files?.[0];
@@ -60,11 +73,9 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
         e.currentTarget.value = "";
       }}/>
       <IconButton icon={Paperclip} label="Attach text file (.txt or .md)" onClick={() => input.current?.click()} size={19}/>
-      <div className="date-picker">
-        <IconButton icon={CalendarDays} className={anchor !== today ? "selected-date" : ""} label={"Note date · " + pretty(anchor)} size={18}
-          onClick={() => { if (picker.current?.showPicker) picker.current.showPicker(); else picker.current?.focus(); }}/>
-        <input type="date" aria-label="Note date" ref={picker} value={anchor} onChange={e => { if (e.target.value) setAnchor(e.target.value); }}/>
-      </div>
+      <IconButton icon={CalendarDays} className={reference || showDate ? "selected-date" : ""}
+        label={"Note date and time · " + withTime(pretty(date), time)} size={18}
+        aria-expanded={showDate} onClick={() => setShowDate(!showDate)}/>
       <span className="tool-divider" />
       <Options label="Try an example" trigger={<>Try an example <ChevronDown size={15}/></>} className="example-btn" align="start"
         items={[...samples].reverse().map(sample => ({ label: sample.title, icon: FileText, action() {

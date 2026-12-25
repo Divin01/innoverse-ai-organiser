@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, FileText, Flag, FolderPlus, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { colours, newTask, projectSuggestion, recordId, saveReview, type Editor, type Note, type Project, type Task } from "@/lib/organiser";
+import { colours, newTask, pretty, projectSuggestion, recordId, saveReview, withTime, type Editor, type Note, type Project, type Task } from "@/lib/organiser";
 import { useWorkspace } from "./context";
 import { KeyPoints, SourceQuote } from "./note-reader";
 import { TaskList } from "./lists";
@@ -17,6 +17,15 @@ function Footer({ save, back, cancel, disabled, children }: {
   </div>;
 }
 
+function DueFields({ task, change }: { task: Task; change: (patch: Partial<Task>) => void }) {
+  return <>
+    <label>Due date<input type="date" value={task.date} required={!!task.time}
+      onChange={e => change(e.target.value ? { date: e.target.value } : { date: "", time: undefined })}/></label>
+    <label>Due time<input type="time" value={task.time ?? ""}
+      onChange={e => change({ time: e.target.value || undefined })}/></label>
+  </>;
+}
+
 export function TaskEditor({ task }: { task: Task }) {
   const { data, update, open, viewNote, deleteTask } = useWorkspace();
   const [form, set] = useState(task);
@@ -30,10 +39,11 @@ export function TaskEditor({ task }: { task: Task }) {
     toast.success(exists ? "Task updated" : "Task added");
   }}>
     <div className="form-fields">
+    {task.completed && <p className="subtle">Completed · {withTime(pretty(task.completed, { day: "numeric", month: "long", year: "numeric" }), task.completedTime)}</p>}
     <label>Task<input autoFocus required maxLength={300} placeholder="What needs doing?" value={form.title} onChange={e => set({ ...form, title: e.target.value })}/></label>
-    <div className="form-row">
+    <div className="form-row schedule-fields">
       <label>Owner<input placeholder="Unassigned" maxLength={80} value={form.owner} onChange={e => set({ ...form, owner: e.target.value })}/></label>
-      <label>Due date<input type="date" value={form.date} onChange={e => set({ ...form, date: e.target.value })}/></label>
+      <DueFields task={form} change={patch => set({ ...form, ...patch })}/>
     </div>
     <ProjectSelect value={form.projectId} onChange={projectId => set({ ...form, projectId })}/>
     <button type="button" className="pin-button" aria-pressed={form.pinned} onClick={() => set({ ...form, pinned: !form.pinned })}>
@@ -114,7 +124,7 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
       const actions = tasks.map(t => ({ ...t, title: t.title.trim(), owner: t.owner.trim(), projectId: form.projectId }));
       update(d => saveReview(d, value, actions, folder));
       setDraft("");
-      setAnchor("");
+      setAnchor();
       toast.success("Note saved" + (actions.length ? " with " + actions.length + (actions.length === 1 ? " task" : " tasks") : ""), {
         action: { label: "View note", onClick: () => viewNote(value) },
       });
@@ -136,10 +146,11 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     </div>}
     {review?.source === "Extractive" && <p className="subtle">Cloud analysis was unavailable. Mira used its smaller model. Check the task list against the original.</p>}
     <label>Title<input autoFocus={!review} required maxLength={120} value={form.title} onChange={e => set({ ...form, title: e.target.value })}/></label>
-    <div className="form-row">
+    <div className="form-row schedule-fields">
       {pendingProject ? <label>New project<input required maxLength={40} value={pendingProject.name} onChange={e => propose({ ...pendingProject, name: e.target.value })}/></label> :
         <ProjectSelect value={form.projectId} onChange={projectId => { setSuggest(false); set({ ...form, projectId }); }}/>}
       <label>Note date<input type="date" required readOnly={!!review} value={form.date} onChange={e => set({ ...form, date: e.target.value })}/></label>
+      <label>Note time<input type="time" readOnly={!!review} value={form.time ?? ""} onChange={e => set({ ...form, time: e.target.value || undefined })}/></label>
     </div>
     {suggestion && <div className="project-hint">
       <FolderPlus size={17}/><span>{suggestion.existing ? "Link to " : "Create "}<strong>{suggestion.name}</strong>?</span>
@@ -167,9 +178,9 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
         <IconButton icon={Flag} size={16} className="priority" label={"Pin task " + (i + 1) + " to Today"} aria-pressed={t.pinned} onClick={() => changeTask(t.id, { pinned: !t.pinned })}/>
         <IconButton label={"Remove task " + (i + 1)} icon={X} onClick={() => setTasks(tasks.filter(other => t.id !== other.id))}/>
       </div>
-      <div className="form-row">
+      <div className="form-row schedule-fields">
         <label>Owner<input maxLength={80} placeholder="Unassigned" list="meeting-owners" value={t.owner} onChange={e => changeTask(t.id, { owner: e.target.value })}/></label>
-        <label>Due date<input type="date" value={t.date} onChange={e => changeTask(t.id, { date: e.target.value })}/></label>
+        <DueFields task={t} change={patch => changeTask(t.id, patch)}/>
       </div>
       <SourceQuote task={t}/>
       {review.checks?.[t.id] && <p className="draft-check">{review.checks[t.id]}</p>}

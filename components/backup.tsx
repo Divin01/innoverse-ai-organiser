@@ -6,15 +6,16 @@ import { colours, dateKey, initialiseWorkspace, isBlank, type Data } from "@/lib
 
 const text = z.string();
 const day = z.union([z.iso.date(), z.literal("")]);
+const time = z.iso.time({ precision: -1 }).optional();
 const colour = z.enum(colours);
 export const workspaceSchema = z.object({
   starter: z.enum(["added", "cleared"]).optional(),
   name: text, dark: z.boolean(),
   projects: z.array(z.object({ id: text, name: text, colour })),
-  notes: z.array(z.object({ id: text, title: text, text, date: day, colour, projectId: text, summary: text, highlights: z.array(text).optional(),
+  notes: z.array(z.object({ id: text, title: text, text, date: day, time, colour, projectId: text, summary: text, highlights: z.array(text).optional(),
     insights: z.array(z.object({ kind: z.enum(["Decision", "Priority", "Risk", "Open question"]), text, excerpt: text })).optional() })),
   tasks: z.array(z.object({
-    id: text, title: text, projectId: text, owner: text, date: day, completed: day, pinned: z.boolean(),
+    id: text, title: text, projectId: text, owner: text, date: day, time, completed: day, completedTime: time, pinned: z.boolean(),
     noteId: text.optional(), excerpt: text.optional(), speaker: text.optional(), timestamp: text.optional(),
   })),
 });

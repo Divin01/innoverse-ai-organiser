@@ -2,7 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Bell, CheckCircle2, ChevronRight, FileText, Folder, Search, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { addExamples, clearWorkspace, initialiseWorkspace, isBlank, relative, type Editor } from "@/lib/organiser";
+import { addExamples, clearWorkspace, compareDue, initialiseWorkspace, isBlank, isOverdue, relative, withTime, type Editor } from "@/lib/organiser";
 import { useWorkspace } from "./context";
 import { Composer } from "./composer";
 import { BackupSettings } from "./backup";
@@ -67,7 +67,7 @@ function Settings() {
               onClick={() => {
                 toast.dismiss();
                 update(clearWorkspace);
-                setAnchor("");
+                setAnchor();
                 setDraft("");
                 navigate("Home");
                 toast.success("Workspace cleared");
@@ -84,7 +84,7 @@ function Settings() {
 
 function Help() {
   return <div className="form-fields help-body">
-    <p className="help-text">Paste notes or attach a text file, then choose <b>Organise</b>. Mira sends the current note and date to an external AI service for analysis. Check the suggested tasks against their sources before saving. Flag a task to keep it in Today. If the service is unavailable, Mira can extract a simpler draft. Always check the source before saving.</p>
+    <p className="help-text">Paste notes or attach a text file, then choose <b>Organise</b>. Mira sends the current note, date and time to an external AI service for analysis. Check the suggested tasks against their sources before saving. Flag a task to keep it in Today. If the service is unavailable, Mira can extract a simpler draft. Always check the source before saving.</p>
     <div className="result-list">
       {[["Search", "Ctrl / ⌘ K"], ["New note", "N"], ["New task", "T"], ["Organise note", "Ctrl / ⌘ Enter"], ["Help", "?"], ["Close a window", "Esc"]].map(([title, key]) =>
         <div key={title}>{title}<kbd>{key}</kbd></div>)}
@@ -93,13 +93,13 @@ function Help() {
 }
 
 function Notifications() {
-  const { data, today, editTask } = useWorkspace();
-  const due = data.tasks.filter(t => !t.completed && t.date && t.date <= today).sort((a,b) => a.date.localeCompare(b.date));
+  const { data, today, clock, editTask } = useWorkspace();
+  const due = data.tasks.filter(t => !t.completed && t.date && t.date <= today).sort(compareDue);
   if (!due.length) return <Empty icon={Bell} title="All caught up" hint="There are no outstanding deadlines for today."/>;
   return <div className="result-list">
     {due.map(t => <button key={t.id} onClick={() => editTask(t)}>
       <CheckCircle2 size={18}/><span>{t.title}</span>
-      <small className={t.date < today ? "danger" : ""}>{t.date < today ? "Overdue" : relative(t.date, today)}</small><ChevronRight size={15}/>
+      <small>{isOverdue(t, today, clock) && <strong className="danger">Overdue</strong>}{withTime(relative(t.date, today), t.time)}</small><ChevronRight size={15}/>
     </button>)}
   </div>;
 }

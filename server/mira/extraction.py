@@ -1,13 +1,14 @@
-"""Validate generated content and derive calendar days from quoted evidence."""
+"""Validate generated content and derive deadlines from quoted evidence."""
 
 import re
-from datetime import date, datetime, timedelta
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .intent import VERBS
 from .meeting import attribute, candidates, get_turns, relaxed_deadline
+from .timing import ENDING, TIMING, action_title, resolve_due
 
 
 class Schema(BaseModel):
@@ -17,6 +18,7 @@ class Schema(BaseModel):
 class NoteInput(Schema):
     text: str = Field(min_length=1, max_length=50_000)
     date: date
+    time: str | None = Field(default=None, pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
 
     @field_validator("date", mode="before")
     @classmethod
@@ -41,7 +43,7 @@ class Action(Schema):
     )
     due: str | None = Field(
         max_length=100,
-        description="Exact timing words from the excerpt, including vague deadlines, otherwise null.",
+        description="Exact timing words including BOTH date and clock time as quoted, or vague timing, otherwise null.",
     )
 
 
@@ -124,11 +126,7 @@ def uncovered_requests(text: str, existing: list[Action]) -> list[Action]:
         ):
             continue
         title = value.strip().rstrip(".!")
-        timing = re.search(
-            r"\s+(?:(?:on|by|due)\s+)?(today|tomorrow|tonight|next week|\d{4}-\d{2}-\d{2}|(?:mon|tues|wednes|thurs|fri|satur|sun)day)$",
-            title,
-            re.IGNORECASE,
-        )
+        timing = ENDING.search(title)
         result.append(
             Action(
                 title=(title[0].upper() + title[1:])[
@@ -167,10 +165,7 @@ def uncovered_promises(text: str, existing: list[Action]) -> list[Action]:
             part = part.strip(". !,")
             if not re.match(rf"(?i)^(?:{VERBS})\s+\w", part):
                 continue
-            timing = re.search(
-                r"(?i)\s+(?:(?:by|on)\s+)?(today|tomorrow|tonight|next week|\w+day|\d{4}-\d{2}-\d{2})$",
-                part,
-            )
+            timing = ENDING.search(part)
             title = part[: timing.start()] if timing else part
             if subject and len(subject.split()) <= 5:
                 title = re.sub(
@@ -288,63 +283,6 @@ def apply_audit(
     return result
 
 
-def deadline(phrase: str, anchor: date) -> str:
-    """Resolve unambiguous English dates only. Never guess missing years or date order."""
-    value = re.sub(
-        r"^(?:due\s+)?(?:by|on|before the end of|end of)\s+",
-        "",
-        phrase.lower().strip(" .,"),
-    )
-    offset = {"today": 0, "tonight": 0, "tomorrow": 1, "the day after tomorrow": 2}.get(
-        value
-    )
-    # A bare weekday means its next occurrence, including the note day itself.
-    weekdays = [
-        "monday",
-        "tuesday",
-        "wednesday",
-        "thursday",
-        "friday",
-        "saturday",
-        "sunday",
-    ]
-    weekday = value.removeprefix("this ")
-    if weekday in weekdays:
-        offset = (weekdays.index(weekday) - anchor.weekday()) % 7
-    days = re.fullmatch(
-        r"in (\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten) (day|week)s?",
-        value,
-    )
-    if days:
-        numbers = [
-            "zero",
-            "one",
-            "two",
-            "three",
-            "four",
-            "five",
-            "six",
-            "seven",
-            "eight",
-            "nine",
-            "ten",
-        ]
-        count = int(days[1]) if days[1].isdigit() else numbers.index(days[1])
-        offset = count * (7 if days[2] == "week" else 1)
-    try:
-        if offset is not None:
-            return (anchor + timedelta(days=offset)).isoformat()
-        value = re.sub(r"(\d)(?:st|nd|rd|th)\b", r"\1", value.replace(",", ""))
-        for pattern in ("%Y-%m-%d", "%d %B %Y", "%B %d %Y", "%d %b %Y", "%b %d %Y"):
-            try:
-                return datetime.strptime(value, pattern).date().isoformat()
-            except ValueError:
-                continue
-    except OverflowError:
-        pass
-    return ""
-
-
 def contextual_evidence(task: Action, text: str) -> tuple[str, str]:
     """Recover a clipped antecedent only when it is adjacent and unambiguous."""
     quote, owner = task.excerpt, task.owner or ""
@@ -352,6 +290,12 @@ def contextual_evidence(task: Action, text: str) -> tuple[str, str]:
         return quote, owner
     position = text.index(quote)
     prefix = text[max(0, position - 110) : position]
+    # Extend only a quoted timing suffix, and only within this same phrase.
+    if task.due and quote.casefold().endswith(task.due.casefold()):
+        start = position + len(quote) - len(task.due)
+        timing = TIMING.match(text, start)
+        if timing and len(task.due) < len(timing[0]) and timing.end() - position <= 900:
+            quote = text[position : timing.end()]
     # Include names split away from their verb by the model, e.g. 'Sarah | is sending'.
     if owner and re.match(r"(?i)^(will|needs?|must|has|is|should|to)\b", quote):
         subject = re.search(rf"(?<!\w){re.escape(owner)}\s+$", prefix, re.IGNORECASE)
@@ -390,27 +334,31 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
         if unclear:
             checks.append("Confirm who owns this task.")
         due = ""
+        clock = None
         if task.uncertain in {"date", "both"} or (
             task.due and turn and relaxed_deadline(note.text, turn, task.title, excerpt)
         ):
             checks.append("The timing is unclear or changed. Confirm the deadline.")
         elif task.due:
-            if task.due.casefold() in task.excerpt.casefold():
-                due = deadline(task.due, note.date)
-            if not due:
+            due, clock = resolve_due(task.due, excerpt, note.date, note.time)
+            if clock and not due:
+                checks.append("Choose a date for this time or clear the time.")
+            elif not due:
                 checks.append("Check the deadline in the original note.")
-        key = (task.title.casefold(), owner.casefold(), due)
+        title = action_title(task.title, due, clock, note.date, note.time)
+        key = (title.casefold(), owner.casefold(), due, clock)
         if key in seen:
             continue
         seen.add(key)
         tasks.append(
             {
-                "title": task.title,
+                "title": title,
                 "speaker": turn.speaker if turn else "",
                 "timestamp": turn.time if turn else "",
                 "excerpt": excerpt,
                 "owner": owner,
                 "date": due,
+                **({"time": clock} if clock else {}),
                 "check": " ".join(checks),
             }
         )

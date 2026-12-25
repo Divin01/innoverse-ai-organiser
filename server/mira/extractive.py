@@ -5,12 +5,7 @@ import re
 from .extraction import Action, Audit, Extraction, NoteInput, apply_audit
 from .intent import VERBS
 from .meeting import ASSIGNMENTS, COLLECTIVE, SPEECH, actor_in, candidates, get_turns
-
-TIMING = re.compile(
-    r"(?i)\b(?:(?:by|on|due)\s+)?(?:today|tonight|tomorrow|next week|"
-    r"as soon as possible|before \w+|(?:mon|tues|wednes|thurs|fri|satur|sun)day|"
-    r"\d{4}-\d\d-\d\d|in (?:\w+) (?:days?|weeks?))\b"
-)
+from .timing import TIMING
 
 
 def fallback(note: NoteInput) -> dict:
@@ -90,7 +85,7 @@ def fallback(note: NoteInput) -> dict:
             )
         ):
             continue
-        key = (title.casefold(), owner.casefold())
+        key = (title.casefold(), owner.casefold(), due[0].casefold() if due else "")
         if key in seen and not turns:
             continue
         seen.add(key)
@@ -158,7 +153,7 @@ def fallback(note: NoteInput) -> dict:
             .casefold()
             .split()
         )
-        group = " ".join(key)
+        group = (" ".join(key), item["date"], item.get("time"))
         if group in unique:
             previous = unique[group]
             if item["owner"] != previous["owner"]:

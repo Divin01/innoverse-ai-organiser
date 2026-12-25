@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { motion } from "motion/react";
 import { ArrowRight, Bell, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Menu, Moon, Pencil, Plus, Search, Sun } from "lucide-react";
-import { dateKey, dateOf, focusTasks, pretty, shift } from "@/lib/organiser";
+import { compareDue, dateKey, dateOf, focusTasks, localDateTime, pretty, shift } from "@/lib/organiser";
 import { useWorkspace } from "./context";
 import Landscape from "./landscape";
 import { Composer } from "./composer";
@@ -12,10 +12,11 @@ const fullDate = { weekday: "long", day: "numeric", month: "long", year: "numeri
 
 function Calendar() {
   const { data, today, createTask } = useWorkspace();
-  const [selected, setSelected] = useState(today);
+  const [chosenDay, setSelected] = useState("");
+  const selected = chosenDay || today;
   const start = selected.slice(0, 8) + "01";
   const gridStart = shift(start, -(dateOf(start).getDay() + 6) % 7);
-  const list = data.tasks.filter(task => task.date === selected);
+  const list = data.tasks.filter(task => task.date === selected).sort(compareDue);
   function flip(amount: number) {
     const month = dateOf(start);
     month.setMonth(month.getMonth() + amount);
@@ -25,7 +26,7 @@ function Calendar() {
     <div className="calendar">
       <div className="section-heading">
         <h2>{pretty(start, { month: "long", year: "numeric" })}</h2>
-        <button className="small-link push" onClick={() => setSelected(today)}>Today</button>
+        <button className="small-link push" onClick={() => setSelected("")}>Today</button>
         <IconButton icon={ChevronLeft} label="Previous month" onClick={() => flip(-1)}/>
         <IconButton icon={ChevronRight} label="Next month" onClick={() => flip(1)}/>
       </div>
@@ -125,7 +126,7 @@ function Library() {
 }
 
 export function Content({ hour }: { hour: number }) {
-  const { screen, today, open, data, update, navigate, backup } = useWorkspace();
+  const { screen, today, clock, open, data, update, navigate, backup } = useWorkspace();
   const home = screen === "Home";
   return <div className={home ? "home" : "library"}>
     {home && <Landscape/>}
@@ -133,7 +134,12 @@ export function Content({ hour }: { hour: number }) {
       <div className="container">
         <div className="toolbar">
         <IconButton className="mobile-only" icon={Menu} label="Open menu" onClick={() => open({ kind: "navigation" })}/>
-        <button className="date-label" onClick={() => navigate("Calendar")}><CalendarDays size={17}/>{pretty(today, fullDate)}</button>
+        <button className="date-label" onClick={() => navigate("Calendar")}><CalendarDays size={17}/>
+          <time dateTime={localDateTime(today, clock)} title={pretty(today, fullDate) + " · " + clock}>
+            <span className="long-date">{pretty(today, fullDate)}</span><span className="short-date">{pretty(today, { day: "numeric", month: "short", year: "numeric" })}</span>
+            <span className="clock">{clock}</span>
+          </time>
+        </button>
         <div className="toolbar-actions push">
           {backup.state.mode !== "off" && <button className="sync-indicator" onClick={() => open({ kind: "settings" })}>
             <span data-sync={backup.state.mode}/>{backup.pending ? "Syncing" : backup.state.mode === "saved" ? "Synced" : "Check sync"}

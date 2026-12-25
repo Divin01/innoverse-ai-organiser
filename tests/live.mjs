@@ -14,7 +14,7 @@ for (const [i, sample] of samples.entries()) {
   const started = Date.now();
   const res = await fetch(new URL("/api/organise", process.env.MIRA_TEST_ORIGIN || "http://127.0.0.1:3000"), {
     method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text: sample.text, date }),
+    body: JSON.stringify({ text: sample.text, date, time: "08:35" }),
   });
   assert.ok(res.ok, "Server returned " + res.status);
   const events = (await res.text()).trim().split("\n").map(line => JSON.parse(line));
@@ -24,6 +24,7 @@ for (const [i, sample] of samples.entries()) {
   assert.ok(events.some(e => e.type === "checking"));
   assert.notEqual(draft.mode, "extractive");
   console.log(sample.title, Date.now() - started, "ms", draft.tasks.map(t => [t.title,t.owner,t.date]));
+  assert.deepEqual(draft.tasks.filter(t => t.time).map(t => [t.owner, t.time]), i === 0 ? [["Amina", "14:30"]] : []);
   assert.ok(draft.highlights.every(q => sample.text.includes(q)));
   if (i === 3) assert.ok(draft.highlights.some(q => /hold|login/i.test(q)));
   if (sample.title === "Team transcript") {

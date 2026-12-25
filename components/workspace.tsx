@@ -3,13 +3,13 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { MotionConfig } from "motion/react";
 import { Toaster, toast } from "sonner";
-import { colours, dateKey, initialiseWorkspace, isBlank, newTask, recordId, type Data, type Editor, type Project, type Screen, type Task } from "@/lib/organiser";
+import { colours, dateKey, timeKey, initialiseWorkspace, isBlank, newTask, recordId, type Data, type Editor, type Project, type Screen, type Task } from "@/lib/organiser";
 import { AgentScreen } from "./agent";
 import { LoadingWorkspace } from "./loading";
 import { Sidebar, MobileNav } from "./navigation";
 import { WorkspaceDialog } from "./dialogs";
 import { Content } from "./content";
-import { Context } from "./context";
+import { Context, type NoteReference } from "./context";
 import { useBackup, workspaceSchema } from "./backup";
 
 const key = "mira.workspace.v1";
@@ -43,15 +43,26 @@ function CurrentWorkspace() {
   const [screen, setScreen] = useState<Screen>("Home");
   const [projectId, setProjectId] = useState("");
   const [draft, setDraft] = useState("");
-  const [noteDate, setAnchor] = useState("");
-  const anchor = noteDate || today;
+  const [reference, setAnchor] = useState<NoteReference>();
+  const clock = timeKey(now);
   const project = data.projects.find(p => p.id === projectId);
 
   useEffect(() => {
-    function refresh() { setNow(new Date()); }
-    const timer = window.setInterval(refresh, 60000);
+    let timer: number;
+    function refresh() {
+      window.clearTimeout(timer);
+      const current = new Date();
+      setNow(current);
+      timer = window.setTimeout(refresh, 60000 - current.getTime() % 60000);
+    }
+    timer = window.setTimeout(refresh, 60000 - Date.now() % 60000);
     window.addEventListener("focus", refresh);
-    return () => { clearInterval(timer); window.removeEventListener("focus", refresh); };
+    document.addEventListener("visibilitychange", refresh);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refresh);
+    };
   }, []);
 
   useEffect(() => {
@@ -100,9 +111,9 @@ function CurrentWorkspace() {
   if (backup.state.mode === "checking" && isBlank(data) && !data.starter) return <LoadingWorkspace/>;
 
   return <Context.Provider value={{
-    data, update: setData, today, screen, project, open, navigate, editProject, deleteTask,
+    data, update: setData, today, clock, screen, project, open, navigate, editProject, deleteTask,
     editTask: task => open({ kind: "task", task }), createTask, viewNote: note => open({ kind: "note", note }),
-    draft, setDraft, anchor, setAnchor, compact, setCompact, backup,
+    draft, setDraft, reference, setAnchor, compact, setCompact, backup,
   }}>
     <MotionConfig reducedMotion="user">
       <div className={"shell" + (compact ? " compact" : "")}>

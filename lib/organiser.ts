@@ -10,9 +10,11 @@ export type Task = {
   speaker?: string;
   owner: string;
   date: string;
+  time?: string;
   projectId: string;
   pinned: boolean;
   completed: string;
+  completedTime?: string;
 };
 export type Note = {
   id: string;
@@ -22,6 +24,7 @@ export type Note = {
   highlights?: string[];
   insights?: { kind: "Decision" | "Priority" | "Risk" | "Open question"; text: string; excerpt: string }[];
   date: string;
+  time?: string;
   projectId: string;
   colour: Colour;
 };
@@ -38,13 +41,34 @@ export type Editor =
   | { kind: "task"; task: Task }
   | { kind: "note"; note: Note; editing?: boolean }
   | { kind: "compose" }
-  | { kind: "organise"; text: string; date: string; projectId: string; fromHome: boolean }
+  | { kind: "organise"; text: string; date: string; time: string; projectId: string; fromHome: boolean }
   | { kind: "review"; note: Note; tasks: Task[]; fromHome: boolean; source: "Mira" | "Extractive" | "Local"; suggestedProject?: string; checks?: Record<string, string> }
   | { kind: "project"; project: Project }
   | { kind: "settings" | "search" | "help" | "notifications" | "navigation" };
 
 export function dateKey(d: Date) {
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
+}
+// Keep local calendar dates and times separate. A date without a time stays all-day.
+function formatClock(hour: number, minute: number) {
+  return [hour, minute].map(n => String(n).padStart(2, "0")).join(":");
+}
+export function timeKey(d: Date) {
+  return formatClock(d.getHours(), d.getMinutes());
+}
+export function localDateTime(day: string, time?: string) {
+  return time ? day + "T" + time : day;
+}
+export function withTime(label: string, time?: string) {
+  return time ? label + " · " + time : label;
+}
+export function compareDue(a: Task, b: Task) {
+  return (a.date || "9999-99-99").localeCompare(b.date || "9999-99-99")
+    || (a.time || "24:00").localeCompare(b.time || "24:00");
+}
+export function isOverdue(task: Task, today: string, clock: string) {
+  return !task.completed && !!task.date && (task.date < today ||
+    (task.date === today && !!task.time && task.time < clock));
 }
 export const dateOf = (key: string) => new Date(key + "T12:00:00");
 export function shift(key: string, days: number) {
@@ -64,7 +88,7 @@ export function relative(key: string, today: string) {
 export function focusTasks(tasks: Task[], today: string) {
   return tasks.filter(t => t.completed ? t.completed === today : t.pinned || (t.date && t.date <= today))
     .sort((a, b) => Number(!!a.completed) - Number(!!b.completed)
-      || (a.date || "9999").localeCompare(b.date || "9999")
+      || compareDue(a, b)
       || Number(b.pinned) - Number(a.pinned));
 }
 
@@ -77,7 +101,7 @@ export function newTask(projectId = "", date = ""): Task {
 }
 
 export const samples = [
-  { title: "Design review", text: "We agreed to simplify the mobile checkout and test it with three users.\n- Amina will update the checkout screens by tomorrow.\n- Send the prototype to the team today.\n- Confirm the testing schedule." },
+  { title: "Design review", text: "We agreed to simplify the mobile checkout and test it with three users.\n- Amina will update the checkout screens by tomorrow at 14:30.\n- Send the prototype to the team today.\n- Confirm the testing schedule." },
   { title: "Voice-note transcript", text: "Okay, quick thought after the launch call. The new landing page is live and the signup form looks good. I need to check the analytics tomorrow. Also, send the launch recap to Leo." },
   { title: "Project catch-up", text: "The project is on track. We might change the colour palette at some point.\nTODO: Review the accessibility feedback.\n- Organise a planning session next week." },
   { title: "Launch handover", text: "Quick sync with Thabo, he needs to fix the login bug by Friday and Sarah is sending the client deck tomorrow. Oh, also remind me to book the venue next week. Important: the launch is on hold until the login works." },
@@ -96,26 +120,26 @@ export function exampleData(today: string): Data {
       { id: "personal", name: "Personal", colour: "amber" },
     ],
     tasks: [
-      { id: "a", title: "Review the onboarding wireframes", projectId: "design", date: yesterday, owner: "Divin", noteId: "sync", excerpt: "Divin to review the onboarding wireframes today", pinned: true, completed: "" },
-      { id: "b", title: "Finalise the API documentation", projectId: "dev", date: today, owner: "Divin", noteId: "sprint", excerpt: "Divin will finalise the API documentation tomorrow", pinned: true, completed: "" },
-      { id: "c", title: "Book a dentist appointment", projectId: "personal", date: today, owner: "", noteId: "week", excerpt: "book a dentist appointment in three days", pinned: false, completed: "" },
-      { id: "d", title: "Share design assets with the team", projectId: "design", date: today, owner: "Divin", noteId: "sync", excerpt: "Divin to review the onboarding wireframes today and share design assets with the team tomorrow.", pinned: false, completed: today },
-      { id: "e", title: "Test the new authentication flow", projectId: "dev", date: shift(today, 1), owner: "Divin", noteId: "sprint", excerpt: "Divin will finalise the API documentation tomorrow and test the new authentication flow the day after.", pinned: false, completed: "" },
+      { id: "a", title: "Review the onboarding wireframes", projectId: "design", date: yesterday, time: "15:00", owner: "Divin", noteId: "sync", excerpt: "Divin to review the onboarding wireframes today at 15:00", pinned: true, completed: "" },
+      { id: "b", title: "Finalise the API documentation", projectId: "dev", date: today, time: "14:30", owner: "Divin", noteId: "sprint", excerpt: "Divin will finalise the API documentation tomorrow at 14:30", pinned: true, completed: "" },
+      { id: "c", title: "Book a dentist appointment", projectId: "personal", date: today, time: "16:00", owner: "", noteId: "week", excerpt: "book a dentist appointment in three days by 16:00", pinned: false, completed: "" },
+      { id: "d", title: "Share design assets with the team", projectId: "design", date: today, owner: "Divin", noteId: "sync", excerpt: "Divin to review the onboarding wireframes today at 15:00 and share design assets with the team tomorrow.", pinned: false, completed: today, completedTime: timeKey(new Date()) },
+      { id: "e", title: "Test the new authentication flow", projectId: "dev", date: shift(today, 1), owner: "Divin", noteId: "sprint", excerpt: "Divin will finalise the API documentation tomorrow at 14:30 and test the new authentication flow the day after.", pinned: false, completed: "" },
       { id: "f", title: "Plan a weekend hike", projectId: "personal", date: "", owner: "", noteId: "week", excerpt: "Plan a weekend hike.", pinned: false, completed: "" },
       { id: "g", title: "Schedule the usability sessions", projectId: "design", date: shift(today, 2), owner: "Nia", noteId: "sync", excerpt: "Nia will schedule the usability sessions in three days.", pinned: false, completed: "" },
     ],
     notes: [
-      { id: "sync", title: "Design team sync", projectId: "design", colour: "violet", date: yesterday,
+      { id: "sync", title: "Design team sync", projectId: "design", colour: "violet", date: yesterday, time: "10:15",
         highlights: ["We agreed on a simpler first step."],
         summary: "We reviewed the onboarding flow and agreed on a simpler first step for new users.",
-        text: "Design sync - reduce sign-up friction. We agreed on a simpler first step. Divin to review the onboarding wireframes today and share design assets with the team tomorrow. Nia will schedule the usability sessions in three days." },
-      { id: "sprint", title: "Sprint planning", projectId: "dev", colour: "blue", date: yesterday,
+        text: "Design sync - reduce sign-up friction. We agreed on a simpler first step. Divin to review the onboarding wireframes today at 15:00 and share design assets with the team tomorrow. Nia will schedule the usability sessions in three days." },
+      { id: "sprint", title: "Sprint planning", projectId: "dev", colour: "blue", date: yesterday, time: "09:00",
         highlights: ["Priority for the next release is authentication."],
         summary: "This sprint focuses on API documentation, authentication and the next release.",
-        text: "Priority for the next release is authentication. Divin will finalise the API documentation tomorrow and test the new authentication flow the day after." },
-      { id: "week", title: "Weekly reset", projectId: "personal", colour: "amber", date: shift(today, -3),
+        text: "Priority for the next release is authentication. Divin will finalise the API documentation tomorrow at 14:30 and test the new authentication flow the day after." },
+      { id: "week", title: "Weekly reset", projectId: "personal", colour: "amber", date: shift(today, -3), time: "18:30",
         summary: "A few personal errands to take care of and ideas for getting outdoors this weekend.",
-        text: "Personal errands - book a dentist appointment in three days. Make time to get outdoors, maybe with friends. Plan a weekend hike." },
+        text: "Personal errands - book a dentist appointment in three days by 16:00. Make time to get outdoors, maybe with friends. Plan a weekend hike." },
     ],
   };
 }
@@ -153,8 +177,43 @@ export function clearWorkspace(data: Data): Data {
   return { name: data.name, dark: data.dark, starter: "cleared", tasks: [], notes: [], projects: [] };
 }
 
+// Keep a narrow set of explicit phrases available without the Python service.
+function localDeadline(raw: string, date: string, time?: string) {
+  const duration = raw.match(/\s+in (\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten) (hours?|hrs?|minutes?|mins?)$/i);
+  if (duration && time) {
+    const count = /^\d/.test(duration[1]) ? Number(duration[1]) : ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"].indexOf(duration[1].toLowerCase());
+    const [hour, minute] = time.split(":").map(Number);
+    const total = hour * 60 + minute + count * (/^h/i.test(duration[2]) ? 60 : 1);
+    return { title: raw.slice(0, duration.index), deadline: shift(date, Math.floor(total / 1440)),
+      dueTime: formatClock(Math.floor(total / 60) % 24, total % 60) };
+  }
+
+  const clock = raw.match(/\s+(?:(?:by|at)\s+)?(?:(0?[1-9]|1[0-2])(?::([0-5]\d))?\s*([ap])\.?m\.?|([01]?\d|2[0-3])[:h]([0-5]\d)|noon|midnight)$/i);
+  const withoutClock = clock ? raw.slice(0, clock.index) : raw;
+  const day = withoutClock.match(/\s+(?:(?:by|on|due)\s+)?(today|tomorrow|tonight|(?:mon|tues|wednes|thurs|fri|satur|sun)day|\d{4}-\d{2}-\d{2})$/i);
+  if (day && /\b(?:last|next)\s*$/i.test(withoutClock.slice(0, day.index))) return { title: raw, deadline: "" };
+  const value = day?.[1].toLowerCase();
+  const weekday = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].indexOf(value ?? "");
+  let deadline = "";
+  if (value === "today" || value === "tonight") deadline = date;
+  else if (value === "tomorrow") deadline = shift(date, 1);
+  else if (weekday >= 0) deadline = shift(date, (weekday - dateOf(date).getDay() + 7) % 7);
+  else if (value && dateKey(dateOf(value)) === value) deadline = value;
+  if (!deadline || !day) return { title: raw, deadline: "" };
+
+  let dueTime: string | undefined;
+  if (clock) {
+    if (clock[3]) {
+      const hour = Number(clock[1]) % 12 + (clock[3].toLowerCase() === "p" ? 12 : 0);
+      dueTime = formatClock(hour, Number(clock[2] || 0));
+    } else if (clock[4]) dueTime = formatClock(Number(clock[4]), Number(clock[5]));
+    else dueTime = /noon$/i.test(clock[0]) ? "12:00" : "00:00";
+  }
+  return { title: withoutClock.slice(0, day.index).trim(), deadline, dueTime };
+}
+
 // Browser-only fallback when the analysis service cannot be reached.
-export function draftNote(text: string, date: string, projectId = "") {
+export function draftNote(text: string, date: string, projectId = "", time?: string) {
   const parts = text.trim().split(/\n+|(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
   const id = recordId();
   const tasks: Task[] = [];
@@ -164,29 +223,21 @@ export function draftNote(text: string, date: string, projectId = "") {
     const sentence = part.replace(marker, "").replace(/^(?:also,? |please )/i, "");
     const assigned = sentence.match(/^([A-Z][\p{L}'-]+(?: [A-Z][\p{L}'-]+)?) (?:will|needs to) (.+)$/u);
     const firstPerson = /^I (?:need to|will|have to) /i;
-    const action = /^(?:send|follow up|draft|create|book|finish|schedule|confirm|update|prepare|share|review|call|check|test|submit|email|fix|write|organise|plan|design|buy|meet|add|pay|remind|complete|build)\b/i;
+    const action = /^(?:send|follow up|draft|create|book|finish|schedule|confirm|update|prepare|share|review|call|check|test|submit|email|fix|write|organise|plan|design|buy|meet|add|pay|remind|complete|build|post)\b/i;
     if (!(marker.test(part) || assigned || firstPerson.test(sentence) || action.test(sentence))
       || /^(we|they|it|he|she|you) will\b|\b(maybe|might|could|possibly)\b/i.test(sentence)) {
       context.push(part);
       continue;
     }
     const raw = (assigned?.[2] ?? sentence).replace(firstPerson, "").replace(/[.!]$/, "");
-    const due = raw.match(/\s+(?:(?:by|on|due)\s+)?(today|tomorrow|\d{4}-\d{2}-\d{2})$/i);
-    let deadline = "";
-    if (due) {
-      const value = due[1].toLowerCase();
-      if (value === "today") deadline = date;
-      else if (value === "tomorrow") deadline = shift(date, 1);
-      else if (dateKey(dateOf(value)) === value) deadline = value;
-    }
-    const title = (deadline && due ? raw.slice(0, due.index) : raw).trim();
+    const { title, deadline, dueTime } = localDeadline(raw, date, time);
     if (!title) continue;
-    tasks.push({ ...newTask(projectId, deadline), noteId: id, excerpt: part, title: title[0].toUpperCase() + title.slice(1),
+    tasks.push({ ...newTask(projectId, deadline), time: dueTime, noteId: id, excerpt: part, title: title[0].toUpperCase() + title.slice(1),
       owner: assigned?.[1] || "" });
   }
   const title = samples.find(s => s.text === text.trim())?.title || parts[0]?.replace(/^[-*• ]+/, "").replace(/[.!]$/, "").split(/\s+/).slice(0, 7).join(" ").slice(0, 72) || "Untitled note";
   const summary = (context.length ? context : parts).slice(0, 2).join(" ");
-  const note: Note = { id, text: text.trim(), date, title, summary: summary.length > 260 ? summary.slice(0, 257).trimEnd() + "…" : summary, projectId, colour: "violet" };
+  const note: Note = { id, text: text.trim(), date, time, title, summary: summary.length > 260 ? summary.slice(0, 257).trimEnd() + "…" : summary, projectId, colour: "violet" };
   return { note, tasks };
 }
 

@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 
 from .main import app
 from .mira.agent import DEFAULT_MODEL, analyse
-from .mira.extraction import Extraction, InvalidDraft, NoteInput, deadline, verified
+from .mira.extraction import Extraction, InvalidDraft, NoteInput, verified
+from .mira.timing import deadline
 
 DAY = "2026-12-31"
 TEXT = "Amina will send the agenda to Leo tomorrow."

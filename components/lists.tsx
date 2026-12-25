@@ -2,15 +2,16 @@ import { useState } from "react";
 import { motion } from "motion/react";
 import { CalendarDays, Check, CheckCircle2, ChevronDown, Copy, Ellipsis, FileText, Flag, LayoutGrid, List, ListChecks, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { focusTasks, relative, type Note, type Task } from "@/lib/organiser";
+import { compareDue, dateKey, focusTasks, isOverdue, localDateTime, relative, timeKey, withTime, type Note, type Task } from "@/lib/organiser";
 import { useWorkspace } from "./context";
 import { Empty, IconButton, Options } from "./ui";
 
 function TaskRow({ task }: { task: Task }) {
-  const { update, data, today, editTask, deleteTask, viewNote } = useWorkspace();
+  const { update, data, today, clock, editTask, deleteTask, viewNote } = useWorkspace();
   const project = data.projects.find(p => p.id === task.projectId);
   const note = data.notes.find(n => n.id === task.noteId);
-  const late = !task.completed && task.date && task.date < today;
+  const late = isOverdue(task, today, clock);
+  const due = withTime(relative(task.date, today), task.time);
   const done = !!task.completed;
   const action = task.pinned ? "Unpin task" : "Pin to Today";
   function change(patch: Partial<Task>) {
@@ -19,19 +20,24 @@ function TaskRow({ task }: { task: Task }) {
   const togglePin = () => change({ pinned: !task.pinned });
   return <motion.div layout="position" transition={{ duration: .2 }} className={"task-row" + (done ? " done" : "")}>
     <button type="button" role="checkbox" aria-checked={done} aria-label={task.title} className="check-btn" onClick={() => {
-      change({ completed: done ? "" : today });
-      toast(done ? "Task reopened" : "Task completed", { action: { label: "Undo", onClick: () => change({ completed: task.completed }) } });
+      const now = new Date();
+      change({ completed: done ? "" : dateKey(now), completedTime: done ? undefined : timeKey(now) });
+      toast(done ? "Task reopened" : "Task completed", { action: { label: "Undo", onClick: () => change({ completed: task.completed, completedTime: task.completedTime }) } });
     }}><span>{done && <Check size={13} strokeWidth={3}/>}</span></button>
     <button type="button" className="task-title" aria-label={task.title} title={task.title} onClick={() => editTask(task)}>
       <span>{task.title}</span>
       <small>{task.owner || "Unassigned"}{note && <> · {note.title}</>}</small>
+      {done && <small className="completion">Done · {withTime(relative(task.completed, today), task.completedTime)}</small>}
     </button>
-    <div className="project-col">
-      {project && <span className="tag" data-colour={project.colour} title={project.name}><i/>{project.name}</span>}
+    <div className="task-schedule">
+      <div className="project-col">
+        {project && <span className="tag" data-colour={project.colour} title={project.name}><i/>{project.name}</span>}
+      </div>
+      <button type="button" className={"due" + (late ? " late" : "")} onClick={() => editTask(task)}
+        aria-label={"Change due date for " + task.title + " · " + (late ? "Overdue · " : "") + due}>
+        <CalendarDays size={15}/>{task.date ? <time dateTime={localDateTime(task.date, task.time)}>{due}</time> : due}
+      </button>
     </div>
-    <button type="button" className={"due" + (late ? " late" : "")} onClick={() => editTask(task)} aria-label={"Change due date for " + task.title}>
-      <CalendarDays size={15}/>{relative(task.date, today)}
-    </button>
     <IconButton icon={Flag} className={"priority" + (task.pinned ? " pinned" : "")} label={action} aria-pressed={task.pinned} onClick={togglePin} size={16}/>
     <Options label={"Actions for " + task.title} trigger={<Ellipsis size={18}/>} items={[
       { label: "Edit task", icon: Pencil, action: () => editTask(task) },
@@ -56,7 +62,7 @@ export function AllTasks({ tasks }: { tasks: Task[] }) {
     if (filter === "Open") return !task.completed;
     return true;
   });
-  if (sort === "Due date") visible.sort((a, b) => (a.date || "9999").localeCompare(b.date || "9999"));
+  if (sort === "Due date") visible.sort(compareDue);
   if (sort === "Pinned first") visible.sort((a, b) => Number(b.pinned) - Number(a.pinned));
   return <>
     <div className="list-tools">
@@ -101,7 +107,7 @@ function NoteCard({ note }: { note: Note }) {
       <p>{note.summary || note.text}</p>
     </div>
     <div className="note-meta">
-      <time dateTime={note.date}>{relative(note.date, today)}</time><span><ListChecks size={15}/>{count} {count === 1 ? "task" : "tasks"}</span>
+      <time dateTime={localDateTime(note.date, note.time)}>{withTime(relative(note.date, today), note.time)}</time><span><ListChecks size={15}/>{count} {count === 1 ? "task" : "tasks"}</span>
     </div>
   </article>;
 }
@@ -111,7 +117,7 @@ export function Notes({ notes, withTools = false }: { notes: Note[]; withTools?:
   const [list, setList] = useState(false);
   const [sort, setSort] = useState("Recently added");
   const visible = [...notes];
-  if (sort === "Note date") visible.sort((a, b) => b.date.localeCompare(a.date));
+  if (sort === "Note date") visible.sort((a, b) => localDateTime(b.date, b.time).localeCompare(localDateTime(a.date, a.time)));
   if (sort === "Title") visible.sort((a, b) => a.title.localeCompare(b.title));
   return <>
     {withTools && <div className="list-tools">

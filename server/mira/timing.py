@@ -1,0 +1,149 @@
+"""Resolve quoted deadlines as local wall times, without inventing missing hours."""
+
+import re
+from datetime import date, datetime, time, timedelta
+
+from .meeting import HEADER
+
+NUMBERS = [
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten",
+]
+COUNT = r"\d{1,3}|" + "|".join(NUMBERS[1:])
+DURATION = rf"in ({COUNT}) (hours?|hrs?|minutes?|mins?)"
+DAY = (
+    r"(?:today|tonight|tomorrow|the day after tomorrow|next week|"
+    r"(?:this |next )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|"
+    r"\d{4}-\d\d-\d\d|\d{1,2}(?:st|nd|rd|th)? [a-z]{3,9} \d{4}|"
+    r"[a-z]{3,9} \d{1,2}(?:st|nd|rd|th)?,? \d{4}|in \w+ (?:days?|weeks?))"
+)
+CLOCK = (
+    r"(?:noon|midnight|(?:0?[1-9]|1[0-2])(?::[0-5]\d)?[ \t]*[ap]\.?m\.?|"
+    r"(?:[01]?\d|2[0-3])[:h][0-5]\d)"
+)
+# Match a continuous phrase in either order. Never cross a transcript line.
+PHRASE = (
+    rf"(?:(?:due )?(?:by|on|at|due) )?(?:"
+    rf"{DAY}(?:,? (?:at |by )?{CLOCK})?|{CLOCK}(?:,? (?:on |by )?{DAY})?|"
+    rf"{DURATION}|as soon as possible|before \w+)"
+)
+TIMING = re.compile(rf"(?<![\w:]){PHRASE}(?![\w:]|\s*[ap]\.?m\b)", re.IGNORECASE)
+ENDING = re.compile(rf"\s+({PHRASE})$", re.IGNORECASE)
+
+
+def number(value: str) -> int:
+    return int(value) if value.isdigit() else NUMBERS.index(value)
+
+
+def deadline(phrase: str, anchor: date) -> str:
+    """Resolve unambiguous English dates only. Never guess missing years or date order."""
+    value = re.sub(
+        r"^(?:due\s+)?(?:by|on|due|before the end of|end of)\s+",
+        "",
+        phrase.lower().strip(" .,"),
+    )
+    offset = {"today": 0, "tonight": 0, "tomorrow": 1, "the day after tomorrow": 2}.get(
+        value
+    )
+    # A bare weekday means its next occurrence, including the note day itself.
+    weekdays = [
+        "monday",
+        "tuesday",
+        "wednesday",
+        "thursday",
+        "friday",
+        "saturday",
+        "sunday",
+    ]
+    weekday = value.removeprefix("this ")
+    if weekday in weekdays:
+        offset = (weekdays.index(weekday) - anchor.weekday()) % 7
+    days = re.fullmatch(
+        rf"in ({COUNT}) (day|week)s?",
+        value,
+    )
+    if days:
+        count = number(days[1])
+        offset = count * (7 if days[2] == "week" else 1)
+    try:
+        if offset is not None:
+            return (anchor + timedelta(days=offset)).isoformat()
+        value = re.sub(r"(\d)(?:st|nd|rd|th)\b", r"\1", value.replace(",", ""))
+        for pattern in ("%Y-%m-%d", "%d %B %Y", "%B %d %Y", "%d %b %Y", "%b %d %Y"):
+            try:
+                return datetime.strptime(value, pattern).date().isoformat()
+            except ValueError:
+                continue
+    except OverflowError:
+        pass
+    return ""
+
+
+def clock_value(value: str) -> str:
+    if value in ("noon", "midnight"):
+        return "12:00" if value == "noon" else "00:00"
+    digits = value.replace("h", ":").replace(".", "").replace(" ", "").replace("\t", "")
+    hour, _, minute = digits.removesuffix("am").removesuffix("pm").partition(":")
+    h = int(hour)
+    if digits.endswith(("am", "pm")):
+        h = h % 12 + (12 if digits.endswith("pm") else 0)
+    return f"{h:02d}:{minute or '00'}"
+
+
+def resolve_due(
+    phrase: str, excerpt: str, anchor: date, reference: str | None
+) -> tuple[str, str | None]:
+    """Verify the quote and recover adjacent timing if a model clipped the phrase."""
+    source = HEADER.sub("", excerpt).casefold()
+    value = phrase.casefold().strip(" .,")
+    if not value or not re.search(rf"(?<!\w){re.escape(value)}(?!\w)", source):
+        return "", None
+    matches = [
+        match[0]
+        for match in TIMING.finditer(source)
+        if re.search(rf"(?<!\w){re.escape(value)}(?!\w)", match[0])
+    ]
+    if len(matches) == 1 and len(matches[0]) > len(value):
+        value = matches[0].rstrip(".")
+    duration = re.fullmatch(DURATION, value)
+    if duration:
+        if not reference:
+            return "", None
+        minutes = number(duration[1]) * (60 if duration[2].startswith("h") else 1)
+        try:
+            end = datetime.combine(anchor, time.fromisoformat(reference)) + timedelta(
+                minutes=minutes
+            )
+            return end.date().isoformat(), end.strftime("%H:%M")
+        except OverflowError:
+            return "", None
+    if not TIMING.fullmatch(value):
+        return deadline(value, anchor), None
+    clock = re.search(rf"\b{CLOCK}\b", value)
+    if not clock:
+        return deadline(value, anchor), None
+    day = re.search(DAY, value)
+    return deadline(day[0], anchor) if day else "", clock_value(clock[0])
+
+
+def action_title(
+    title: str, due: str, clock: str | None, anchor: date, reference: str | None
+) -> str:
+    """Do not leave an editable deadline duplicated in the action title."""
+    suffix = ENDING.search(title.rstrip(".!"))
+    if not suffix or not due:
+        return title
+    stem = title[: suffix.start()].rstrip(" ,")
+    if len(stem.split()) < 2:
+        return title
+    day, at = resolve_due(suffix[1], suffix[1], anchor, reference)
+    return stem if day == due and (not at or at == clock) else title

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addExamples, clearWorkspace, draftNote, exampleData, focusTasks, initialiseWorkspace, newTask, projectSuggestion, samples, saveReview } from "../lib/organiser.ts";
+import { addExamples, clearWorkspace, compareDue, draftNote, exampleData, focusTasks, initialiseWorkspace, isOverdue, localDateTime, newTask, projectSuggestion, samples, saveReview, timeKey, withTime } from "../lib/organiser.ts";
 
 const reference = "2026-12-31";
 
@@ -8,6 +8,7 @@ test("meeting actions keep their evidence and cross the year boundary from the n
   const { note, tasks } = draftNote(samples[0].text, reference, "design");
   assert.equal(tasks.length, 3);
   assert.equal(tasks[0].owner, "Amina");
+  assert.equal(tasks[0].time, "14:30");
   assert.equal(tasks[0].date, "2027-01-01");
   assert.equal(tasks[1].date, reference);
   assert.equal(tasks[2].date, "");
@@ -16,6 +17,47 @@ test("meeting actions keep their evidence and cross the year boundary from the n
     assert.equal(task.projectId, "design");
     assert.ok(note.text.includes(task.excerpt));
   }
+});
+
+test("local clocks include midnight without adding a time to all-day items", () => {
+  assert.equal(timeKey(new Date(2026, 11, 31, 0, 5)), "00:05");
+  assert.equal(withTime("Today", "00:00"), "Today · 00:00");
+  assert.equal(withTime("Today"), "Today");
+  assert.equal(localDateTime(reference), reference);
+  assert.equal(localDateTime(reference, "23:48"), reference + "T23:48");
+});
+
+test("offline draft separates the reference time from quoted deadlines", () => {
+  const text = "Amina will send the files tomorrow at 2:15 pm. Review the draft today by 09h00. Call Pat today.";
+  const { note, tasks } = draftNote(text, reference, "", "19:35");
+  assert.equal(note.time, "19:35");
+  assert.deepEqual(tasks.map(t => [t.title, t.date, t.time]), [
+    ["Send the files", "2027-01-01", "14:15"],
+    ["Review the draft", reference, "09:00"],
+    ["Call Pat", reference, undefined],
+  ]);
+});
+
+test("relative minutes roll over locally and need a known note time", () => {
+  const text = "Call Pat in 40 minutes. Post results Friday at noon.";
+  const { tasks } = draftNote(text, reference, "", "23:30");
+  assert.deepEqual(tasks.map(t => [t.date, t.time]), [["2027-01-01", "00:10"], ["2027-01-01", "12:00"]]);
+  assert.equal(draftNote(text, reference).tasks[0].date, "");
+});
+
+test("deadlines sort to the minute and all-day tasks stay open throughout their day", () => {
+  const allDay = newTask("", reference);
+  const morning = { ...newTask("", reference), time: "09:30" };
+  const evening = { ...newTask("", reference), time: "21:00" };
+  const undated = newTask();
+  assert.deepEqual([undated, allDay, evening, morning].sort(compareDue), [morning, evening, allDay, undated]);
+  assert.deepEqual(focusTasks([allDay, evening, morning], reference), [morning, evening, allDay]);
+  assert.equal(isOverdue(morning, reference, "09:30"), false);
+  assert.equal(isOverdue(morning, reference, "09:31"), true);
+  assert.equal(isOverdue({ ...morning, completed: reference }, reference, "09:31"), false);
+  assert.equal(isOverdue(allDay, reference, "23:59"), false);
+  assert.equal(isOverdue(allDay, "2027-01-01", "00:00"), true);
+  assert.equal(isOverdue(undated, "2027-01-01", "00:00"), false);
 });
 
 test("the transcript keeps discussion separate from commitments", () => {

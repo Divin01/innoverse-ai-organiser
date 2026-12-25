@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { AlignLeft, Check, FileText, ListChecks, RotateCw, ScanSearch, ShieldCheck, X } from "lucide-react";
 import { analyse, type Progress, type RequestDraft } from "@/lib/analysis";
-import { draftNote, pretty } from "@/lib/organiser";
+import { draftNote, pretty, withTime } from "@/lib/organiser";
 import { useWorkspace } from "./context";
 
 const errors: Record<string, string> = {
@@ -9,7 +9,7 @@ const errors: Record<string, string> = {
   setup: "Cloud analysis is unavailable. You can still create a draft on this device.",
   busy: "Mira is busy. Wait a moment and try again.",
   invalid: "Some suggestions couldn’t be verified against the note. Try again or split it into shorter sections.",
-  input: "Check the note date and keep the text under 50,000 characters.",
+  input: "Check the note date and time and keep the text under 50,000 characters.",
   timeout: "Analysis took longer than expected. Try again or use a shorter note.",
   blocked: "Mira couldn’t process this note. Check the text and try again.",
   interrupted: "The connection closed before the analysis finished. Please try again.",
@@ -19,7 +19,7 @@ const steps = [
   { icon: ScanSearch, label: "Read the original note" },
   { icon: AlignLeft, label: "Summarise key points" },
   { icon: ListChecks, label: "Identify action items" },
-  { icon: ShieldCheck, label: "Check for missed tasks, names and dates" },
+  { icon: ShieldCheck, label: "Check for missed tasks, names and deadlines" },
 ];
 
 function MiraOrb() {
@@ -113,7 +113,7 @@ export function AgentScreen({ request }: { request: RequestDraft }) {
               <div>
                 <button className="secondary" onClick={() => open({
                   kind: "review", source: "Local", fromHome: request.fromHome,
-                  ...draftNote(request.text, request.date, request.projectId),
+                  ...draftNote(request.text, request.date, request.projectId, request.time || undefined),
                 })}>Create on-device draft</button>
                 <button className="primary" onClick={() => {
                   setProgress(null);
@@ -122,7 +122,7 @@ export function AgentScreen({ request }: { request: RequestDraft }) {
                 }}><RotateCw size={16}/>Try again</button>
               </div>
             </div> : <>
-              <p className="agent-meta">{words.toLocaleString()} {words === 1 ? "word" : "words"}<span>·</span>{pretty(request.date, { day: "numeric", month: "long", year: "numeric" })}</p>
+              <p className="agent-meta">{words.toLocaleString()} {words === 1 ? "word" : "words"}<span>·</span>{withTime(pretty(request.date, { day: "numeric", month: "long", year: "numeric" }), request.time)}</p>
               <div role="status" aria-live="polite"><Activity progress={progress} ready={!!ready}/></div>
               <p className="agent-hint">You’ll review everything before it’s saved.</p>
             </>}

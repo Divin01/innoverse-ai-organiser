@@ -2,11 +2,14 @@ import { createContext, useContext } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { Data, Editor, Note, Project, Screen, Task } from "@/lib/organiser";
 
+export type NoteReference = { date: string; time: string };
+
 type WorkspaceState = {
   backup: ReturnType<typeof import("./backup").useBackup>;
   data: Data;
   update: (fn: (current: Data) => Data) => void;
   today: string;
+  clock: string;
   screen: Screen;
   project?: Project;
   open: Dispatch<SetStateAction<Editor | null>>;
@@ -18,8 +21,8 @@ type WorkspaceState = {
   createTask: (date?: string) => void;
   draft: string;
   setDraft: (value: string) => void;
-  anchor: string;
-  setAnchor: (key: string) => void;
+  reference?: NoteReference;
+  setAnchor: (value?: NoteReference) => void;
   compact: boolean;
   setCompact: (compact: boolean) => void;
 };
