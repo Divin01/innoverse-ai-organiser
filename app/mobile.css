@@ -2,7 +2,7 @@
   :root { --header-height: 70px }
   .greeting { margin-block: 5px 21px }
   .composer:not(.expanded) textarea { min-height: 56px }
-  section { margin-top: 26px }
+  .workspace-scroll section { margin-top: 26px }
   .section-heading { margin-bottom: 11px }
   .task-row { min-height: 54px }
   .sky { height: 314px }
@@ -101,7 +101,7 @@
   .tool-divider { margin-inline: 3px }
   .section-heading { gap: 7px; margin-bottom: 10px }
   .small-link { font-size: 13px }
-  section { margin-top: 25px }
+  .workspace-scroll section { margin-top: 25px }
   .notes-grid { grid-template-columns: 1fr; gap: 13px }
   .note-card { min-height: 0; gap: 10px; padding: 16px }
   .note-card p { min-height: 0 }

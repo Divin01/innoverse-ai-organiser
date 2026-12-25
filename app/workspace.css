@@ -45,7 +45,7 @@
 .example-btn:hover, .example-btn[data-state="open"] { color: var(--accent-ink); background: var(--subtle) }
 .organise { padding: 0 19px; height: 42px; font-size: 15px; gap: 9px; border-radius: 11px }
 .organise svg { fill: #ffffff28 }
-section { margin-top: 34px }
+.workspace-scroll section { margin-top: 34px }
 .section-heading { gap: 10px; margin-bottom: 14px; min-height: 32px }
 .progress { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); font-weight: 550; font-variant-numeric: tabular-nums; font-size: 13px; margin-left: 2px }
 .progress circle { transition: stroke-dashoffset .35s ease }

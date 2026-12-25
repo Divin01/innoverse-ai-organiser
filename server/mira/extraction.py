@@ -76,16 +76,19 @@ def uncovered_requests(text: str, existing: list[Action]) -> list[Action]:
         re.IGNORECASE,
     ):
         return result
-    for line in text.splitlines():
+    # Keep the exact quote for the UI. The command itself may follow a
+    # bullet, a spoken transition or a first-person commitment.
+    for line in re.split(r"\n+|(?<=[.!?])\s+", text):
+        line = line.strip()
         value = re.sub(
-            r"^\s*(?:[-*•]|\d+[.)]|todo:|action:)\s*(?:\[ \]\s*)?",
+            r"^(?:(?:[-*•]|\d+[.)]|todo:|action:)\s*(?:\[ \]\s*)?|(?:also|please|oh also),?\s+|i (?:need to|will|must|have to)\s+|remind me to\s+)",
             "",
             line,
             flags=re.IGNORECASE,
         )
         if (
             value == line
-            or len(value) > 280
+            or len(line) > 280
             or not re.match(
                 r"^(?:send|confirm|review|book|call|prepare|schedule|draft|fix|share|submit|check|update|email|organise)\s+\S",
                 value,
@@ -93,7 +96,10 @@ def uncovered_requests(text: str, existing: list[Action]) -> list[Action]:
             )
         ):
             continue
-        if any(t.excerpt in line or value in t.excerpt for t in existing + result):
+        if any(
+            t.excerpt in line or value.rstrip(".!") in t.excerpt
+            for t in existing + result
+        ):
             continue
         if re.search(
             r"[?;]|\b(if|maybe|might|could|possibly|optional)\b", value, re.IGNORECASE
@@ -107,10 +113,12 @@ def uncovered_requests(text: str, existing: list[Action]) -> list[Action]:
         )
         result.append(
             Action(
-                title=title[: timing.start()] if timing else title,
+                title=(title[0].upper() + title[1:])[
+                    : timing.start() if timing else None
+                ],
                 owner=None,
                 due=timing[1] if timing else None,
-                excerpt=value,
+                excerpt=line,
             )
         )
     return result
@@ -124,7 +132,7 @@ def apply_audit(draft: Extraction, audit: Audit, note: NoteInput) -> dict:
         raise InvalidDraft()
     revised = [changes.get(i, task) for i, task in enumerate(draft.tasks)]
     tasks = [t for t in revised if t] + audit.missed
-    recovered = uncovered_requests(note.text, draft.tasks + tasks)
+    recovered = uncovered_requests(note.text, tasks)
     tasks.extend(recovered)
     tasks.sort(key=lambda t: note.text.find(t.excerpt))
     result = verified(
@@ -133,7 +141,7 @@ def apply_audit(draft: Extraction, audit: Audit, note: NoteInput) -> dict:
     for task in result["tasks"]:
         if any(t.excerpt == task["excerpt"] for t in recovered):
             task["check"] = (
-                "Check this additional request from the original list. " + task["check"]
+                "Check this additional request against the source. " + task["check"]
             )
     marked = re.findall(
         r"(?im)^.*?\b(?:important|priority|blocked|decision):\s*([^\n.!?]{3,200}[.!?]?)",
@@ -230,7 +238,7 @@ def contextual_evidence(task: Action, text: str) -> tuple[str, str]:
     antecedent = re.search(
         r"(?i:\b(?:with|spoke to|talked to|met|called|asked|phoned|checked in with))\s+"
         r"(?P<actor>[A-ZÀ-ÖØ-Þ][\w'-]+(?:\s+[A-ZÀ-ÖØ-Þ][\w'-]+)?)"
-        r"[,.\s:–--]+$",
+        r"[,.\s:\u2013\u2014\-]+$",
         prefix,
     )
     if not antecedent or (owner and owner.casefold() != antecedent["actor"].casefold()):
@@ -275,7 +283,7 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
                         re.IGNORECASE,
                     )
                     and not re.match(
-                        r"[,.\s–--]+(?:he|she|they)\s+(?:will|needs?|has|have|is|are|must|should)\b",
+                        r"[,.\s\u2013\u2014\-]+(?:he|she|they)\s+(?:will|needs?|has|have|is|are|must|should)\b",
                         excerpt[match.end() :],
                         re.IGNORECASE,
                     )

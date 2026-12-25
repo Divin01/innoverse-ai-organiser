@@ -37,6 +37,9 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
       <div className="projects-label"><h2 className="nav-label">Projects</h2>
         <IconButton icon={Plus} label="New project" size={17} onClick={() => editProject()}/>
       </div>
+      {!data.projects.length && <button type="button" className="nav-link create-folder" title="Create project" onClick={() => editProject()}>
+        <Folder size={18}/><span>Create project</span>
+      </button>}
       {data.projects.map(p => <button className="nav-link project-link" title={p.name} aria-label={p.name} data-colour={p.colour}
           key={p.id} aria-current={p.id === project?.id ? "page" : undefined} onClick={() => navigate("Project", p.id)}>
         <Folder size={19} /><span>{p.name}</span>

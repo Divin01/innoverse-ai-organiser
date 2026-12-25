@@ -1,10 +1,40 @@
 # Mira · Innoverse AI Organiser
 
-Paste meeting notes, a voice-note transcript or a rough list. Mira creates a short summary and editable tasks, each with a quotation from the original note. Check the suggested names and dates, then save the note and its actions together. No account is required.
+**[Open Mira](https://innoverse-ai.divindaniel.com)** · [Run locally](#run-locally) · [Test results](#testing-and-samples) · [Requirements](docs/REQUIREMENTS.md) · [Build plan](docs/BUILD_PLAN.md)
 
-![Mira showing the note composer, today's tasks and recent notes](docs/mira-production-desktop.png)
+Mira turns rough meeting notes and voice-note transcripts into a short summary, key decisions and editable tasks. Each suggested task shows the words it came from. Save two notes and you can track their actions together, then open any task’s source when you need context.
 
-[Mobile](docs/mira-production-mobile.png) · [Analysis screen](docs/mira-analysis.png) · [Review screen](docs/mira-review.png) · [Requirements](docs/REQUIREMENTS.md) · [Build plan](docs/BUILD_PLAN.md)
+## Try it without an account
+
+1. On **Home**, choose **Try an example → Launch handover**. Use the calendar beside the paperclip to set the note date to **31 December 2026**. This makes the example reproducible across the new year.
+2. Choose **Organise** or press **Ctrl / Cmd + Enter**. The sidebar stays available while Mira analyses the note. You can cancel without losing the text.
+3. Check the owners, quotes and dates. Thabo owns the login fix and Sarah owns the client deck. Both are due on 1 January 2027. The venue request says “next week”, so Mira asks you to check it. The launch hold belongs in **Key points**.
+4. Pin the venue request to **Today** and choose **Save note**. Repeat with **Design review**. Open **My tasks** to see both sets of actions, mark one complete and switch to **Done**. Reload to check that the change persisted.
+5. Open a recent note from anywhere on its card, follow the links between notes and tasks, or browse dated actions in **Calendar**. Press **Ctrl / Cmd + K** to search.
+
+A new workspace starts empty. These screenshots show the app after trying examples. For the public demo, please use synthetic notes. Organise sends the current note and date to Gemini. The live app backs up saved work to Firestore.
+
+![Home with two saved example notes and the tasks for today](docs/mira-production-desktop.png)
+
+[Mobile view](docs/mira-production-mobile.png) · [Analysis in progress](docs/mira-analysis.png) · [Review and edit](docs/mira-review.png)
+
+## How the agent works
+
+- **Capture.** Paste text or attach a small `.txt` or `.md` file. Next.js forwards the current note and reference date to [FastAPI](server/mira/api.py) over a same-origin route. The maximum note length is 50,000 characters.
+- **Extract.** The [Python agent](server/mira/agent.py) uses the Google Gen AI SDK and [Gemini 3.5 Flash-Lite](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite). The [Interactions API](https://aistudio.google.com/docs/interactions-overview) runs with `store=False`. [Structured output](https://aistudio.google.com/docs/structured-output) gives each task a title, optional owner, deadline phrase and verbatim excerpt. The response stream drives the progress display.
+- **Review.** A second structured Gemini request compares the draft with the original. It can correct or remove tasks, recover omissions and highlight up to three decisions or risks. Two short passes let the second request focus on mistakes. A malformed result or invalid task quotation triggers one retry.
+- **Verify.** [Python checks](server/mira/extraction.py) validate quotations, remove unsupported owners, catch duplicates and look for overlooked direct requests. Recovered commands are flagged for review. Calendar code resolves supported English timing phrases against the note date. A bare weekday includes the same day. Vague timing stays undated.
+- **Save.** The [browser](lib/analysis.ts) validates the response. The user can edit the entire draft before saving. Only **Save note** adds the note and its tasks to the workspace together. A note with zero tasks is valid. AI can still miss context, which is why the original text stays available.
+
+![A draft with source evidence, an assigned task and two unassigned actions](docs/mira-review.png)
+
+## Tracking and storage
+
+Each task extracted from a note carries its `noteId`. Projects, Calendar and the task list use the same records. **Due** shows overdue work and work due today. **Open** includes future and undated work. **Today** also includes pinned work and tasks completed today, using the device’s calendar day. **Done** lets you review completed work and reopen it.
+
+The browser keeps a local working copy. New workspaces on the hosted app automatically back up to Firestore. Existing local workspaces can opt in under **Settings**. A random HttpOnly cookie identifies each guest. The [Python service](server/mira/storage.py) encrypts the workspace as one snapshot and uses a [Firestore transaction](https://firebase.google.com/docs/firestore/manage-data/transactions) to reject stale updates. This keeps a note and all its tasks together in one write. Conflicts require choosing a copy in Settings. Analysis progress already streams over HTTP, so the app uses only one database.
+
+**Limits.** Keep the guest cookie to recover a backup in this browser. Clearing all site data loses both the local copy and access to the backup. There is no account recovery or cross-device sync. Settings lets you turn off and delete the cloud copy. The backup limit is 700 KB before encryption. If a write fails, local editing can continue.
 
 ## Run locally
 
@@ -32,52 +62,42 @@ Set `GEMINI_API_KEY` in the root `.env.local` file. Keep that file private. Star
 
 With no key, Organise offers an explicit **Use local rules** option. That path only matches a small set of phrases. A Gemini key is required to evaluate AI output.
 
-## Try the workflow
+To enable Firestore locally, configure [Application Default Credentials](https://cloud.google.com/docs/authentication/provide-credentials-adc) and set `FIRESTORE_PROJECT_ID` in `.env.local`. Keep credentials outside the repository. The browser needs no Firebase secret or direct access to `mira_workspaces`. For a local production build, run `npm run build` and `npm start`, then run `npm run api` in another terminal with the Python environment activated.
 
-1. Choose **Try an example → Design review**. The paperclip also accepts small plain text and Markdown files. Set the note date beside it to **31 December 2026** to try a year boundary.
-2. Choose **Organise** or press **Ctrl / Cmd + Enter**. Progress follows the server response, including the summary and incoming action count. Cancel returns to the original text.
-3. Compare each suggestion with the quotation underneath. Change the project, edit a task, remove one or flag it for Today. Nothing enters the organiser until **Save note**.
-4. Open **My tasks** to see actions from all saved notes, including those with no date. A task links to its source note and the note links back to its tasks. Dated tasks also appear in **Calendar**. Today combines overdue, due-today and pinned work, plus tasks completed today.
-5. Try another example. **Settings** lets you clear the example records, change your display name and switch themes. Press **Ctrl / Cmd + K** to search.
+## Deployment
 
-![Reviewing a generated note and its evidence before saving](docs/mira-review.png)
+The live app uses two Vercel projects. The public URL serves Next.js and the routes under `/api`. The Python service requires an internal key. The browser never receives this key or the Gemini API key.
 
-## How the agent works
+| Vercel project | Root | Server-side configuration |
+| --- | --- | --- |
+| Next.js | Repository root | `MIRA_SERVER_URL` set to the Python HTTPS origin without a trailing slash, plus `MIRA_INTERNAL_KEY` |
+| [FastAPI](https://vercel.com/docs/frameworks/backend/fastapi) | [server](server/pyproject.toml) | `GEMINI_API_KEY`, matching `MIRA_INTERNAL_KEY`, optional `GEMINI_MODEL`, `FIRESTORE_PROJECT_ID` and `MIRA_WIF_PROVIDER` for backup |
 
-- Next.js serves the UI and forwards bounded requests to a private FastAPI service. Only the current note and its date are submitted for analysis. Use synthetic examples when evaluating the app.
-- [The Python agent](server/agent.py) uses the official Google Gen AI SDK, [Gemini 3.5 Flash-Lite](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite) and the [Interactions API](https://aistudio.google.com/docs/interactions-overview) with `store=False`. The task needs fast summarisation and extraction. It requires no web search, chat history or external actions.
-- [Structured output](https://aistudio.google.com/docs/structured-output) supplies a title, summary and actions with literal source excerpts and timing phrases. [Streaming](https://aistudio.google.com/docs/streaming) provides progress. Partial results are never saved. Pydantic validates the completed response. A malformed draft or unmatched quotation triggers one correction attempt.
-- [Validation](server/extraction.py) checks each quotation against the original, clears unsupported owners, and resolves supported English date phrases from the chosen day. Unknown dates stay empty. Ambiguous timing is flagged for review. The browser checks the response again and creates the IDs linking each new task to its note.
-- The agent cannot change the workspace. A person reviews the result first. A matching quote establishes where a suggestion came from, but a model can still miss an action or misunderstand who is responsible.
-
-## Storage and operation
-
-The browser keeps the working copy. **Settings → Enable backup** appears when Firestore is configured. A backup contains the whole workspace. Each browser has a random HttpOnly cookie that the private service uses to locate and encrypt its snapshot. Firestore transactions check the previous revision, so stale writes are rejected. Conflicting copies require a choice in Settings. You can delete the cloud copy there.
-
-Cloud access depends on retaining the cookie. Clearing all site data removes the local copy and the means to recover the backup. There is no account recovery or cross-device sync. The current encrypted snapshot design limits the unencrypted workspace to 700 KB for backup. Local editing remains available after a backup failure.
-
-For Firestore, configure [Application Default Credentials](https://cloud.google.com/docs/authentication/provide-credentials-adc) and set `FIRESTORE_PROJECT_ID` in `.env.local`. Use a server identity with permission to read and write the intended database. Keep any credential file outside the repository. The browser needs no Firebase credentials. Keep direct browser access to `mira_workspaces` denied. See [Firestore server access](https://firebase.google.com/docs/firestore/security/overview) and [transactions](https://firebase.google.com/docs/firestore/manage-data/transactions). Analysis progress already travels on the response stream, so a second database is unnecessary.
-
-For a production build, run `npm run build` and `npm start`. Run the private worker separately with `.venv/bin/python -m uvicorn server.main:app --host 127.0.0.1 --port 8010` or the Windows interpreter above. With an activated environment, `npm run api` runs the same worker. Set `MIRA_SERVER_URL` if using a different private origin. Before exposing the service publicly, configure HTTPS, per-client quotas at the gateway, provider spending limits and a backup retention policy. The service currently has a per-process analysis limit and a concurrency cap.
+Deploy the Python project first. Its entry point is `mira.api:app`. For Firestore, the hosted service uses [Vercel OIDC and Google Cloud Workload Identity Federation](https://vercel.com/docs/oidc/gcp) restricted to the production Python project. The server needs document read, create, update and delete permissions. Keep direct client access denied. Deploy the web project with the Python origin, then check `/api/status` and test a real save and reload. The status endpoint reports configuration only.
 
 ## Testing and samples
 
-Run `npm run lint`, `npm run typecheck`, `npm test` and `.venv/bin/python -m pytest server -q` (Windows uses `.\.venv\Scripts\python.exe`). The Python suite covers validation, calendar boundaries, evidence, streamed responses, retries and error handling. The [Firestore test](server/test_storage.py) runs only with a local Firestore emulator and `FIRESTORE_EMULATOR_HOST` set to a loopback address such as `127.0.0.1:8087`. It checks guest isolation, encrypted storage, concurrent changes, size limits and deletion.
+Run `npm run lint`, `npm run typecheck`, `npm test` and `python -m pytest server -q` with the Python environment active. Run `ruff check server` for Python linting. The [storage integration test](server/test_storage.py) requires a local Firestore emulator, `FIRESTORE_EMULATOR_HOST=127.0.0.1:8087` and a demo project ID. The verified run passed 27 Python tests including the emulator and 4 JavaScript tests.
 
-With both services running, **`npm run test:live`** sends the [three synthetic samples](lib/organiser.ts) through the app to Gemini. It uses API quota. These were the observed results on 24 December 2026 with a fixed note date of 31 December 2026. Wording can vary.
+Run **`npm run test:live`** with both services running. Optionally set `MIRA_TEST_ORIGIN` to the deployed web origin. This uses Gemini quota. The [live checks](tests/live.mjs) process the [four examples](lib/organiser.ts) through the same route as the UI. These results were observed on 25 December 2026 with the note date fixed at 31 December 2026. Generated wording can vary.
 
 | Sample | Actions | Observed result |
 | --- | ---: | --- |
-| Design review | 3 | Amina’s task was due 1 January 2027. Sending the prototype was due 31 December. Schedule confirmation had no deadline. |
+| Launch handover | 3 | Thabo and Sarah each had a 1 January 2027 deadline. The venue request had no exact date. The launch hold was highlighted. |
+| Design review | 3 | Amina’s task was due 1 January. The prototype was due 31 December. Schedule confirmation had no deadline. |
 | Voice-note transcript | 2 | Analytics was due 1 January. The recap was undated. Leo remained a recipient. |
-| Project catch-up | 2 | Both tasks remained unassigned and undated. “Next week” was flagged. The tentative colour change produced no task. |
+| Project catch-up | 2 | Both tasks stayed unassigned and undated. “Next week” was flagged. The tentative colour change produced no task. |
 
-The production build was exercised in Chromium from 320 px through desktop, including landscape. Checks covered review, saved edits, source links, projects, calendar and reload. Chromium and WebKit checks also covered cancellation, invalid evidence, retry and zero actions. Firestore backup was exercised against the emulator.
+Live browser checks covered a fresh guest, two notes with five linked tasks, completion, reload and restoration from Firestore after clearing local storage while preserving the cookie. Guest isolation and deletion were tested separately. Layout checks covered 320 to 1440 pixels including landscape. Additional tests covered cancellation, invalid evidence, retry and a note with no commitments.
 
 ## AI assistance and a correction
 
-Codex helped interpret the brief, review earlier interfaces, implement the Next.js and Python code, and run browser and model tests. Gemini performs note analysis at runtime.
+Codex helped interpret the brief, review existing interfaces, implement the Next.js and Python code, configure deployment and run tests. Gemini analyses notes at runtime.
 
-In an early live run, Gemini returned only Amina’s task for the design review. Its summary mentioned the prototype and testing schedule, yet both commands were missing from the action list. The instructions now include a worked example of commands without named owners and ask the model to check every bullet. The rerun returned all three actions. The [live check](tests/live.mjs) tests the count, owners, dates and source excerpts to catch a recurrence.
+In one live run, Gemini returned only Amina’s task for **Design review**. The summary mentioned the prototype and testing schedule, but both commands were missing from the action list. The prompt now demonstrates commands without named owners. The second pass checks for omitted work, and Python flags uncovered direct requests for review. The rerun returned all three actions.
 
-Future improvements include a larger evaluation set with corrections and multilingual deadlines, undo during review, and portable exports for users who want to move devices.
+A separate run clipped Thabo’s evidence at “he needs”, so the owner check discarded his name. The validator now looks immediately before a unique quotation for a clear named antecedent. Ambiguous references remain unassigned. The [regression tests](server/test_agent.py) and live examples cover these cases.
+
+## Next improvements
+
+Expand the evaluation set with multilingual dates and changes of plan, add portable exports for moving devices, and define a retention period for abandoned backups. The API currently limits requests and concurrency per process. Wider public use would benefit from shared per-client quotas and spending alerts.

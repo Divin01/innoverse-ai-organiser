@@ -22,7 +22,10 @@ function TaskRow({ task }: { task: Task }) {
       change({ completed: done ? "" : today });
       toast(done ? "Task reopened" : "Task completed", { action: { label: "Undo", onClick: () => change({ completed: task.completed }) } });
     }}><span>{done && <Check size={13} strokeWidth={3}/>}</span></button>
-    <button type="button" className="task-title" title={task.title} onClick={() => editTask(task)}>{task.title}</button>
+    <button type="button" className="task-title" aria-label={task.title} title={task.title} onClick={() => editTask(task)}>
+      <span>{task.title}</span>
+      <small>{task.owner || "Unassigned"}{note && <> · {note.title}</>}</small>
+    </button>
     <div className="project-col">
       {project && <span className="tag" data-colour={project.colour} title={project.name}><i/>{project.name}</span>}
     </div>

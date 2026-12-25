@@ -156,6 +156,21 @@ def test_uncovered_bullet_and_cancellation():
     )
 
 
+def test_spoken_commitment_without_an_assignee():
+    from .mira.extraction import uncovered_requests
+
+    requests = uncovered_requests(
+        "It works. I need to check the numbers tomorrow. Also, email Sam.", []
+    )
+    assert [task.title for task in requests] == ["Check the numbers", "Email Sam"]
+    assert requests[0].due == "tomorrow"
+    assert requests[0].excerpt == "I need to check the numbers tomorrow."
+    assert all(task.owner is None for task in requests)
+    assert not uncovered_requests(
+        "I might check the numbers. We already sent the document.", []
+    )
+
+
 def test_review_recovers_a_missed_task_and_checks_quotes():
     review = {
         "missed": [TASK],

@@ -1,30 +1,35 @@
 # Mira build plan
 
-The workflow follows one note from capture to a saved, verifiable set of actions. The [README](../README.md) covers setup, live results and limitations.
+The goal is to turn a rough note into work that can be checked, saved and found again. The [README](../README.md) covers setup and live results. The [requirements](REQUIREMENTS.md) map the brief to the app.
 
-## Implementation
+## Implementation and verification
 
 | Step | Approach | Verification |
 | --- | --- | --- |
-| Capture a note | Next.js composer, text file import, sample notes and a visible reference date | Empty input stays in the editor. Historical notes use the selected day. |
-| Analyse | A private FastAPI service streams a structured Gemini response. The full-screen view reports actual stages and supports cancellation. | Three live samples checked through the same Next.js route used by the app. |
-| Validate | Check shape, field limits, quotations and explicit timing. Retry invalid structure or evidence once. | Unit tests for unsupported owners, ambiguous dates, bad excerpts, invalid JSON, timeout and zero actions. |
-| Review | Edit the title, summary and action items, select a project and flag important work. | Browser checks at phone, landscape, tablet and desktop widths. |
-| Save | Write the note and all linked actions in one workspace update. Keep a local copy. Offer an optional encrypted Firestore backup. | Browser reload, emulator restore, conflict and isolation tests. Live Firestore requires a server identity. |
-| Find the work | Today, My tasks, Calendar, projects, source links and search share the same records. | Edited titles, dates and links verified after save and reload. |
+| Capture | Build a Next.js composer with paste, text file import, sample notes and a visible reference date. | Check an empty note and a note anchored to the last day of the year. |
+| Analyse | Stream a structured draft from Gemini through FastAPI. Keep progress inside the workspace and support cancellation. | Run four samples through the same Next.js route as the UI. Check that cancelling preserves the text. |
+| Check | Compare the draft with the full note in a second model pass. Validate excerpts, owners and timing in Python. Retry malformed output once. | Cover missing commands, clipped quotations, ambiguous dates, recipients, invalid JSON and a note without actions. |
+| Review | Show sources and important points. Support edits, removals, additions, project selection and pinning. | Inspect phone, landscape, tablet and desktop layouts. Check that the dialog header and actions stay reachable. |
+| Save | Commit the note and linked tasks together locally. Back up a new guest’s workspace as an encrypted, versioned Firestore snapshot. | Save two notes, complete one task, reload and recover the cloud copy. Test separate guests, stale writes and deletion. |
+| Retrieve | Use the same records for Today, My tasks, Notes, Calendar, projects and search. | Open the source through a task, click across a recent note card, and test the separate actions menu. |
+| Deploy | Host the Next.js root and the Python server as two Vercel projects. Expose a single custom domain to visitors. | Check the public app, service access controls and a real guest save and restore over HTTPS. |
 
 ## Evidence for the assessment
 
 | Criterion | Demonstration |
 | --- | --- |
-| Problem solving | Show an undated action, a clear relative deadline and a cancelled request that preserves the original text. |
-| Creativity | Flag an important undated task and show how it appears in Today. |
-| Use of AI | Compare a live extraction with the original text and explain the missed commands and correction in the README. |
-| Communication | Walk through the source quotations, validation, privacy boundaries and limitations. |
-| Working software | Start from a fresh checkout. Save two samples and reopen their source notes after reload. |
+| Problem solving | Set a historical note date, resolve a relative deadline and show how an ambiguous one is handled. |
+| Creativity | Pin an important undated action to Today. Follow its source back to the decision that prompted it. |
+| Use of AI | Compare the model’s suggested owners and quotes with the original. Explain how missed actions were identified and tested. |
+| Communication | Explain the review step, guest cookie, backup size and the limits of automated extraction. |
+| Working software | Start from a fresh browser, save two examples and reopen their tasks after reload. |
 
-## Before sharing a hosted link
+## Release checks
 
-Keep the Python service private. Use HTTPS, gateway quotas, spending controls and a dedicated Firestore identity. Confirm direct client access is denied, verify writes and recovery against the configured database, and choose how long to retain abandoned backups. Repeat the live sample checks after changing the model or prompt.
+Run lint, type checking, unit and emulator tests and the production build. Repeat the live sample checks whenever the prompt, schema or model changes. Verify the custom domain and use a fresh guest for browser checks. Delete the test backup after verification.
 
-The brief also accepts local setup instructions. See the [submission requirements](REQUIREMENTS.md).
+## Next priorities
+
+1. Expand regression cases with corrections, multilingual deadlines and ambiguous speakers.
+2. Add a portable export for moving work between devices.
+3. Set a retention period for abandoned guest backups and add shared per-client limits for larger traffic volumes.

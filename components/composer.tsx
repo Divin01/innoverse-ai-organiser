@@ -67,7 +67,7 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
       </div>
       <span className="tool-divider" />
       <Options label="Try an example" trigger={<>Try an example <ChevronDown size={15}/></>} className="example-btn" align="start"
-        items={samples.map(sample => ({ label: sample.title, icon: FileText, action() {
+        items={[...samples].reverse().map(sample => ({ label: sample.title, icon: FileText, action() {
           setDraft([draft.trim(), sample.text].filter(Boolean).join("\n\n"));
           requestAnimationFrame(() => field.current?.focus());
         }}))}/>

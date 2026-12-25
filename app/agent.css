@@ -22,6 +22,19 @@
   .review .action-title { gap: 1px }
 }
 .workspace-page { height: 100% }
+.create-folder { font-size: 14px; color: var(--muted); font-weight: 480 }
+.task-title > span, .task-title > small { display: block; white-space: nowrap; text-overflow: ellipsis; overflow: hidden }
+.task-title > small { font-size: 12.5px; font-weight: 470; color: var(--muted); margin-top: 2px }
+.done .task-title { text-decoration: none }
+.done .task-title > span { text-decoration: line-through }
+@media (max-width: 710px) {
+  .task-title > span { white-space: normal; overflow-wrap: anywhere }
+  .task-title > small { font-size: 12px; margin-block: 3px 1px }
+  .task-row .task-title { padding-top: 5px }
+  .task-row .project-col { margin-left: 97px }
+  .task-row .due { white-space: nowrap }
+  .task-row .check-btn { align-self: start }
+}
 .sync-indicator { display: inline-flex; gap: 6px; align-items: center; padding: 6px 10px; border-radius: 20px; background: color-mix(in srgb, var(--paper) 82%, transparent); font-size: 13px; color: var(--body) }
 .sync-indicator span { width: 7px; height: 7px; border-radius: 50%; background: var(--accent) }
 .sync-indicator span[data-sync=saved] { background: #139c79 }

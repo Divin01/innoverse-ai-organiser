@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { AlignLeft, Check, ListChecks, RotateCw, ScanSearch, ShieldCheck, X } from "lucide-react";
-import { FileText } from "lucide-react";
+import { AlignLeft, Check, FileText, ListChecks, RotateCw, ScanSearch, ShieldCheck, X } from "lucide-react";
 import { analyse, type Progress, type RequestDraft } from "@/lib/analysis";
 import { draftNote, pretty } from "@/lib/organiser";
 import { useWorkspace } from "./context";
