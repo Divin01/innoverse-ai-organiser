@@ -31,11 +31,12 @@ export function Options({ label, trigger, items, align = "end", className = "ico
   </Menu.Root>;
 }
 
-export function ProjectSelect({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+export function ProjectSelect({ value, onChange, onCreate }: { value: string; onChange: (value: string) => void; onCreate?: () => void }) {
   const { data } = useWorkspace();
   return <label>Project<span className="select-wrap">
-    <select aria-label="Project" value={value} onChange={e => onChange(e.target.value)}>
+    <select aria-label="Project" value={value} onChange={e => e.target.value === "__create" ? onCreate?.() : onChange(e.target.value)}>
       <option value="">No project</option>
+      {onCreate && <option value="__create">+ Create new project</option>}
       {data.projects.map(p => <option key={p.id} value={p.id}>{p.name}</option>)}
     </select>
     <ChevronDown size={16} />

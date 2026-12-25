@@ -2,7 +2,7 @@ import { useState } from "react";
 import { motion } from "motion/react";
 import { CalendarDays, Check, CheckCircle2, ChevronDown, Copy, Ellipsis, FileText, LayoutGrid, List, ListChecks, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { toast } from "sonner";
-import { compareDue, dateKey, focusTasks, isOverdue, localDateTime, relative, timeKey, withTime, type Note, type Task } from "@/lib/organiser";
+import { dateKey, isOverdue, localDateTime, relative, timeKey, withTime, type Note, type Task } from "@/lib/organiser";
 import { useWorkspace } from "./context";
 import { Empty, IconButton, Options } from "./ui";
 
@@ -52,18 +52,9 @@ export function TaskList({ tasks }: { tasks: Task[] }) {
   return <div className="task-list">{tasks.map(task => <TaskRow key={task.id} task={task}/>)}</div>;
 }
 
-export function AllTasks({ tasks }: { tasks: Task[] }) {
-  const { today } = useWorkspace();
-  const [filter, setFilter] = useState("All");
-  const [sort, setSort] = useState("Default order");
-  const visible = filter === "Today" ? focusTasks(tasks, today) : tasks.filter(task => {
-    if (filter === "Done") return !!task.completed;
-    if (filter === "Due") return !task.completed && !!task.date && task.date <= today;
-    if (filter === "Open") return !task.completed;
-    return true;
-  });
-  if (sort === "Due date") visible.sort(compareDue);
-  if (sort === "Pinned first") visible.sort((a, b) => Number(b.pinned) - Number(a.pinned));
+export function AllTasks({ visible, filter, setFilter, sort, setSort }: {
+  visible: Task[]; filter: string; setFilter: (value: string) => void; sort: string; setSort: (value: string) => void;
+}) {
   return <>
     <div className="list-tools">
       <div className="segmented">
@@ -112,15 +103,13 @@ function NoteCard({ note }: { note: Note }) {
   </article>;
 }
 
-export function Notes({ notes, withTools = false }: { notes: Note[]; withTools?: boolean }) {
+export function Notes({ notes: visible, sort = "Recently added", setSort }: {
+  notes: Note[]; sort?: string; setSort?: (value: string) => void;
+}) {
   const { screen, open } = useWorkspace();
   const [list, setList] = useState(false);
-  const [sort, setSort] = useState("Recently added");
-  const visible = [...notes];
-  if (sort === "Note date") visible.sort((a, b) => localDateTime(b.date, b.time).localeCompare(localDateTime(a.date, a.time)));
-  if (sort === "Title") visible.sort((a, b) => a.title.localeCompare(b.title));
   return <>
-    {withTools && <div className="list-tools">
+    {setSort && <div className="list-tools">
       <Options label="Sort notes" className="sort" align="start" trigger={<>{sort}<ChevronDown size={15}/></>}
         items={["Recently added", "Note date", "Title"].map(order => ({ label: order, selected: order === sort, action: () => setSort(order) }))}/>
       <div className="segmented layout-toggle">

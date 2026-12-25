@@ -22,7 +22,7 @@ async function readBody(request: Request, limit: number) {
 }
 
 // Only known private endpoints are reachable. Never forward user-supplied headers.
-export async function forward(request: NextRequest, path: "organise" | "workspace" | "health" | "export") {
+export async function forward(request: NextRequest, path: "assistant" | "organise" | "workspace" | "health" | "export") {
   const { method } = request;
   const origin = request.headers.get("origin");
   if ((origin && URL.parse(origin)?.host !== request.headers.get("host")) || request.headers.get("sec-fetch-site") === "cross-site") {
@@ -50,7 +50,7 @@ export async function forward(request: NextRequest, path: "organise" | "workspac
     if (body === null) return new Response(null, { status: 413 });
     const upstream = await fetch(api + "/" + path, {
       method, headers, body, redirect: "error", cache: "no-store",
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(path === "organise" ? 60000 : 12000)]),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(path === "organise" ? 60000 : path === "assistant" ? 22000 : 12000)]),
     });
     const response = new NextResponse(upstream.ok ? upstream.body : null, {
       status: upstream.status,

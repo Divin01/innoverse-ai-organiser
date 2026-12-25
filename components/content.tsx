@@ -1,8 +1,9 @@
 import { useState } from "react";
 import { motion } from "motion/react";
 import { ArrowRight, Bell, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Menu, Moon, Pencil, Plus, Search, Sun } from "lucide-react";
-import { compareDue, dateKey, dateOf, focusTasks, localDateTime, pretty, shift } from "@/lib/organiser";
+import { compareDue, dateKey, dateOf, focusTasks, localDateTime, pretty, shift, visibleTasks, type Task } from "@/lib/organiser";
 import { useWorkspace } from "./context";
+import { Assistant } from "./assistant";
 import Landscape from "./landscape";
 import { Composer } from "./composer";
 import { AllTasks, Notes, TaskList } from "./lists";
@@ -10,13 +11,10 @@ import { Empty, IconButton } from "./ui";
 
 const fullDate = { weekday: "long", day: "numeric", month: "long", year: "numeric" } as const;
 
-function Calendar() {
+function Calendar({ selected, setSelected, list }: { selected: string; setSelected: (value: string) => void; list: Task[] }) {
   const { data, today, createTask } = useWorkspace();
-  const [chosenDay, setSelected] = useState("");
-  const selected = chosenDay || today;
   const start = selected.slice(0, 8) + "01";
   const gridStart = shift(start, -(dateOf(start).getDay() + 6) % 7);
-  const list = data.tasks.filter(task => task.date === selected).sort(compareDue);
   function flip(amount: number) {
     const month = dateOf(start);
     month.setMonth(month.getMonth() + amount);
@@ -111,23 +109,20 @@ function LibraryHeading() {
     </div>;
 }
 
-function Library() {
-  const { data, screen, project } = useWorkspace();
-  return <>
-    {screen === "My tasks" && <AllTasks tasks={data.tasks}/>}
-    {screen === "Notes" && <Notes notes={data.notes} withTools/>}
-    {screen === "Calendar" && <Calendar/>}
-    {project && <>
-      <h2>Tasks</h2>
-      <AllTasks tasks={data.tasks.filter(t => t.projectId === project.id)}/>
-      <section><div className="section-heading"><h2>Notes</h2></div><Notes notes={data.notes.filter(n => n.projectId === project.id)}/></section>
-    </>}
-  </>;
-}
-
 export function Content({ hour }: { hour: number }) {
-  const { screen, today, clock, open, data, update, navigate, backup } = useWorkspace();
+  const { screen, today, clock, open, data, update, navigate, backup, project } = useWorkspace();
   const home = screen === "Home";
+  const [filter, setFilter] = useState("All");
+  const [sort, setSort] = useState("Default order");
+  const [noteSort, setNoteSort] = useState("Recently added");
+  const [chosenDay, setSelected] = useState("");
+  const selected = chosenDay || today;
+  const notes = screen === "Notes" ? [...data.notes] : project ? data.notes.filter(n => n.projectId === project.id) : [];
+  if (noteSort === "Note date") notes.sort((a,b) => localDateTime(b.date, b.time).localeCompare(localDateTime(a.date, a.time)));
+  if (noteSort === "Title") notes.sort((a,b) => a.title.localeCompare(b.title));
+  const visible = screen === "Calendar" ? data.tasks.filter(t => t.date === selected).sort(compareDue)
+    : screen === "Notes" ? data.tasks.filter(t => t.noteId && notes.some(n => n.id === t.noteId))
+    : home ? [] : visibleTasks(project ? data.tasks.filter(t => t.projectId === project.id) : data.tasks, filter, sort, today);
   return <div className={home ? "home" : "library"}>
     {home && <Landscape/>}
     <header className="workspace-header">
@@ -156,9 +151,17 @@ export function Content({ hour }: { hour: number }) {
     <div className="workspace-scroll" role="region" aria-label="Workspace content" tabIndex={0}>
       <div className="container">
         <motion.div initial={{ opacity: .4, y: 3 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }}>
-          {home ? <Home hour={hour}/> : <Library/>}
+          {home && <Home hour={hour}/>}
+          {screen === "Calendar" && <Calendar {...{ selected, setSelected, list: visible }}/> }
+          {screen === "Notes" && <Notes notes={notes} sort={noteSort} setSort={setNoteSort}/>}
+          {project && <h2>Tasks</h2>}
+          {(screen === "My tasks" || project) && <AllTasks {...{ visible, filter, setFilter, sort, setSort }}/>}
+          {project && <section><div className="section-heading"><h2>Notes</h2></div><Notes notes={notes}/></section>}
         </motion.div>
       </div>
     </div>
+    {!home && <Assistant key={[filter,sort,noteSort,chosenDay].join("/")} tasks={visible} notes={notes}
+      scope={project?.name ?? screen} detail={screen === "Calendar" ? pretty(selected, fullDate) : screen === "Notes" ? noteSort : filter + " tasks"}
+      day={screen === "Calendar" ? selected : undefined}/>}
   </div>;
 }

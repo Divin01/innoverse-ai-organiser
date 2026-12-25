@@ -1,0 +1,93 @@
+.library > .workspace-scroll .container { padding-bottom: 105px }
+.mira-face {
+  --face-ink: #6541dc;
+  width: 38px; height: 38px; border-radius: 38%; flex: none; color: #fff;
+  display: grid; place-items: center;
+  background: radial-gradient(ellipse at 25% 0%, #b7a6ff, transparent 52%), linear-gradient(135deg,#825efe 15%,#5b38d4);
+  box-shadow: inset 0 1px 2px #ffffff60, inset 0 -3px 6px #3f25b32e;
+}
+.mira-face svg { width: 79%; height: 79% }
+.mira-eyes { transform-origin: 24px 22px; animation: mira-blink 6s infinite }
+.mira-glint { transform-origin: 37px 9px; animation: mira-light 4s ease-in-out infinite }
+@keyframes mira-blink { 0%,43%,48%,100% { transform: scaleY(1) } 45%,46% { transform: scaleY(.13) } }
+@keyframes mira-light { 50% { transform: scale(.75) rotate(20deg) } }
+.ask-launch { position: absolute; right: clamp(21px,2.5vw,44px); bottom: 25px; display: flex; align-items: center; gap: 12px; border-radius: 20px; z-index: 4 }
+.ask-launch .mira-face { width: 56px; height: 56px; box-shadow: inset 0 1px 3px #fff7, 0 5px 12px #41219435, 0 12px 36px #5027b834; transition: transform .18s }
+.ask-launch:hover .mira-face { transform: translateY(-3px) rotate(-5deg) }
+.ask-tip { font-size: 14px; font-weight: 575; padding: 11px 15px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); box-shadow: var(--shadow); border-radius: 17px 17px 4px 17px; animation: ask-tip 6.5s both }
+@keyframes ask-tip { 0%,100% { opacity: 0; transform: translateX(6px) } 7%,90% { opacity: 1; transform: translateX(0) } }
+.ask-panel { --pad: 22px; display: flex; flex-direction: column; background: var(--paper); color: var(--ink); overflow: hidden; min-height: 0; font-size: 15px; line-height: 1.55; animation: ask-slide .24s cubic-bezier(.21,.77,.32,1) }
+.ask-panel:focus { outline: none }
+@keyframes ask-slide { from { opacity: .3; transform: translateX(36px) } }
+.ask-panel.dock { position: absolute; inset: 0 0 0 auto; width: var(--chat); border-left: 1px solid var(--line); z-index: 4 }
+.library:has(.dock) { --chat: clamp(368px,29vw,435px); --gutter: clamp(24px,2.4vw,45px); padding-right: var(--chat) }
+.library:has(.dock) .notes-grid:not(.as-list) { grid-template-columns: repeat(auto-fit,minmax(min(225px,100%),1fr)) }
+@media(max-width:1460px) {
+  .library:has(.dock) .task-row { grid-template-columns: 24px minmax(0,1fr) minmax(78px,17%) 126px 30px 27px; gap: 4px }
+  .library:has(.dock) .task-list:not(:empty) { padding-inline: 13px }
+  .library:has(.dock) .due { font-size: 12px; white-space: normal; gap: 5px }
+  .library:has(.dock) .task-schedule .tag { max-width: 100% }
+}
+.ask-overlay { background: #18113538; backdrop-filter: blur(2px) }
+.drawer-chat { position: fixed; inset: 0 0 0 auto; width: min(425px,100vw); height: 100dvh; padding-top: env(safe-area-inset-top); z-index: 20; box-shadow: -12px 0 48px #1f174526 }
+.ask-header,.ask-name,.ask-prompts button,.ask-sources button,.ask-actions,.ask-footer > div { display: flex; align-items: center; gap: 10px }
+.ask-header { flex: none; padding: 18px var(--pad); border-bottom: 1px solid var(--line); min-height: 76px }
+.ask-header div { flex: 1; min-width: 0; line-height: 1.35 }
+.ask-header strong { font-size: 17px; font-weight: 680; letter-spacing: -.02em }
+.ask-header div span { display: block; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis }
+.ask-header .icon-btn + .icon-btn { margin-left: -6px }
+.ask-body { display: flex; flex-direction: column; flex: 1; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 22px var(--pad); scroll-padding: 16px }
+.ask-start { text-align: center; margin-block: auto; flex: none; padding-bottom: 5vh }
+.ask-portrait { display: grid; place-items: center; height: 112px; background: radial-gradient(ellipse closest-side, var(--active), transparent) }
+.ask-portrait .mira-face { width: 69px; height: 69px; transform: rotate(-6deg); box-shadow: inset 0 1px 4px #fff8, 0 12px 24px #5937ce28 }
+.ask-start h2 { font-size: clamp(22px,2vw,26px); font-weight: 665; line-height: 1.2; letter-spacing: -.035em; text-wrap: balance }
+.ask-start > p { margin-top: 8px; font-size: 14px; color: var(--muted); text-wrap: balance }
+.ask-prompts,.ask-sources { display: grid; gap: 8px; margin-top: 27px }
+.ask-prompts button,.ask-sources button { border: 1px solid var(--line); border-radius: 14px; text-align: left; gap: 11px; font-weight: 540; padding: 14px; font-size: 14px; color: var(--body); min-width: 0; line-height: 1.35 }
+.ask-prompts button:hover,.ask-sources button:hover { color: var(--accent-ink); background: var(--subtle) }
+.ask-panel button svg:first-child { color: var(--accent-ink) }
+.ask-prompts svg:last-child,.ask-sources svg:last-child { color: var(--muted); margin-left: auto }
+.ask-turn { flex: none; min-width: 0; overflow-wrap: anywhere; margin-bottom: 6px }
+.ask-turn + .ask-turn { margin-top: 24px }
+.ask-turn p { white-space: pre-wrap }
+.ask-user { width: fit-content; margin: 0 0 22px auto; padding: 11px 15px; max-width: 91%; border-radius: 18px 18px 4px 18px; background: var(--active); color: var(--ink) }
+.ask-name { font-size: 14px; font-weight: 665; gap: 8px; margin-bottom: 10px }
+.ask-name .mira-face { width: 26px; height: 26px }
+.ask-name small { color: var(--muted); font-weight: 460; font-size: 12px }
+.ask-turn h3 { margin: 0 0 5px }
+.ask-sources { margin-top: 13px; gap: 6px; grid-template-columns: minmax(0,1fr) }
+.ask-sources button { padding: 11px 13px; border-radius: 12px; font-weight: 590 }
+.ask-sources span { min-width: 0 }
+.ask-sources small { display: block; color: var(--muted); font-size: 13px; font-weight: 450; margin-top: 3px }
+.ask-actions,.ask-turn .small-link { margin-top: 12px }
+.ask-actions button { height: 36px; font-size: 13.5px }
+.ask-wait { animation: ask-wait .9s infinite alternate; color: var(--accent-ink); letter-spacing: .2em }
+@keyframes ask-wait { to { opacity: .25 } }
+.ask-footer { flex: none; padding: 8px var(--pad) calc(15px + env(safe-area-inset-bottom)) }
+.ask-footer > div { padding: 9px 10px 9px 15px; align-items: end; border: 1px solid var(--line); border-radius: 19px; background: var(--paper); box-shadow: var(--shadow) }
+.ask-footer > div:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px #8863fb13 }
+.ask-footer textarea { display: block; min-width: 0; flex: 1; background: none; outline: 0; border: none; padding: 6px 0; field-sizing: content; resize: none; font-size: 16px; line-height: 1.45; max-height: min(132px,20dvh) }
+.ask-footer textarea::placeholder { color: var(--faint) }
+.ask-footer button { flex: none; display: grid; place-items: center; width: 35px; height: 35px; border-radius: 12px; color: white; background: var(--accent) }
+.ask-footer button:disabled { opacity: 1; background: var(--hover); color: var(--muted) }
+.ask-panel .ask-footer button svg,.ask-panel .primary svg,.ask-panel .icon-btn svg { color: inherit }
+.ask-footer small { display: block; margin-top: 10px; line-height: 1.35; text-align: center; font-size: 12px; color: var(--muted); text-wrap: balance }
+@media (max-width:540px) {
+  .ask-panel { --pad: 17px }
+  .ask-launch { right: 16px; bottom: 17px }
+  .ask-launch .mira-face { width: 49px; height: 49px }
+  .ask-tip { font-size: 13px }
+  .ask-start { padding-bottom: 0 }
+  .ask-header { min-height: 66px; padding-block: 13px }
+}
+@media(max-height:550px) {
+  .ask-header { min-height: 58px; padding-block: 9px }
+  .ask-start .ask-portrait { display: none }
+  .ask-body { padding-block: 12px }
+  .ask-start { padding-bottom: 0 }
+  .ask-footer small { margin-top: 4px }
+}
+@media(prefers-reduced-motion:reduce) {
+  .ask-panel,.ask-tip,.mira-glint,.mira-eyes,.ask-wait { animation: none }
+  .ask-launch:hover .mira-face { transform: none }
+}

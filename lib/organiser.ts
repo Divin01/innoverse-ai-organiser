@@ -242,27 +242,49 @@ export function draftNote(text: string, date: string, projectId = "", time?: str
   return { note, tasks };
 }
 
+export function visibleTasks(tasks: Task[], filter: string, sort: string, today: string) {
+  const visible = filter === "Today" ? focusTasks(tasks, today) : tasks.filter(task => {
+    if (filter === "Done") return !!task.completed;
+    if (filter === "Due") return !task.completed && !!task.date && task.date <= today;
+    if (filter === "Open") return !task.completed;
+    return true;
+  });
+  if (sort === "Due date") visible.sort(compareDue);
+  if (sort === "Pinned first") visible.sort((a, b) => Number(b.pinned) - Number(a.pinned));
+  return visible;
+}
+
+export function projectKey(name: string) {
+  return name.trim().replace(/\s+/g, " ").toLowerCase().replace(/^project\s+/, "");
+}
+
 export function projectSuggestion(text: string, proposed: string | undefined, projects: Project[]) {
   const normal = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
-  const explicit = text.match(/(?:^|\n)\s*project\s*[:=-]\s*([^\n,;.!?]{1,40})(?=[\n,;.!?]|$)/i)?.[1]?.trim();
-  const name = explicit || proposed?.trim();
-  if (name && name.length <= 40 && normal(text).includes(normal(name))) {
-    const match = projects.find(p => normal(p.name) === normal(name));
-    return { name: match?.name || name, existing: match };
-  }
-  // Keep the workspace catalogue in the browser. Avoid matching fragments of names.
   const words = (value: string) => " " + normal(value).replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
   const source = words(text);
-  const matches = projects.filter(p => {
-    const phrase = words(p.name);
-    return phrase.trim().length >= 3 && source.includes(phrase);
-  });
-  if (matches.length === 1) return { name: matches[0].name, existing: matches[0] };
+  // Explicit labels take priority over topic words and the generated title.
+  const labels = Array.from(text.matchAll(/(?:^|\n)[ \t]*project[ \t]*[:=-][ \t]*([^\n,;.!?]{1,40})(?=[\n,;.!?]|$)/gi), m => m[1].trim());
+  const line = text.split("\n")[0].trim();
+  const heading = line.match(/^(?:whatsapp group:\s*)?(Project [\p{L}\p{N}'& -]{1,32}?)(?:\s+[—–-]\s+|:|$)/iu)?.[1]?.trim();
+  if (heading) labels.push(heading);
+  if (new Set(labels.map(projectKey)).size > 1) return;
+  const name = labels[0] || proposed?.trim();
+  if (name && name.length <= 40 && words(name).trim() && source.includes(words(name))) {
+    const matches = projects.filter(p => projectKey(p.name) === projectKey(name));
+    if (matches.length > 1) return;
+    const existing = matches[0];
+    // Ordinary topic words can suggest a folder, but should never create one by default.
+    const identified = !!labels.length || (/\b(?:sync|meeting|standup|review)\s*[—–:|-]/i.test(line) && words(line).includes(words(name)))
+      || (/\bproject\s+/i.test(text) && source.includes(words("project " + projectKey(name))));
+    return { name: existing?.name || name, existing, identified };
+  }
+  const matches = projects.filter(p => words(p.name).trim().length >= 3 && source.includes(words(p.name)));
+  if (matches.length === 1) return { name: matches[0].name, existing: matches[0], identified: false };
 }
 
 export function saveReview(data: Data, note: Note, tasks: Task[], proposed?: Project): Data {
   if (data.notes.some(n => n.id === note.id)) return data;
-  const existing = proposed && data.projects.find(p => p.name.toLowerCase() === proposed.name.toLowerCase());
+  const existing = proposed && data.projects.find(p => projectKey(p.name) === projectKey(proposed.name));
   const project = existing || proposed || data.projects.find(p => p.id === note.projectId);
   const saved = { ...note, projectId: project?.id || "", colour: project?.colour || note.colour };
   const actions = tasks.map(t => ({ ...t, projectId: saved.projectId, noteId: saved.id }));

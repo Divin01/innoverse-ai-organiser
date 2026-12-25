@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Check, FileText, Pin, FolderPlus, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { colours, newTask, pretty, projectSuggestion, recordId, saveReview, withTime, type Editor, type Note, type Project, type Task } from "@/lib/organiser";
+import { colours, newTask, pretty, projectKey, projectSuggestion, recordId, saveReview, withTime, type Editor, type Note, type Project, type Task } from "@/lib/organiser";
 import { DownloadNote } from "./download";
 import { useWorkspace } from "./context";
 import { KeyPoints, SourceQuote } from "./note-reader";
@@ -101,12 +101,17 @@ export function ProjectEditor({ project }: { project: Project }) {
 type Review = Extract<Editor, { kind: "review" }>;
 export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
   const { data, update, open, setDraft, setAnchor, editTask, viewNote } = useWorkspace();
-  const [form, set] = useState(note);
+  const [match] = useState(() => review && !note.projectId ? projectSuggestion(note.text, review.suggestedProject, data.projects) : undefined);
+  const [form, set] = useState(() => match?.identified && match.existing ? { ...note, projectId: match.existing.id } : note);
   const [tasks, setTasks] = useState(review?.tasks || []);
-  const [suggest, setSuggest] = useState(true);
-  const [pendingProject, propose] = useState<Project>();
-  const suggestion = review && !note.projectId && suggest ? projectSuggestion(note.text, review.suggestedProject, data.projects) : undefined;
-  const duplicate = pendingProject && data.projects.find(p => p.name.toLowerCase() === pendingProject.name.trim().toLowerCase());
+  const [suggest, setSuggest] = useState(!match?.identified);
+  function makeProject(name: string): Project {
+    return { name, colour: colours[data.projects.length % colours.length], id: recordId() };
+  }
+  const [pendingProject, propose] = useState<Project | undefined>(() =>
+    match?.identified && !match.existing ? makeProject(match.name) : undefined);
+  const suggestion = suggest && !pendingProject ? match : undefined;
+  const duplicate = pendingProject && data.projects.find(p => projectKey(p.name) === projectKey(pendingProject.name));
   const related = data.tasks.filter(t => t.noteId === note.id);
   function changeTask(id: string, patch: Partial<Task>) {
     setTasks(items => items.map(t => t.id === id ? { ...t, ...patch } : t));
@@ -134,7 +139,7 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     } else {
       update(d => ({
         ...d, notes: d.notes.map(n => n.id === value.id ? value : n),
-        tasks: d.tasks.map(t => t.noteId === note.id && t.projectId === note.projectId ? { ...t, projectId: value.projectId } : t),
+        tasks: d.tasks.map(t => t.noteId === note.id && (!t.projectId || t.projectId === note.projectId) ? { ...t, projectId: value.projectId } : t),
       }));
       toast.success("Note updated");
       viewNote(value);
@@ -151,7 +156,7 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     <label>Title<input autoFocus={!review} required maxLength={120} value={form.title} onChange={e => set({ ...form, title: e.target.value })}/></label>
     <div className="form-row schedule-fields">
       {pendingProject ? <label>New project<input required maxLength={40} value={pendingProject.name} onChange={e => propose({ ...pendingProject, name: e.target.value })}/></label> :
-        <ProjectSelect value={form.projectId} onChange={projectId => { setSuggest(false); set({ ...form, projectId }); }}/>}
+        <ProjectSelect value={form.projectId} onCreate={review ? () => { setSuggest(false); propose(makeProject("")); } : undefined} onChange={projectId => { setSuggest(false); set({ ...form, projectId }); }}/>}
       <DatePicker label="Note date" value={form.date} readOnly={!!review} onChange={date => set({ ...form, date })}/>
       <TimePicker label="Note time" readOnly={!!review} value={form.time} onChange={time => set({ ...form, time: time || undefined })}/>
     </div>
@@ -159,14 +164,15 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
       <FolderPlus size={17}/><span>{suggestion.existing ? "Link to " : "Create "}<strong>{suggestion.name}</strong>?</span>
       <button type="button" className="small-link" onClick={() => {
         if (suggestion.existing) set({ ...form, projectId: suggestion.existing.id });
-        else propose({ name: suggestion.name, colour: colours[data.projects.length % colours.length], id: recordId() });
+        else propose(makeProject(suggestion.name));
         setSuggest(false);
       }}>{suggestion.existing ? "Link" : "Create"}</button>
       <IconButton icon={X} size={16} label="Dismiss project suggestion" onClick={() => setSuggest(false)}/>
     </div>}
     {pendingProject && <div className="project-hint"><FolderPlus size={17}/>
-      <span>{duplicate ? "Will link to the existing project." : "Creates this project when you save."}</span>
-      <button type="button" className="small-link" onClick={() => propose(undefined)}>Undo</button></div>}
+      <span>{duplicate ? <>Use <strong>{duplicate.name}</strong> when you save.</> : <>Save to create this project and link the note{tasks.length ? " and its tasks" : ""}.</>}</span>
+      <button type="button" className="small-link" onClick={() => { propose(undefined); setSuggest(false); }}>Cancel</button></div>}
+    {review && form.projectId && !pendingProject && <div className="project-hint"><FolderPlus size={17}/><span>The note and its tasks will go to <strong>{data.projects.find(p => p.id === form.projectId)?.name}</strong>.</span></div>}
     <label>Summary<textarea rows={3} value={form.summary} onChange={e => set({ ...form, summary: e.target.value })}/></label>
     <KeyPoints note={form}/>
     <details><summary>Original note</summary><p className="original">{form.text}</p></details>

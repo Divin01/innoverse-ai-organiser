@@ -20,6 +20,7 @@ from google.auth.exceptions import GoogleAuthError
 from google.cloud import firestore
 
 from .agent import DEFAULT_MODEL, analyse, encode
+from .assistant import Question, respond
 from .documents import Document, render
 from .extraction import NoteInput
 from .storage import GuestStorage, Write
@@ -127,8 +128,7 @@ def export_note(note: Document):
     return Response(render(note), media_type="application/pdf", headers=private)
 
 
-@app.post("/organise")
-async def organise(note: NoteInput, request: Request):
+def limit_analysis():
     # Per-process backstop for this public, sign-in-free workflow.
     recent = app.state.requests
     now = monotonic()
@@ -137,6 +137,19 @@ async def organise(note: NoteInput, request: Request):
     if len(recent) >= 30 or app.state.limiter.locked():
         raise HTTPException(429, headers={"Retry-After": "60"})
     recent.append(now)
+
+
+@app.post("/assistant")
+async def assistant(question: Question):
+    limit_analysis()
+    async with app.state.limiter:
+        result = await respond(app.state.client, app.state.model, question)
+        return JSONResponse(result, headers=private)
+
+
+@app.post("/organise")
+async def organise(note: NoteInput, request: Request):
+    limit_analysis()
 
     async def events():
         async with app.state.limiter:
