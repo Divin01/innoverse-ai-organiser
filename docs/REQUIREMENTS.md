@@ -12,7 +12,7 @@ The source is The Innoverse’s [Junior Developer job specification](https://dri
 | Generate a short AI summary and actions with owners and deadlines when provided | Review the draft alongside source excerpts. Compare the owner of the login fix with the recipient of the recap in the examples. |
 | Keep tasks from multiple notes together and show due dates, completion and priority | Save two notes and open My tasks. Pin one task and complete another. Check Today, Due, Open and Done after reload. |
 | Provide working software and an accessible project link | [Hosted app](https://innoverse-ai.divindaniel.com), [public repository](https://github.com/Divin01/innoverse-ai-organiser) and [local instructions](../README.md#run-locally). |
-| Include and test at least three sets of notes | [Four synthetic inputs](../lib/organiser.ts), [repeatable live checks](../tests/live.mjs) and [observed results](../README.md#testing-and-samples). |
+| Include and test at least three sets of notes | [Five synthetic inputs](../lib/organiser.ts), [repeatable live checks](../tests/live.mjs) and [observed results](../README.md#testing-and-samples). |
 | Keep secrets out of source control | Server environment variables, an [unfilled template](../.env.example) and ignored local credential files. |
 | Document setup, decisions, AI assistance, a specific mistake and future improvements | See the [README](../README.md), including [the two corrections](../README.md#ai-assistance-and-a-correction). |
 
@@ -22,7 +22,9 @@ The brief leaves the framework, model and storage choice open. It suggests six t
 
 | Scenario | Expected behaviour |
 | --- | --- |
-| Fresh visit | The workspace starts empty. Samples enter the composer only when selected. No sign-in is required. |
+| Fresh visit | Each guest receives a separate copy of the example workspace. Clearing it persists across reloads. No sign-in is required. |
+| Team transcript | Match first-person promises to named speakers, keep unknown owners blank, check for later timing changes and offer a project to confirm. |
+| Saved note | Reading mode opens first. Save changes or cancel to return to reading. |
 | Launch handover | Preserve Thabo and Sarah as owners, flag the vague venue deadline and highlight the launch hold. |
 | Design review | Capture the named action and both ownerless commands. Resolve “today” and “tomorrow” from the selected date. |
 | Voice-note transcript | Preserve the first-person commitment without guessing the speaker’s name. Keep Leo as a recipient. |

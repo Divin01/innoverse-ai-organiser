@@ -22,10 +22,21 @@ for (const [i, sample] of samples.entries()) {
   assert.equal(type, "result", code);
   assert.ok(draft.summary.trim() && draft.title.trim());
   assert.ok(events.some(e => e.type === "checking"));
-  console.log(sample.title, Date.now() - started, "ms", draft);
+  assert.notEqual(draft.mode, "extractive");
+  console.log(sample.title, Date.now() - started, "ms", draft.tasks.map(t => [t.title,t.owner,t.date]));
   assert.ok(draft.highlights.every(q => sample.text.includes(q)));
   if (i === 3) assert.ok(draft.highlights.some(q => /hold|login/i.test(q)));
-  assert.deepEqual(draft.tasks.map(t => [t.owner, t.date]), expected[i]);
+  if (sample.title === "Team transcript") {
+    assert.ok(events.some(e => e.type === "reconciling"));
+    assert.equal(draft.project, "Cedar");
+    assert.ok(draft.tasks.some(t => t.owner === "Evan de Vries" && t.timestamp === "02:28" && /poster/i.test(t.title) && !t.date));
+    assert.ok(draft.tasks.some(t => t.owner === "Nandi Khumalo" && t.date === "2027-01-01" && /budget/i.test(t.title)));
+    assert.ok(draft.tasks.some(t => !t.owner && /room/i.test(t.title)));
+    assert.ok(!draft.tasks.some(t => /welcome email|colour scheme|hear me/i.test(t.title)));
+    assert.ok(draft.insights.every(item => sample.text.includes(item.excerpt)));
+  } else {
+    assert.deepEqual(draft.tasks.map(t => [t.owner, t.date]), expected[i]);
+  }
   for (const t of draft.tasks) assert.ok(t.excerpt && sample.text.includes(t.excerpt));
   if (i === 2) assert.ok(draft.tasks[1].check);
 }

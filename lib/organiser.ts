@@ -129,6 +129,26 @@ export function initialiseWorkspace(data: Data, today: string) {
   return { ...exampleData(today), name: data.name, dark: data.dark };
 }
 
+// Explicit import for people who already have notes. Reuse matching project
+// names and retain the original IDs of every existing workspace record.
+export function addExamples(data: Data, today: string): Data {
+  if (data.starter === "added") return data;
+  const examples = exampleData(today);
+  const projects = [...data.projects];
+  const links = new Map(examples.projects.map(sample => {
+    const match = projects.find(p => p.name.trim().toLowerCase() === sample.name.toLowerCase() || p.id === sample.id);
+    if (!match) projects.push(sample);
+    return [sample.id, match || sample];
+  }));
+  const notes = examples.notes.filter(n => !data.notes.some(current => current.id === n.id)).map(n => {
+    const project = links.get(n.projectId)!;
+    return { ...n, projectId: project.id, colour: project.colour };
+  });
+  const tasks = examples.tasks.filter(t => !data.tasks.some(current => current.id === t.id))
+    .map(t => ({ ...t, projectId: links.get(t.projectId)!.id }));
+  return { ...data, starter: "added", projects, notes: [...data.notes, ...notes], tasks: [...data.tasks, ...tasks] };
+}
+
 export function clearWorkspace(data: Data): Data {
   return { name: data.name, dark: data.dark, starter: "cleared", tasks: [], notes: [], projects: [] };
 }

@@ -12,21 +12,29 @@ Mira turns rough meeting notes and voice-note transcripts into a short summary, 
 4. Pin the venue request to **Today** and choose **Save note**. Repeat with **Design review**. Open **My tasks** to see both sets of actions, mark one complete and switch to **Done**. Reload to check that the change persisted.
 5. Open a recent note from anywhere on its card, follow the links between notes and tasks, or browse dated actions in **Calendar**. Press **Ctrl / Cmd + K** to search.
 
-A new workspace starts empty. These screenshots show the app after trying examples. For the public demo, please use synthetic notes. Organise sends the current note and date to Gemini. The live app backs up saved work to Firestore.
+**For a meeting with several speakers**, choose **Team transcript**. Look at the speaker and timestamp beside each quote. Expand a decision or open question to see its source. Use **Create** to accept the suggested Cedar project, change its name if needed, or dismiss the suggestion. A new project, its note and the actions are saved together. Repeat the example to see **Link** for the existing project.
 
-![Home with two saved example notes and the tasks for today](docs/mira-production-desktop.png)
+New guests start with three example projects, three notes and seven tasks. The dates are set once. In **Settings**, **Clear workspace** removes all notes, tasks and projects after confirmation, including your own work. The workspace stays empty until you add something or choose **Restore example workspace**. Existing workspaces can add the examples from Settings without losing their work.
 
-[Mobile view](docs/mira-production-mobile.png) · [Analysis in progress](docs/mira-analysis.png) · [Review and edit](docs/mira-review.png)
+Use synthetic notes on the public demo. Organise sends the current note and date to an external model. The live app backs up saved work to Firestore.
+
+![Home with the three example projects, their notes and tasks](docs/mira-production-desktop.png)
+
+[Mobile view](docs/mira-production-mobile.png) · [Analysis in progress](docs/mira-analysis.png) · [Draft review](docs/mira-review.png) · [Reading a saved note](docs/mira-saved-note.png)
 
 ## How the agent works
 
 - **Capture.** Paste text or attach a small `.txt` or `.md` file. Next.js forwards the current note and reference date to [FastAPI](server/mira/api.py) over a same-origin route. The maximum note length is 50,000 characters.
+- **Find candidate actions.** A [small English classifier](server/mira/intent.py) scores individual clauses using wording, speaker context and signals such as completed work or speculation. It was [trained on synthetic sentences](server/train_intent.py) using logistic regression. Its predictions help direct the second pass to possible omissions. Rebuild its weights with `python -m server.train_intent`. The model uses no guest notes for training.
 - **Extract.** The [Python agent](server/mira/agent.py) uses the Google Gen AI SDK and [Gemini 3.5 Flash-Lite](https://aistudio.google.com/docs/models/gemini-3.5-flash-lite). The [Interactions API](https://aistudio.google.com/docs/interactions-overview) runs with `store=False`. [Structured output](https://aistudio.google.com/docs/structured-output) gives each task a title, optional owner, deadline phrase and verbatim excerpt. The response stream drives the progress display.
-- **Review.** A second structured Gemini request compares the draft with the original. It can correct or remove tasks, recover omissions and highlight up to three decisions or risks. Two short passes let the second request focus on mistakes. A malformed result or invalid task quotation triggers one retry.
+- **Review.** A second structured Gemini request compares the draft with the original. It can correct or remove tasks, recover omissions and highlight up to three decisions or risks. A malformed result or invalid task quotation triggers one retry.
+- **Reconcile meetings.** Two or more detected speaker turns or 3,500 characters trigger a third pass over the original and the revised task list. It checks for later handovers, changed priorities, omitted deliverables, decisions, risks and open questions. The [speaker parser](server/mira/meeting.py) uses the exact quote’s location to distinguish “I’ll do it” from a request addressed to someone else. An ambiguous name or unidentifiable speaker can stay unassigned. Timecodes locate evidence, while the note date anchors deadlines.
 - **Verify.** [Python checks](server/mira/extraction.py) validate quotations, remove unsupported owners, catch duplicates and look for overlooked direct requests. Recovered commands are flagged for review. Calendar code resolves supported English timing phrases against the note date. A bare weekday includes the same day. Vague timing stays undated.
-- **Save.** The [browser](lib/analysis.ts) validates the response. The user can edit the entire draft before saving. Only **Save note** adds the note and its tasks to the workspace together. A note with zero tasks is valid. AI can still miss context, which is why the original text stays available.
+- **Save.** The [browser](lib/analysis.ts) validates the response. The user can edit tasks, title, summary and project before saving. The original is preserved. Project matching happens in the browser, so the cloud model never needs the existing project list. Only **Save note** adds the note and its tasks to the workspace together. A note with zero tasks is valid. AI can still miss context, which is why the original text stays available.
 
-![A draft with source evidence, an assigned task and two unassigned actions](docs/mira-review.png)
+Saved notes open in reading mode. Choose **Edit** to update a note. **Save changes** returns to the reading view and retains the linked actions.
+
+![A reviewed transcript with speaker evidence and a suggested project](docs/mira-review.png)
 
 ## Tracking and storage
 
@@ -60,7 +68,7 @@ test -f .env.local || cp .env.example .env.local
 
 Set `GEMINI_API_KEY` in the root `.env.local` file. Keep that file private. Start both services with **`npm run dev`**, then open [localhost:3000](http://localhost:3000). The launcher finds the project’s Python environment. Restart after changing server settings.
 
-With no key, Organise offers an explicit **Use local rules** option. That path only matches a small set of phrases. A Gemini key is required to evaluate AI output.
+With no key or during a service outage, the Python [extractive fallback](server/mira/extractive.py) can build a labelled draft using the classifier, sentence selection and calendar rules. It can miss nuance, especially indirect requests, multi-speaker handovers and non-English text. A separate on-device option uses simple text rules if the server is unreachable. A key is required for cloud review.
 
 To enable Firestore locally, configure [Application Default Credentials](https://cloud.google.com/docs/authentication/provide-credentials-adc) and set `FIRESTORE_PROJECT_ID` in `.env.local`. Keep credentials outside the repository. The browser needs no Firebase secret or direct access to `mira_workspaces`. For a local production build, run `npm run build` and `npm start`, then run `npm run api` in another terminal with the Python environment activated.
 
@@ -77,9 +85,9 @@ Deploy the Python project first. Its entry point is `mira.api:app`. For Firestor
 
 ## Testing and samples
 
-Run `npm run lint`, `npm run typecheck`, `npm test` and `python -m pytest server -q` with the Python environment active. Run `ruff check server` for Python linting. The [storage integration test](server/test_storage.py) requires a local Firestore emulator, `FIRESTORE_EMULATOR_HOST=127.0.0.1:8087` and a demo project ID. The verified run passed 27 Python tests including the emulator and 4 JavaScript tests.
+Run `npm run lint`, `npm run typecheck`, `npm test` and `python -m pytest server -q` with the Python environment active. Run `ruff check server` for Python linting. The [storage integration test](server/test_storage.py) requires a local Firestore emulator, `FIRESTORE_EMULATOR_HOST=127.0.0.1:8087` and a demo project ID. The verified run passed 36 Python tests including the emulator and 7 JavaScript tests.
 
-Run **`npm run test:live`** with both services running. Optionally set `MIRA_TEST_ORIGIN` to the deployed web origin. This uses Gemini quota. The [live checks](tests/live.mjs) process the [four examples](lib/organiser.ts) through the same route as the UI. These results were observed on 25 December 2026 with the note date fixed at 31 December 2026. Generated wording can vary.
+Run **`npm run test:live`** with both services running. Optionally set `MIRA_TEST_ORIGIN` to the deployed web origin. This uses Gemini quota. The [live checks](tests/live.mjs) process the [five examples](lib/organiser.ts) through the same route as the UI. These results were observed on 25 December 2026 with the note date fixed at 31 December 2026. Generated wording can vary.
 
 | Sample | Actions | Observed result |
 | --- | ---: | --- |
@@ -87,16 +95,21 @@ Run **`npm run test:live`** with both services running. Optionally set `MIRA_TES
 | Design review | 3 | Amina’s task was due 1 January. The prototype was due 31 December. Schedule confirmation had no deadline. |
 | Voice-note transcript | 2 | Analytics was due 1 January. The recap was undated. Leo remained a recipient. |
 | Project catch-up | 2 | Both tasks stayed unassigned and undated. “Next week” was flagged. The tentative colour change produced no task. |
+| Team transcript | 5 | The poster deadline was flagged after a later change. Evan owned the poster, Nandi owned the budget check and the unnamed speaker’s booking remained unassigned. Related deliverables can be grouped differently between runs. |
 
-Live browser checks covered a fresh guest, two notes with five linked tasks, completion, reload and restoration from Firestore after clearing local storage while preserving the cookie. Guest isolation and deletion were tested separately. Layout checks covered 320 to 1440 pixels including landscape. Additional tests covered cancellation, invalid evidence, retry and a note with no commitments.
+The [long meeting check](tests/long-meeting.mjs) builds a synthetic transcript with 132 speaker turns and 36,561 characters, including interruptions, a changed deadline and late requests. Run `node tests/long-meeting.mjs` with the same origin setting. A hosted run recovered eight actions and preserved the numeric goal and budget decision. These examples test specific cases and cannot establish a general accuracy rate.
+
+Live browser checks covered guest setup, viewing and editing a note, creating a project, linking another note, completion, clearing, reload and restoring an encrypted Firestore copy with the guest cookie intact. Guest isolation and deletion were tested separately. Layout checks covered 320 to 1440 pixels including landscape. Additional tests covered cancellation, invalid evidence, retry and a note with no commitments.
 
 ## AI assistance and a correction
 
-Codex helped interpret the brief, review existing interfaces, implement the Next.js and Python code, configure deployment and run tests. Gemini analyses notes at runtime.
+Codex helped interpret the brief, review existing interfaces, implement the Next.js and Python code, configure deployment and run tests. The custom classifier and Gemini work together during cloud analysis.
 
 In one live run, Gemini returned only Amina’s task for **Design review**. The summary mentioned the prototype and testing schedule, but both commands were missing from the action list. The prompt now demonstrates commands without named owners. The second pass checks for omitted work, and Python flags uncovered direct requests for review. The rerun returned all three actions.
 
 A separate run clipped Thabo’s evidence at “he needs”, so the owner check discarded his name. The validator now looks immediately before a unique quotation for a clear named antecedent. Ambiguous references remain unassigned. The [regression tests](server/test_agent.py) and live examples cover these cases.
+
+The first meeting test missed an anonymous volunteer and kept a deadline that had been relaxed. The additional review checks later turns, and the [meeting tests](server/test_meeting.py) exercise first-person commitments, duplicate names and changed timing. Missing or incorrect speaker labels can still cause mistakes. Check the quotes before accepting the draft.
 
 ## Next improvements
 

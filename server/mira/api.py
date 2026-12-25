@@ -114,7 +114,8 @@ async def invalid_input(request: Request, exc: RequestValidationError):
 @app.get("/health")
 async def health():
     return {
-        "gemini": app.state.client is not None,
+        "cloudAnalysis": app.state.client is not None,
+        "extractiveAnalysis": True,
         "firestore": app.state.db is not None,
     }
 

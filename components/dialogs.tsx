@@ -2,7 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Bell, CheckCircle2, ChevronRight, FileText, Folder, Search, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { clearWorkspace, initialiseWorkspace, isBlank, relative, type Editor } from "@/lib/organiser";
+import { addExamples, clearWorkspace, initialiseWorkspace, isBlank, relative, type Editor } from "@/lib/organiser";
 import { useWorkspace } from "./context";
 import { Composer } from "./composer";
 import { BackupSettings } from "./backup";
@@ -47,6 +47,12 @@ function Settings() {
     <label>Display name<input value={name} maxLength={50} placeholder="Your name (optional)" onChange={e => setName(e.target.value)}/></label>
     <label className="toggle"><input type="checkbox" checked={dark} onChange={e => setDark(e.target.checked)}/>Dark mode</label>
     <BackupSettings backup={backup}/>
+    {!isBlank(data) && data.starter !== "added" && !data.notes.some(n => ["sync", "sprint", "week"].includes(n.id)) &&
+      <button type="button" className="secondary" disabled={backup.pending} onClick={() => {
+        update(d => addExamples(d, today));
+        navigate("Home");
+        toast.success("Added example projects, notes and tasks");
+      }}>Add example workspace</button>}
     {isBlank(data) ? <button type="button" className="secondary" disabled={backup.pending} onClick={() => {
       update(d => initialiseWorkspace({ ...d, starter: undefined }, today));
       navigate("Home");
@@ -55,7 +61,7 @@ function Settings() {
       <div className="notice workspace-clear">
         {remove ? <>
           <strong>Clear this workspace?</strong>
-          <p>Remove {data.notes.length} notes, {data.tasks.length} tasks and {data.projects.length} projects, including your own work. This also clears the synced copy. Your settings will stay. This cannot be undone.</p>
+          <p>Remove {data.notes.length} notes, {data.tasks.length} tasks and {data.projects.length} projects, including your own work. {backup.state.mode === "saved" && "This also clears the synced copy. "}Your settings will stay. This cannot be undone.</p>
           <div><button type="button" onClick={() => setRemove(false)}>Cancel</button>
             <button type="button" className="danger" disabled={backup.pending || ["error","conflict"].includes(backup.state.mode)}
               onClick={() => {

@@ -167,15 +167,6 @@ def fallback(note: NoteInput) -> dict:
                     check="Several speakers offered this work. Confirm ownership.",
                 )
             continue
-        if turns and item["date"] and item["timestamp"]:
-            after = note.text.split(item["excerpt"], 1)[-1][:1600]
-            if re.search(
-                r"(?i)\b(?:take your time|no rush|anytime|if that.s possible|instead|as soon as possible)\b",
-                after,
-            ):
-                item.update(
-                    date="", check="Confirm the timing against later discussion."
-                )
         unique[group] = item
     result["tasks"] = list(unique.values())
     result["mode"] = "extractive"
