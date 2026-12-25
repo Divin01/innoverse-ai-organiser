@@ -74,14 +74,14 @@ To enable Firestore locally, configure [Application Default Credentials](https:/
 
 ## Deployment
 
-The live app uses two Vercel projects. The public URL serves Next.js and the routes under `/api`. The Python service requires an internal key. The browser never receives this key or the Gemini API key.
+Both Vercel projects are connected directly to this GitHub repository. A push to `main` deploys production. Keep the [project root directories](https://vercel.com/docs/monorepos) distinct in Vercel settings. The frontend builds from the repository root. The Python project must build from `server` so it reads the Python project files and its own Vercel configuration. The public URL serves Next.js and the routes under `/api`. The Python service requires an internal key. The browser never receives this key or the Gemini API key.
 
 | Vercel project | Root | Server-side configuration |
 | --- | --- | --- |
-| Next.js | Repository root | `MIRA_SERVER_URL` set to the Python HTTPS origin without a trailing slash, plus `MIRA_INTERNAL_KEY` |
-| [FastAPI](https://vercel.com/docs/frameworks/backend/fastapi) | [server](server/pyproject.toml) | `GEMINI_API_KEY`, matching `MIRA_INTERNAL_KEY`, optional `GEMINI_MODEL`, `FIRESTORE_PROJECT_ID` and `MIRA_WIF_PROVIDER` for backup |
+| `innoverse-ai` · Next.js | Repository root | `MIRA_SERVER_URL` set to the Python HTTPS origin without a trailing slash, plus `MIRA_INTERNAL_KEY` |
+| `innoverse-ai-agent` · [FastAPI](https://vercel.com/docs/frameworks/backend/fastapi) | [server](server/pyproject.toml) | `GEMINI_API_KEY`, matching `MIRA_INTERNAL_KEY`, optional `GEMINI_MODEL`, `FIRESTORE_PROJECT_ID` and `MIRA_WIF_PROVIDER` for backup |
 
-Deploy the Python project first. Its entry point is `mira.api:app`. For Firestore, the hosted service uses [Vercel OIDC and Google Cloud Workload Identity Federation](https://vercel.com/docs/oidc/gcp) restricted to the production Python project. The server needs document read, create, update and delete permissions. Keep direct client access denied. Deploy the web project with the Python origin, then check `/api/status` and test a real save and reload. The status endpoint reports configuration only.
+Deploy the Python project first. Its entry point is `mira.api:app`. For Firestore, the hosted service uses [Vercel OIDC and Google Cloud Workload Identity Federation](https://vercel.com/docs/oidc/gcp) restricted to the production Python project. The server needs document read, create, update and delete permissions. Keep direct client access denied. Deploy the web project with the Python origin, then check `/api/status` and test a real save and reload. The status endpoint reports configuration only. Run `node tests/deployment.mjs` to verify that the public web origin reaches the intended service and can read an isolated guest workspace. Set `MIRA_TEST_ORIGIN` to check a different deployment. The check never sends a note or changes saved data.
 
 ## Testing and samples
 

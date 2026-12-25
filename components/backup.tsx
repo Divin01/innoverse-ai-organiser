@@ -24,7 +24,22 @@ type State =
   | { mode: "off" | "checking" }
   | { mode: "saving" | "saved" | "deleting"; revision: number; saved?: Data }
   | { mode: "conflict"; remote: Data; revision: number }
-  | { mode: "error"; detail: string };
+  | { mode: "error"; detail: string; temporary: boolean };
+
+function backupError(error: unknown): Extract<State, { mode: "error" }> {
+  const code = error instanceof Error ? error.message : "";
+  const explanation: Record<string, string> = {
+    large: "This workspace exceeds the 700 KB backup limit.",
+    conflict: "The backup changed. Check the saved version before continuing.",
+    route: "Mira couldn’t reach the backup service. Your changes stay in this browser.",
+    denied: "Mira couldn’t access your backup. Keep this browser’s cookies and retry.",
+    invalid: "Mira couldn’t verify the backup data. Your browser copy was kept.",
+    unavailable: "Cloud backup is temporarily unavailable. Your changes stay in this browser.",
+  };
+  const detail = !navigator.onLine ? "You’re offline. Mira will check the backup when you reconnect."
+    : explanation[code] || "Mira couldn’t connect to cloud backup. Your changes stay in this browser.";
+  return { mode: "error", detail, temporary: ["route", "unavailable"].includes(code) || error instanceof TypeError };
+}
 
 async function backupRequest(change?: { data: Data | null; revision: number }) {
   const response = await fetch("/api/workspace", change ? {
@@ -32,8 +47,15 @@ async function backupRequest(change?: { data: Data | null; revision: number }) {
   } : { cache: "no-store" });
   if (response.status === 409) throw new Error("conflict");
   if (response.status === 413) throw new Error("large");
+  if (response.status === 404 || response.status === 405) throw new Error("route");
+  if (response.status === 401 || response.status === 403) throw new Error("denied");
+  if (response.status === 422) throw new Error("invalid");
   if (!response.ok) throw new Error("unavailable");
-  return response.json();
+  try {
+    return await response.json();
+  } catch {
+    throw new Error("invalid");
+  }
 }
 
 function initial(data: Data): State {
@@ -58,10 +80,11 @@ export function useBackup(data: Data, restore: (data: Data, fromCloud: boolean) 
     if (state.mode === "saved" && state.saved === current) return;
     if (state.mode === "off" || state.mode === "error" || state.mode === "conflict") return;
     let active = true;
-    async function sync() {
+    let retryTimer: number | undefined;
+    async function sync(retried = false) {
       try {
         if (state.mode === "checking") {
-          if (localStorage.getItem(key) === null) {
+          if (localStorage.getItem(key) === null || location.hostname === "localhost" || location.hostname === "127.0.0.1") {
             const status = await fetch("/api/status", { cache: "no-store" });
             if (status.ok && !(await status.json()).firestore) {
               if (active) {
@@ -72,7 +95,9 @@ export function useBackup(data: Data, restore: (data: Data, fromCloud: boolean) 
               return;
             }
           }
-          const remote = snapshot.parse(await backupRequest());
+          const parsed = snapshot.safeParse(await backupRequest());
+          if (!parsed.success) throw new Error("invalid");
+          const remote = parsed.data;
           if (!active) return;
           const blank = isBlank(current) && !current.starter && !current.name;
           if (remote.data && !blank && JSON.stringify(remote.data) !== JSON.stringify(workspaceSchema.parse(current))) {
@@ -103,27 +128,40 @@ export function useBackup(data: Data, restore: (data: Data, fromCloud: boolean) 
         }
       } catch (err) {
         if (!active) return;
-        const code = err instanceof Error ? err.message : "";
-        const detail = code === "large" ? "This workspace exceeds the 700 KB backup limit."
-          : code === "conflict" ? "Another tab changed the backup. Check the saved version before continuing."
-          : "Firestore is unavailable. Your changes stay in this browser.";
-        set({ mode: "error", detail });
-        toast.error(detail, { id: "cloud" });
+        const failure = backupError(err);
+        // Keep the same snapshot and revision for a transient failure. A successful
+        // write with a lost response is idempotent on the server.
+        if (failure.temporary && !retried && navigator.onLine && state.mode !== "deleting") {
+          retryTimer = window.setTimeout(() => sync(true), 1200);
+          return;
+        }
+        set(failure);
+        toast.error(failure.detail, { id: "cloud" });
       }
     }
     const timer = window.setTimeout(sync, state.mode === "saved" ? 70 : 0);
-    return () => { active = false; window.clearTimeout(timer); };
+    return () => { active = false; window.clearTimeout(timer); window.clearTimeout(retryTimer); };
   }, [state, current]);
 
   useEffect(() => {
-    const retry = () => { if (state.mode === "error") set({ mode: "checking" }); };
+    if (state.mode !== "error" || !state.temporary) return;
+    const retry = () => {
+      if (navigator.onLine) {
+        toast.dismiss("cloud");
+        set({ mode: "checking" });
+      }
+    };
     window.addEventListener("online", retry);
-    return () => window.removeEventListener("online", retry);
-  }, [state.mode]);
+    window.addEventListener("focus", retry);
+    return () => {
+      window.removeEventListener("online", retry);
+      window.removeEventListener("focus", retry);
+    };
+  }, [state]);
 
   return {
     state, pending, storageError,
-    connect: () => set({ mode: "checking" }),
+    connect: () => { toast.dismiss("cloud"); set({ mode: "checking" }); },
     remove: () => { if (state.mode === "saved") set({ mode: "deleting", revision: state.revision }); },
     resolve: (remote: boolean) => {
       if (state.mode !== "conflict") return;
