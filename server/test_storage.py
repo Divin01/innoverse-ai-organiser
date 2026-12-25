@@ -29,7 +29,7 @@ def test_guest_transactions():
         change = Write(revision=0, data=data)
         assert await first.save(change) == {"revision": 1}
         assert await first.save(change) == {"revision": 1}
-        assert (await first.read())["data"].model_dump() == data
+        assert (await first.read())["data"] == data
         assert b"first note" not in (await first.doc.get()).get("snapshot")
         assert await second.read() == {"revision": 0, "data": None}
 

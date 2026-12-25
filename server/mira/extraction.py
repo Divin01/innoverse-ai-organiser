@@ -2,8 +2,11 @@
 
 import re
 from datetime import date, datetime, timedelta
+from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from .meeting import attribute, get_turns
 
 
 class Schema(BaseModel):
@@ -25,6 +28,7 @@ class NoteInput(Schema):
 
 
 class Action(Schema):
+    uncertain: Literal["date", "owner", "both"] | None = None
     title: str = Field(min_length=1, max_length=300)
     excerpt: str = Field(
         min_length=1,
@@ -54,6 +58,7 @@ class Revision(Schema):
 
 
 class Audit(Schema):
+    project: str | None = Field(default=None, max_length=40)
     revisions: list[Revision] = Field(max_length=60)
     missed: list[Action] = Field(max_length=60)
     highlights: list[str] = Field(
@@ -124,7 +129,9 @@ def uncovered_requests(text: str, existing: list[Action]) -> list[Action]:
     return result
 
 
-def apply_audit(draft: Extraction, audit: Audit, note: NoteInput) -> dict:
+def apply_audit(
+    draft: Extraction, audit: Audit, note: NoteInput, *, recover: bool = True
+) -> dict:
     changes = {edit.index: edit.replacement for edit in audit.revisions}
     if len(changes) != len(audit.revisions) or any(
         i < 0 or i >= len(draft.tasks) for i in changes
@@ -132,7 +139,11 @@ def apply_audit(draft: Extraction, audit: Audit, note: NoteInput) -> dict:
         raise InvalidDraft()
     revised = [changes.get(i, task) for i, task in enumerate(draft.tasks)]
     tasks = [t for t in revised if t] + audit.missed
-    recovered = uncovered_requests(note.text, tasks)
+    recovered = (
+        []
+        if not recover or get_turns(note.text)
+        else uncovered_requests(note.text, tasks)
+    )
     tasks.extend(recovered)
     tasks.sort(key=lambda t: note.text.find(t.excerpt))
     result = verified(
@@ -143,6 +154,9 @@ def apply_audit(draft: Extraction, audit: Audit, note: NoteInput) -> dict:
             task["check"] = (
                 "Check this additional request against the source. " + task["check"]
             )
+    result["project"] = (
+        audit.project if audit.project and audit.project in note.text else ""
+    )
     marked = re.findall(
         r"(?im)^.*?\b(?:important|priority|blocked|decision):\s*([^\n.!?]{3,200}[.!?]?)",
         note.text,
@@ -250,6 +264,7 @@ def contextual_evidence(task: Action, text: str) -> tuple[str, str]:
 def verified(draft: Extraction, note: NoteInput) -> dict:
     tasks = []
     seen = set()
+    turns = get_turns(note.text)
     for task in draft.tasks:
         if task.excerpt not in note.text:
             raise InvalidDraft()
@@ -257,44 +272,15 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
         excerpt, owner = contextual_evidence(task, note.text)
         if len(excerpt) > 900:
             raise InvalidDraft()
-        if owner:
-            name = re.escape(owner)
-            # Full names or handles, never a substring of another name or a recipient.
-            match = re.search(rf"(?<!\w){name}(?!\w)", excerpt, re.IGNORECASE)
-            if (
-                not match
-                or owner.lower()
-                in {
-                    "i",
-                    "me",
-                    "we",
-                    "us",
-                    "you",
-                    "he",
-                    "she",
-                    "they",
-                    "unassigned",
-                    "unknown",
-                }
-                or (
-                    re.search(
-                        r"\b(to|for|with|cc)\s+$",
-                        excerpt[: match.start()],
-                        re.IGNORECASE,
-                    )
-                    and not re.match(
-                        r"[,.\s\u2013\u2014\-]+(?:he|she|they)\s+(?:will|needs?|has|have|is|are|must|should)\b",
-                        excerpt[match.end() :],
-                        re.IGNORECASE,
-                    )
-                )
-            ):
-                owner = ""
-                checks.append("Confirm who owns this task.")
-        elif re.match(r"(?i)^(he|she|they)\b", excerpt):
+        owner, turn, unclear = attribute(note.text, excerpt, owner, turns)
+        if task.uncertain in {"owner", "both"}:
+            owner, unclear = "", True
+        if unclear:
             checks.append("Confirm who owns this task.")
         due = ""
-        if task.due:
+        if task.uncertain in {"date", "both"}:
+            checks.append("The timing is unclear or changed. Confirm the deadline.")
+        elif task.due:
             if task.due.casefold() in task.excerpt.casefold():
                 due = deadline(task.due, note.date)
             if not due:
@@ -306,6 +292,8 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
         tasks.append(
             {
                 "title": task.title,
+                "speaker": turn.speaker if turn else "",
+                "timestamp": turn.time if turn else "",
                 "excerpt": excerpt,
                 "owner": owner,
                 "date": due,

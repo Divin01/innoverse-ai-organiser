@@ -1,0 +1,271 @@
+"""Locate exact source turns before attributing an action to a participant."""
+
+import re
+from dataclasses import dataclass
+
+from .intent import FIRST, GROUP, VERBS, commitment
+
+NAME = r"[A-ZÀ-ÖØ-Þ][\w'’.-]*(?:[ \t]+(?:(?:de|van|der|da|le|du|von|del|la)[ \t]+){0,2}[A-ZÀ-ÖØ-Þ][\w'’.-]*){0,3}"
+HEADER = re.compile(
+    rf"(?m)^[ \t]*(?:\[?(?P<time>\d{{1,3}}:\d\d(?::\d\d)?)\]?[ \t]+(?:[-–—][ \t]+)?"
+    rf"(?P<speaker>{NAME}|(?:Unidentified|Unknown) [Ss]peaker(?: \d+)?)[: \t]*\r?$"
+    rf"|(?P<label>{NAME}):(?=[ \t]))"
+)
+GENERIC = {
+    "someone",
+    "i",
+    "we",
+    "me",
+    "myself",
+    "us",
+    "you",
+    "he",
+    "she",
+    "they",
+    "it",
+    "unassigned",
+    "unknown",
+    "everyone",
+    "everybody",
+    "team",
+    "the team",
+    "all",
+    "group",
+    "unidentified speaker",
+    "speaker",
+    "unknown speaker",
+    "none",
+    "tbd",
+    "nobody",
+}
+NON_NAMES = GENERIC | {
+    "action",
+    "actions",
+    "todo",
+    "task",
+    "tasks",
+    "project",
+    "summary",
+    "important",
+    "note",
+    "notes",
+    "meeting",
+    "decision",
+    "urgent",
+    "priority",
+    "deadline",
+    "due",
+    "blocked",
+    "client",
+    "please",
+    "today",
+    "tomorrow",
+    "design",
+    "reminder",
+    "follow up",
+    "owner",
+    "update",
+    "date",
+    "next steps",
+    "participants",
+    "speakers",
+    "project name",
+    "context",
+    "team meeting",
+    "send",
+    "email",
+    "call",
+    "share",
+}
+SPEECH = re.compile(FIRST, re.IGNORECASE)
+COLLECTIVE = re.compile(GROUP, re.IGNORECASE)
+# Name patterns preserve case. Only the surrounding language is case-insensitive.
+ASSIGNMENTS = [
+    re.compile(
+        rf"(?i:\b(?:asked|assigned to|delegated to|owner:|assigned:)\s+)(?P<actor>{NAME})(?=\s+to\b|[.,;:\n]|$)"
+    ),
+    re.compile(
+        rf"(?<!\w)(?P<actor>{NAME})[,:]\s*(?i:(?:can you |could you |would you |please )+(?=\w+))"
+    ),
+    re.compile(
+        rf"(?<!\w)(?P<actor>{NAME})\s+(?i:will|shall|promised to|agreed to|is going to|is responsible for|needs? to|has to|must|should|is \w+ing|to (?=(?:{VERBS})\b))\b"
+    ),
+    re.compile(
+        rf"(?i:\b(?:with|spoke to|called|met|talked to)\s+)(?P<actor>{NAME})[,.\s:–—-]+(?i:(?:he|she|they)\s+(?:will|needs?|must|is|should))\b"
+    ),
+]
+
+
+@dataclass(frozen=True)
+class Turn:
+    start: int
+    body: int
+    end: int
+    speaker: str
+    time: str
+
+
+def unnamed(name: str) -> bool:
+    return name.casefold() in GENERIC or bool(
+        re.fullmatch(r"(?i)(?:(?:unknown|unidentified) )?speaker[ #_-]*\d*", name)
+    )
+
+
+def get_turns(text: str) -> list[Turn]:
+    headers = []
+    for match in HEADER.finditer(text):
+        who = (match["speaker"] or match["label"]).strip()
+        if not match["time"] and who.casefold() in NON_NAMES and not unnamed(who):
+            continue
+        if len(who) <= 80:
+            headers.append(
+                (
+                    match.start(),
+                    match.end(),
+                    "" if unnamed(who) else who,
+                    match["time"] or "",
+                )
+            )
+    return [
+        Turn(
+            start,
+            body,
+            headers[i + 1][0] if i + 1 < len(headers) else len(text),
+            who,
+            time,
+        )
+        for i, (start, body, who, time) in enumerate(headers)
+    ]
+
+
+def locate(text: str, quote: str, turns: list[Turn]) -> Turn | None:
+    start = text.find(quote)
+    if start < 0 or text.find(quote, start + 1) != -1:
+        return None
+    return next(
+        (t for t in turns if t.start <= start and start + len(quote) <= t.end), None
+    )
+
+
+def canonical(name: str, turns: list[Turn]) -> str:
+    if not name or unnamed(name):
+        return ""
+    matches = {
+        t.speaker
+        for t in turns
+        if t.speaker.casefold().split(" ")[0] == name.casefold()
+    }
+    if len(matches) > 1:
+        return ""
+    return next(iter(matches), name)
+
+
+def actor_in(phrase: str) -> str:
+    for pattern in ASSIGNMENTS:
+        hits = []
+        for match in pattern.finditer(phrase):
+            actor = match["actor"].strip(".")
+            if (
+                actor.casefold() in NON_NAMES
+                or re.search(r"(?i)\b(?:and|or|to|for|cc)\s+$", phrase[: match.start()])
+                and not phrase[: match.start()].lower().endswith("and ")
+            ):
+                continue
+            hits.append(actor)
+        if hits:
+            return hits[0] if len(set(hits)) == 1 else ""
+    return ""
+
+
+def attribute(
+    text: str, quote: str, owner: str, turns: list[Turn]
+) -> tuple[str, Turn | None, bool]:
+    """Use full names from a unique speaker heading. Never inherit the previous speaker."""
+    turn = locate(text, quote, turns)
+    phrase = quote
+    if turn:
+        phrase = text[
+            max(turn.body, text.index(quote)) : text.index(quote) + len(quote)
+        ].strip()
+    explicit = actor_in(phrase)
+    first = SPEECH.search(phrase)
+    if turn and first and not explicit:
+        if not turn.speaker or re.search(
+            r"(?i)\b(?:he|she|they) said\b", phrase[: first.start()]
+        ):
+            return "", turn, True
+        # The exact speaker heading is additional evidence, even if the quoted
+        # sentence starts far into this turn. Don't borrow a name from a recipient.
+        return (
+            turn.speaker,
+            turn,
+            bool(owner and canonical(owner, turns) != turn.speaker),
+        )
+    if explicit and (not owner or explicit.casefold() == owner.casefold() or not first):
+        resolved = canonical(explicit, turns)
+        return (
+            resolved,
+            turn,
+            not resolved or bool(owner and resolved != canonical(owner, turns)),
+        )
+    if first and not turn and not explicit:
+        return "", turn, bool(owner or turns)
+    if not owner or unnamed(owner):
+        return "", turn, bool(owner or re.match(r"(?i)^(he|she|they)\b", phrase))
+    # Match a unique first name back to an actual participant, never a substring.
+    alias = owner.split()[0] if any(t.speaker == owner for t in turns) else owner
+    match = re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", phrase, re.IGNORECASE)
+    if (
+        not match
+        or COLLECTIVE.search(phrase)
+        or re.search(
+            r"(?i)\b(?:to|for|with|cc|send|email|call|ask|contact|tell)\s+$",
+            phrase[: match.start()],
+        )
+    ):
+        return "", turn, True
+    if (
+        re.search(r"(?i)\b(?:and|or)\b.*?\b(?:he|she|they|will|must)\b", phrase)
+        and not explicit
+    ):
+        return "", turn, True
+    resolved = canonical(alias, turns)
+    return resolved, turn, not resolved
+
+
+def candidates(text: str, turns: list[Turn]):
+    """Yield extractive candidates, retaining offsets and excluding filler and side talk."""
+    pieces = [text[t.body : t.end] for t in turns] if turns else [text]
+    if turns and turns[0].start:
+        pieces.insert(0, text[: turns[0].start])
+    for block in pieces:
+        for sentence in re.split(
+            r"\n+|(?<=[.!?])\s+|;\s+|\s+(?:and then|and)\s+(?=I['’ ]|[A-Z]\w+ (?:will|is |must|needs))",
+            block,
+        ):
+            source = sentence.strip()
+            if not source or len(source) > 300:
+                continue
+            line = re.sub(
+                r"(?i)^(?:(?:well|so|okay|yeah|also|oh|um|alright|and then|just)[ ,]+)+",
+                "",
+                source,
+            ).strip()
+            if not line or commitment(line) < 0.6:
+                continue
+            if re.search(
+                r"(?i)\b(?:already|don['’]t|not going to|will not|won['’]t|cancelled|no longer|not needed|what if|if we|for example|maybe|might)\b",
+                line,
+            ):
+                continue
+            if turns and not (
+                SPEECH.search(line)
+                or COLLECTIVE.search(line)
+                or actor_in(line)
+                or re.match(
+                    r"(?i)^(?:please|todo:|action:|[-*•]|(?:can|could|would) you please)\b",
+                    line,
+                )
+            ):
+                continue
+            yield source, line

@@ -87,7 +87,7 @@ function NoteCard({ note }: { note: Note }) {
     <div className="note-top">
       <span className="file-icon"><FileText size={20}/></span>
       <Options label={"Actions for " + note.title} trigger={<Ellipsis size={19}/>} items={[
-        { label: "Open note", icon: Pencil, action: () => viewNote(note) },
+        { label: "Open note", icon: FileText, action: () => viewNote(note) },
         { label: "Copy original text", icon: Copy, action: async () => {
           try { await navigator.clipboard.writeText(note.text); toast.success("Note copied"); }
           catch { toast.error("Couldn’t access the clipboard. Open the note to copy it."); }

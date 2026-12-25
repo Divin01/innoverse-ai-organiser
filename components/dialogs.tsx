@@ -2,11 +2,12 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { Bell, CheckCircle2, ChevronRight, FileText, Folder, Search, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { relative, type Editor } from "@/lib/organiser";
+import { clearWorkspace, initialiseWorkspace, isBlank, relative, type Editor } from "@/lib/organiser";
 import { useWorkspace } from "./context";
 import { Composer } from "./composer";
 import { BackupSettings } from "./backup";
 import { NoteEditor, ProjectEditor, TaskEditor } from "./editors";
+import { NoteReader } from "./note-reader";
 import { Sidebar } from "./navigation";
 import { Empty, IconButton } from "./ui";
 
@@ -32,25 +33,43 @@ function SearchBox() {
 }
 
 function Settings() {
-  const { data, update, open, backup } = useWorkspace();
+  const { data, update, open, backup, navigate, today, setAnchor, setDraft } = useWorkspace();
   const [name, setName] = useState(data.name);
   const [dark, setDark] = useState(data.dark);
   const [remove, setRemove] = useState(false);
-  const hasExamples = data.notes.some(n => ["sync", "sprint", "week"].includes(n.id)) || data.tasks.some(t => t.id.length === 1);
   return <form className="form" onSubmit={e => {
     e.preventDefault();
-    update(d => ({ ...d, name: name.trim(), dark,
-      notes: remove ? d.notes.filter(n => !["sync", "sprint", "week"].includes(n.id)) : d.notes,
-      tasks: remove ? d.tasks.filter(t => t.id.length > 1) : d.tasks,
-    }));
+    update(d => ({ ...d, name: name.trim(), dark }));
     open(null);
     toast.success("Workspace settings saved");
   }}>
     <div className="form-fields">
     <label>Display name<input value={name} maxLength={50} placeholder="Your name (optional)" onChange={e => setName(e.target.value)}/></label>
     <label className="toggle"><input type="checkbox" checked={dark} onChange={e => setDark(e.target.checked)}/>Dark mode</label>
-    {hasExamples && <label className="toggle"><input type="checkbox" checked={remove} onChange={e => setRemove(e.target.checked)}/>Remove example notes and tasks when saving</label>}
     <BackupSettings backup={backup}/>
+    {isBlank(data) ? <button type="button" className="secondary" disabled={backup.pending} onClick={() => {
+      update(d => initialiseWorkspace({ ...d, starter: undefined }, today));
+      navigate("Home");
+      toast.success("Example workspace restored");
+    }}>Restore example workspace</button> :
+      <div className="notice workspace-clear">
+        {remove ? <>
+          <strong>Clear this workspace?</strong>
+          <p>Remove {data.notes.length} notes, {data.tasks.length} tasks and {data.projects.length} projects, including your own work. This also clears the synced copy. Your settings will stay. This cannot be undone.</p>
+          <div><button type="button" onClick={() => setRemove(false)}>Cancel</button>
+            <button type="button" className="danger" disabled={backup.pending || ["error","conflict"].includes(backup.state.mode)}
+              onClick={() => {
+                toast.dismiss();
+                update(clearWorkspace);
+                setAnchor("");
+                setDraft("");
+                navigate("Home");
+                toast.success("Workspace cleared");
+              }}>Confirm clear</button>
+          </div>
+        </> : <button className="danger" type="button" onClick={() => setRemove(true)}>Clear workspace</button>}
+        {["error","conflict"].includes(backup.state.mode) && <p>Resolve the backup issue before clearing.</p>}
+      </div>}
     </div>
     <div className="form-footer"><button className="secondary push" type="button" onClick={() => open(null)}>Cancel</button>
       <button className="primary">Save changes</button></div>
@@ -59,7 +78,7 @@ function Settings() {
 
 function Help() {
   return <div className="form-fields help-body">
-    <p className="help-text">Paste notes or attach a text file, then choose <b>Organise</b>. Mira sends that note and its date to Gemini. Check the suggested tasks against their sources before saving. Flag a task to keep it in Today. If Gemini is unavailable you can choose a local draft using simple rules.</p>
+    <p className="help-text">Paste notes or attach a text file, then choose <b>Organise</b>. Mira sends the current note and date to an external AI service for analysis. Check the suggested tasks against their sources before saving. Flag a task to keep it in Today. If the service is unavailable, Mira can extract a simpler draft. Always check the source before saving.</p>
     <div className="result-list">
       {[["Search", "Ctrl / ⌘ K"], ["New note", "N"], ["New task", "T"], ["Organise note", "Ctrl / ⌘ Enter"], ["Help", "?"], ["Close a window", "Esc"]].map(([title, key]) =>
         <div key={title}>{title}<kbd>{key}</kbd></div>)}
@@ -85,7 +104,10 @@ export function WorkspaceDialog({ editor }: { editor: Exclude<Editor, { kind: "o
   function body() {
     switch (editor.kind) {
       case "task": return <TaskEditor task={editor.task}/>;
-      case "note": return <NoteEditor note={editor.note}/>;
+      case "note": {
+        const live = data.notes.find(n => n.id === editor.note.id) ?? editor.note;
+        return editor.editing ? <NoteEditor note={live}/> : <NoteReader note={live}/>;
+      }
       case "review": return <NoteEditor note={editor.note} review={editor}/>;
       case "project": return <ProjectEditor project={editor.project}/>;
       case "compose": return <Composer expanded/>;
@@ -98,7 +120,7 @@ export function WorkspaceDialog({ editor }: { editor: Exclude<Editor, { kind: "o
   }
   const title = {
     task: editor.kind === "task" && data.tasks.some(t => t.id === editor.task.id) ? "Edit task" : "New task",
-    note: "Note details", review: "Review your note", compose: "New note", settings: "Workspace settings",
+    note: editor.kind === "note" && editor.editing ? "Edit note" : "Note details", review: "Review your note", compose: "New note", settings: "Workspace settings",
     project: editor.kind === "project" && data.projects.some(p => p.id === editor.project.id) ? "Edit project" : "New project",
     search: "Search", help: "Help & shortcuts", notifications: "Due and overdue", navigation: "Menu",
   }[editor.kind];

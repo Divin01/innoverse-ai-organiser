@@ -3,7 +3,7 @@
 import asyncio
 import base64
 import hashlib
-from typing import Annotated
+from typing import Annotated, Literal
 from weakref import WeakValueDictionary
 
 from cryptography.fernet import Fernet
@@ -16,6 +16,7 @@ from .extraction import Schema
 
 class Workspace(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    starter: Literal["added", "cleared"] | None = None
     name: str
     dark: bool
     projects: list[dict]
@@ -49,11 +50,15 @@ class GuestStorage:
         data = self.cipher.decrypt(current.get("snapshot"))
         return {
             "revision": current.get("revision"),
-            "data": Workspace.model_validate_json(data),
+            "data": Workspace.model_validate_json(data).model_dump(exclude_none=True),
         }
 
     async def save(self, change: Write):
-        content = change.data.model_dump_json().encode() if change.data else None
+        content = (
+            change.data.model_dump_json(exclude_none=True).encode()
+            if change.data
+            else None
+        )
         if content and len(content) > 700_000:
             raise HTTPException(413)
 

@@ -52,7 +52,7 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
         onKeyDown={e => { if ((e.metaKey || e.ctrlKey) && e.key === "Enter") { e.preventDefault(); review(); } }} />
       {!expanded && <IconButton icon={Maximize2} size={16} label="Expand editor" onClick={() => open({ kind: "compose" })}/>}
     </div>
-    {draft.trim() && <p className="composer-disclosure">Organise sends this note and its date to Gemini.{backup.state.mode === "saved" && " Saved work syncs to Firestore."}</p>}
+    {draft.trim() && <p className="composer-disclosure">Mira sends this note and its date to an external AI service.{backup.state.mode === "saved" && " Saved work syncs to Firestore."}</p>}
     <div className="composer-tools">
       <input hidden ref={input} type="file" aria-label="Choose a text file" accept=".txt,.md,text/plain,text/markdown" onChange={e => {
         const file = e.currentTarget.files?.[0];

@@ -15,6 +15,8 @@ const result = z.object({
   title: z.string().trim().min(1).max(120),
   summary: z.string().trim().min(1).max(900),
   tasks: z.array(item).max(60),
+  mode: z.enum(["extractive", "cloud"]).optional(),
+  project: z.string().max(40).optional(),
   highlights: z.array(z.string().min(1).max(220)).max(3).default([]),
 });
 const event = z.discriminatedUnion("type", [
@@ -38,7 +40,7 @@ function review(request: RequestDraft, draft: z.infer<typeof result>): Review {
     if (check) checks[task.id] = check;
     return task;
   });
-  return { kind: "review", note, tasks, checks, source: "Gemini", fromHome };
+  return { kind: "review", note, tasks, checks, source: draft.mode === "extractive" ? "Extractive" : "Mira", suggestedProject: draft.project, fromHome };
 }
 
 export async function analyse(request: RequestDraft, signal: AbortSignal, onProgress: (value: Progress) => void): Promise<Review> {

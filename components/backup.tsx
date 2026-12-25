@@ -2,12 +2,13 @@ import { useEffect, useEffectEvent, useState } from "react";
 import { Cloud } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
-import { colours, type Data } from "@/lib/organiser";
+import { colours, dateKey, initialiseWorkspace, isBlank, type Data } from "@/lib/organiser";
 
 const text = z.string();
 const day = z.union([z.iso.date(), z.literal("")]);
 const colour = z.enum(colours);
 export const workspaceSchema = z.object({
+  starter: z.enum(["added", "cleared"]).optional(),
   name: text, dark: z.boolean(),
   projects: z.array(z.object({ id: text, name: text, colour })),
   notes: z.array(z.object({ id: text, title: text, text, date: day, colour, projectId: text, summary: text, highlights: z.array(text).optional() })),
@@ -38,14 +39,14 @@ function initial(data: Data): State {
   try {
     const preference = localStorage.getItem(key);
     if (preference === "off") return { mode: "off" };
-    if (preference !== null || (!data.notes.length && !data.tasks.length && !data.projects.length && !data.name)) {
+    if (preference !== null || (isBlank(data) && !data.name)) {
       return { mode: "checking" };
     }
   } catch { /* Browser storage is unavailable. */ }
   return { mode: "off" };
 }
 
-export function useBackup(data: Data, restore: (data: Data) => void, storageError: boolean) {
+export function useBackup(data: Data, restore: (data: Data, fromCloud: boolean) => void, storageError: boolean) {
   const [state, set] = useState<State>(() => storageError ? { mode: "off" } : initial(data));
   const onRestore = useEffectEvent(restore);
   // Keep an in-flight write stable. Later edits are queued against its returned revision.
@@ -62,23 +63,28 @@ export function useBackup(data: Data, restore: (data: Data) => void, storageErro
           if (localStorage.getItem(key) === null) {
             const status = await fetch("/api/status", { cache: "no-store" });
             if (status.ok && !(await status.json()).firestore) {
-              if (active) set({ mode: "off" });
+              if (active) {
+                const local = initialiseWorkspace(current, dateKey(new Date()));
+                if (local !== current) onRestore(local, false);
+                set({ mode: "off" });
+              }
               return;
             }
           }
           const remote = snapshot.parse(await backupRequest());
           if (!active) return;
-          const blank = !current.notes.length && !current.tasks.length && !current.projects.length && !current.name;
-          if (remote.data && blank) {
-            localStorage.setItem(key, String(remote.revision));
-            set({ mode: "saved", saved: remote.data, revision: remote.revision });
-            onRestore(remote.data);
-          } else if (remote.data && JSON.stringify(remote.data) !== JSON.stringify(workspaceSchema.parse(current))) {
+          const blank = isBlank(current) && !current.starter && !current.name;
+          if (remote.data && !blank && JSON.stringify(remote.data) !== JSON.stringify(workspaceSchema.parse(current))) {
             set({ mode: "conflict", remote: remote.data, revision: remote.revision });
             toast("Backup differs from this browser. Choose a copy in Settings.", { id: "cloud" });
           } else {
+            // Always read the guest snapshot first. A deliberately cleared workspace
+            // carries its marker in the same transaction as its empty collections.
+            const source = remote.data && blank ? remote.data : current;
+            const next = initialiseWorkspace(source, dateKey(new Date()));
             localStorage.setItem(key, String(remote.revision));
-            set({ mode: remote.data || blank ? "saved" : "saving", revision: remote.revision, saved: current });
+            if (next !== current) onRestore(next, source === remote.data && next === source);
+            set({ mode: !remote.data || next !== source ? "saving" : "saved", revision: remote.revision, saved: next });
           }
         } else if (state.mode === "saved") {
           set({ mode: "saving", revision: state.revision, saved: current });
@@ -122,7 +128,7 @@ export function useBackup(data: Data, restore: (data: Data) => void, storageErro
       if (state.mode !== "conflict") return;
       if (remote) {
         localStorage.setItem(key, String(state.revision));
-        restore(state.remote);
+        restore(state.remote, true);
         set({ mode: "saved", revision: state.revision, saved: state.remote });
       } else {
         set({ mode: "saving", revision: state.revision, saved: data });

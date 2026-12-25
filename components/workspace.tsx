@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { MotionConfig } from "motion/react";
 import { Toaster, toast } from "sonner";
-import { colours, dateKey, newTask, recordId, type Data, type Editor, type Project, type Screen, type Task } from "@/lib/organiser";
+import { colours, dateKey, initialiseWorkspace, isBlank, newTask, recordId, type Data, type Editor, type Project, type Screen, type Task } from "@/lib/organiser";
 import { AgentScreen } from "./agent";
 import { LoadingWorkspace } from "./loading";
 import { Sidebar, MobileNav } from "./navigation";
@@ -21,7 +21,8 @@ function readData() {
   try {
     const raw = localStorage.getItem(key);
     const data = raw ? workspaceSchema.parse(JSON.parse(raw)) : empty;
-    return { data, error: false };
+    const offline = localStorage.getItem("mira.backup.revision") === "off" || (data.name && !localStorage.getItem("mira.backup.revision"));
+    return { data: offline ? initialiseWorkspace(data, dateKey(new Date())) : data, error: false };
   } catch {
     return { data: empty, error: true };
   }
@@ -32,10 +33,10 @@ function CurrentWorkspace() {
   const [data, setData] = useState(start.data);
   const [compact, setCompact] = useState(false);
   const [editor, open] = useState<Editor | null>(null);
-  const backup = useBackup(data, restored => {
+  const backup = useBackup(data, (restored, fromCloud) => {
     setData(restored);
     open(null);
-    toast.success("Workspace restored");
+    if (fromCloud) toast.success("Workspace restored");
   }, start.error);
   const [now, setNow] = useState(() => new Date());
   const today = dateKey(now);
@@ -96,6 +97,8 @@ function CurrentWorkspace() {
     setData(d => ({ ...d, tasks: d.tasks.filter(t => t.id !== task.id) }));
     toast("Task deleted", { action: { label: "Undo", onClick: () => setData(d => ({ ...d, tasks: [task, ...d.tasks] })) } });
   }
+  if (backup.state.mode === "checking" && isBlank(data) && !data.starter) return <LoadingWorkspace/>;
+
   return <Context.Provider value={{
     data, update: setData, today, screen, project, open, navigate, editProject, deleteTask,
     editTask: task => open({ kind: "task", task }), createTask, viewNote: note => open({ kind: "note", note }),

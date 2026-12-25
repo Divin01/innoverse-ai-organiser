@@ -84,3 +84,45 @@
 .expanded .writing { min-height: 0; flex-shrink: 1; overflow: hidden }
 .expanded textarea { min-height: 64px; overflow-y: auto }
 .expanded .composer-tools { flex-shrink: 0 }
+.reader .form-fields { gap: 20px; overflow-wrap: anywhere; padding-top: 4px }
+.reader-heading, .reader-meta, .reader-meta > *, .reader h4, .reader-tasks button, .reader-tasks small, .project-hint { display: flex; align-items: center }
+.reader-heading { gap: 14px }
+.reader-heading .file-icon { height: 48px; width: 46px; flex-shrink: 0; border-radius: 14px }
+.reader-heading h3 { font-size: clamp(21px, 4vw, 25px); letter-spacing: -.035em; line-height: 1.2 }
+.reader-meta { flex-wrap: wrap; gap: 5px 16px; margin-top: 6px; font-size: 13px; color: var(--muted) }
+.reader-meta > * { gap: 6px; font-weight: 555 }
+.reader-meta span { color: var(--badge) }
+.reader-summary { white-space: pre-wrap; font-size: 16px; line-height: 1.62; color: var(--body) }
+.reader h4 { font-weight: 655; letter-spacing: -.01em; font-size: 16px; margin: 0 0 10px; gap: 7px }
+.reader h4 span { color: var(--muted); font-size: 13px; font-weight: 510 }
+.reader-highlights { background: linear-gradient(120deg,var(--active),var(--subtle)); padding: 15px 17px; border-radius: 14px; color: var(--body); line-height: 1.55; font-size: 14.5px }
+.reader-highlights h4 { color: var(--accent-ink); font-size: 14px; margin-bottom: 4px }
+.reader-highlights ul { padding-left: 18px; margin: 0 }
+.reader-highlights li::marker { color: var(--accent-ink) }
+.reader-highlights li:only-child { list-style: none; margin-left: -18px }
+.reader-tasks { border: 1px solid var(--line); border-radius: 14px; overflow: hidden }
+.reader-tasks button { width: 100%; padding: 13px 15px; gap: 12px; color: var(--muted) }
+.reader-tasks button:hover { background: var(--subtle) }
+.reader-tasks button:focus-visible { outline-offset: -3px }
+.reader-tasks button + button { border-top: 1px solid var(--line) }
+.reader-tasks button > span { flex: 1; min-width: 0 }
+.reader-tasks b { color: var(--ink); font-size: 15px; font-weight: 590; line-height: 1.35 }
+.reader-tasks small { gap: 5px; margin-top: 3px; font-size: 13px; flex-wrap: wrap }
+.reader-tasks [data-done=true] b { color: var(--muted); text-decoration: line-through }
+.reader-tasks [data-done=true] > svg:first-child { color: #18ae8b }
+.reader-tasks .lucide-flag { color: #ee9050 }
+.reader .original { line-height: 1.65 }
+.project-hint { border: 1px solid var(--line); border-radius: 10px; padding: 5px 8px 5px 12px; gap: 8px; background: var(--subtle); margin-top: -5px; color: var(--body); font-size: 14px }
+.project-hint > svg { color: var(--accent-ink) }
+.project-hint span { flex: 1; overflow-wrap: anywhere }
+.workspace-clear { padding: 12px 15px }
+.workspace-clear button { margin: 0 }
+.workspace-clear p { margin-top: 5px }
+.workspace-clear div { display: flex; gap: 14px; justify-content: flex-end; margin-top: 12px }
+@media (max-width: 480px) {
+  .reader-heading { align-items: flex-start; gap: 10px }
+  .reader-heading .file-icon { width: 38px; height: 40px }
+  .reader-tasks button { gap: 9px; padding: 12px 10px }
+  .reader .form-fields { gap: 16px }
+  .reader h4 span { flex-shrink: 0 }
+}

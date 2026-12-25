@@ -1,17 +1,17 @@
 import { useState } from "react";
-import { Check, FileText, Flag, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { Check, FileText, Flag, FolderPlus, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { colours, newTask, type Editor, type Note, type Project, type Task } from "@/lib/organiser";
+import { colours, newTask, projectSuggestion, recordId, saveReview, type Editor, type Note, type Project, type Task } from "@/lib/organiser";
 import { useWorkspace } from "./context";
 import { TaskList } from "./lists";
 import { IconButton, ProjectSelect } from "./ui";
 
-function Footer({ save, back, disabled, children }: {
-  save: string; back?: () => void; disabled?: boolean; children?: React.ReactNode;
+function Footer({ save, back, cancel, disabled, children }: {
+  save: string; back?: () => void; cancel?: () => void; disabled?: boolean; children?: React.ReactNode;
 }) {
   const { open } = useWorkspace();
   return <div className="form-footer">{children}
-    <button type="button" className="secondary push" onClick={back || (() => open(null))}>{back ? "Back" : "Cancel"}</button>
+    <button type="button" className="secondary push" onClick={back || cancel || (() => open(null))}>{back ? "Back" : "Cancel"}</button>
     <button className="primary" disabled={disabled}>{save}</button>
   </div>;
 }
@@ -89,6 +89,10 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
   const { data, update, open, setDraft, setAnchor, editTask, viewNote } = useWorkspace();
   const [form, set] = useState(note);
   const [tasks, setTasks] = useState(review?.tasks || []);
+  const [suggest, setSuggest] = useState(true);
+  const [pendingProject, propose] = useState<Project>();
+  const suggestion = review && !note.projectId && suggest ? projectSuggestion(note.text, review.suggestedProject, data.projects) : undefined;
+  const duplicate = pendingProject && data.projects.find(p => p.name.toLowerCase() === pendingProject.name.trim().toLowerCase());
   const related = data.tasks.filter(t => t.noteId === note.id);
   function changeTask(id: string, patch: Partial<Task>) {
     setTasks(items => items.map(t => t.id === id ? { ...t, ...patch } : t));
@@ -102,10 +106,12 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
   return <form className="form" onSubmit={e => {
     e.preventDefault();
     const colour = data.projects.find(p => p.id === form.projectId)?.colour || (review ? colours[data.notes.length % colours.length] : note.colour);
-    const value = { ...form, title: form.title.trim(), summary: form.summary.trim(), colour };
+    const folder = duplicate || (pendingProject && { ...pendingProject, name: pendingProject.name.trim() });
+    if (folder && !folder.name) return;
+    const value = { ...form, title: form.title.trim(), summary: form.summary.trim(), colour: folder?.colour || colour, projectId: folder?.id || form.projectId };
     if (review) {
       const actions = tasks.map(t => ({ ...t, title: t.title.trim(), owner: t.owner.trim(), projectId: form.projectId }));
-      update(d => d.notes.some(n => n.id === value.id) ? d : { ...d, notes: [value, ...d.notes], tasks: [...actions, ...d.tasks] });
+      update(d => saveReview(d, value, actions, folder));
       setDraft("");
       setAnchor("");
       toast.success("Note saved" + (actions.length ? " with " + actions.length + (actions.length === 1 ? " task" : " tasks") : ""), {
@@ -117,19 +123,35 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
         tasks: d.tasks.map(t => t.noteId === note.id && t.projectId === note.projectId ? { ...t, projectId: value.projectId } : t),
       }));
       toast.success("Note updated");
+      viewNote(value);
+      return;
     }
     open(null);
   }}>
     <div className="form-fields">
     <div className="note-fields">
     {review && <div className="draft-caption">
-      {review.source === "Gemini" ? <><Sparkles size={17}/>Gemini draft</> : <><FileText size={17}/>Local draft · text rules</>}
+      {review.source === "Local" ? <><FileText size={17}/>On-device draft</> : <><Sparkles size={17}/>Mira {review.source === "Extractive" ? "· Extractive draft" : "AI draft"}</>}
     </div>}
-    <label>Title<input required maxLength={120} value={form.title} onChange={e => set({ ...form, title: e.target.value })}/></label>
+    {review?.source === "Extractive" && <p className="subtle">Cloud analysis was unavailable. Mira used its smaller model. Check the task list against the original.</p>}
+    <label>Title<input autoFocus={!review} required maxLength={120} value={form.title} onChange={e => set({ ...form, title: e.target.value })}/></label>
     <div className="form-row">
-      <ProjectSelect value={form.projectId} onChange={projectId => set({ ...form, projectId })}/>
+      {pendingProject ? <label>New project<input required maxLength={40} value={pendingProject.name} onChange={e => propose({ ...pendingProject, name: e.target.value })}/></label> :
+        <ProjectSelect value={form.projectId} onChange={projectId => { setSuggest(false); set({ ...form, projectId }); }}/>}
       <label>Note date<input type="date" required readOnly={!!review} value={form.date} onChange={e => set({ ...form, date: e.target.value })}/></label>
     </div>
+    {suggestion && <div className="project-hint">
+      <FolderPlus size={17}/><span>{suggestion.existing ? "Link to " : "Create "}<strong>{suggestion.name}</strong>?</span>
+      <button type="button" className="small-link" onClick={() => {
+        if (suggestion.existing) set({ ...form, projectId: suggestion.existing.id });
+        else propose({ name: suggestion.name, colour: colours[data.projects.length % colours.length], id: recordId() });
+        setSuggest(false);
+      }}>{suggestion.existing ? "Link" : "Create"}</button>
+      <IconButton icon={X} size={16} label="Dismiss project suggestion" onClick={() => setSuggest(false)}/>
+    </div>}
+    {pendingProject && <div className="project-hint"><FolderPlus size={17}/>
+      <span>{duplicate ? "Will link to the existing project." : "Creates this project when you save."}</span>
+      <button type="button" className="small-link" onClick={() => propose(undefined)}>Undo</button></div>}
     <label>Summary<textarea rows={3} value={form.summary} onChange={e => set({ ...form, summary: e.target.value })}/></label>
     {!!form.highlights?.length && <div className="highlights">
       <h3>Key points</h3>
@@ -156,7 +178,7 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     {!(review ? tasks : related).length && <p className="subtle">No action items. You can save the note on its own.</p>}
     </div>
     </div>
-    <Footer save={review ? "Save note" : "Save changes"} back={review ? back : undefined} disabled={!form.title.trim() || tasks.some(t => !t.title.trim())}>
+    <Footer save={review ? "Save note" : "Save changes"} back={review ? back : undefined} cancel={() => viewNote(note)} disabled={!form.title.trim() || !!(pendingProject && !pendingProject.name.trim()) || tasks.some(t => !t.title.trim())}>
       {review && <span className="draft-target">Saves to Notes{tasks.length > 0 && " and My tasks"}{tasks.some(t => t.date) && " · Dated tasks appear in Calendar"}</span>}
     </Footer>
   </form>;

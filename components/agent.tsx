@@ -6,12 +6,12 @@ import { useWorkspace } from "./context";
 
 const errors: Record<string, string> = {
   offline: "The analysis service is offline. Check your connection or start Mira’s Python server.",
-  setup: "Gemini isn’t configured on this server. You can still make a draft using local text rules.",
-  busy: "Gemini is busy or the request limit was reached. Wait a moment and try again.",
+  setup: "Cloud analysis is unavailable. You can still create a draft on this device.",
+  busy: "Mira is busy. Wait a moment and try again.",
   invalid: "Some suggestions couldn’t be verified against the note. Try again or split it into shorter sections.",
   input: "Check the note date and keep the text under 50,000 characters.",
   timeout: "Analysis took longer than expected. Try again or use a shorter note.",
-  blocked: "Gemini couldn’t process this note. You can edit the text or use local rules.",
+  blocked: "Mira couldn’t process this note. Check the text and try again.",
   interrupted: "The connection closed before the analysis finished. Please try again.",
 };
 
@@ -114,7 +114,7 @@ export function AgentScreen({ request }: { request: RequestDraft }) {
                 <button className="secondary" onClick={() => open({
                   kind: "review", source: "Local", fromHome: request.fromHome,
                   ...draftNote(request.text, request.date, request.projectId),
-                })}>Use local rules</button>
+                })}>Create on-device draft</button>
                 <button className="primary" onClick={() => {
                   setProgress(null);
                   setError("");

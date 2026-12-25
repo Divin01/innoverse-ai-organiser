@@ -23,6 +23,7 @@ export type Note = {
   colour: Colour;
 };
 export type Data = {
+  starter?: "added" | "cleared";
   name: string;
   projects: Project[];
   tasks: Task[];
@@ -32,10 +33,10 @@ export type Data = {
 export type Screen = "Home" | "My tasks" | "Notes" | "Calendar" | "Project";
 export type Editor =
   | { kind: "task"; task: Task }
-  | { kind: "note"; note: Note }
+  | { kind: "note"; note: Note; editing?: boolean }
   | { kind: "compose" }
   | { kind: "organise"; text: string; date: string; projectId: string; fromHome: boolean }
-  | { kind: "review"; note: Note; tasks: Task[]; fromHome: boolean; source: "Gemini" | "Local"; checks?: Record<string, string> }
+  | { kind: "review"; note: Note; tasks: Task[]; fromHome: boolean; source: "Mira" | "Extractive" | "Local"; suggestedProject?: string; checks?: Record<string, string> }
   | { kind: "project"; project: Project }
   | { kind: "settings" | "search" | "help" | "notifications" | "navigation" };
 
@@ -79,7 +80,56 @@ export const samples = [
   { title: "Launch handover", text: "Quick sync with Thabo, he needs to fix the login bug by Friday and Sarah is sending the client deck tomorrow. Oh, also remind me to book the venue next week. Important: the launch is on hold until the login works." },
 ];
 
-// Explicit offline option. Keep this separate from the Gemini request.
+// Dates are fixed on the day this guest first opens the workspace.
+export function exampleData(today: string): Data {
+  const yesterday = shift(today, -1);
+  return {
+    name: "", starter: "added",
+    dark: false,
+    projects: [
+      { id: "design", name: "Design", colour: "violet" },
+      { id: "dev", name: "Development", colour: "blue" },
+      { id: "personal", name: "Personal", colour: "amber" },
+    ],
+    tasks: [
+      { id: "a", title: "Review the onboarding wireframes", projectId: "design", date: yesterday, owner: "Divin", noteId: "sync", excerpt: "Divin to review the onboarding wireframes today", pinned: true, completed: "" },
+      { id: "b", title: "Finalise the API documentation", projectId: "dev", date: today, owner: "Divin", noteId: "sprint", excerpt: "Divin will finalise the API documentation tomorrow", pinned: true, completed: "" },
+      { id: "c", title: "Book a dentist appointment", projectId: "personal", date: today, owner: "", noteId: "week", excerpt: "book a dentist appointment in three days", pinned: false, completed: "" },
+      { id: "d", title: "Share design assets with the team", projectId: "design", date: today, owner: "Divin", noteId: "sync", excerpt: "Divin to review the onboarding wireframes today and share design assets with the team tomorrow.", pinned: false, completed: today },
+      { id: "e", title: "Test the new authentication flow", projectId: "dev", date: shift(today, 1), owner: "Divin", noteId: "sprint", excerpt: "Divin will finalise the API documentation tomorrow and test the new authentication flow the day after.", pinned: false, completed: "" },
+      { id: "f", title: "Plan a weekend hike", projectId: "personal", date: "", owner: "", noteId: "week", excerpt: "Plan a weekend hike.", pinned: false, completed: "" },
+      { id: "g", title: "Schedule the usability sessions", projectId: "design", date: shift(today, 2), owner: "Nia", noteId: "sync", excerpt: "Nia will schedule the usability sessions in three days.", pinned: false, completed: "" },
+    ],
+    notes: [
+      { id: "sync", title: "Design team sync", projectId: "design", colour: "violet", date: yesterday,
+        highlights: ["We agreed on a simpler first step."],
+        summary: "We reviewed the onboarding flow and agreed on a simpler first step for new users.",
+        text: "Design sync - reduce sign-up friction. We agreed on a simpler first step. Divin to review the onboarding wireframes today and share design assets with the team tomorrow. Nia will schedule the usability sessions in three days." },
+      { id: "sprint", title: "Sprint planning", projectId: "dev", colour: "blue", date: yesterday,
+        highlights: ["Priority for the next release is authentication."],
+        summary: "This sprint focuses on API documentation, authentication and the next release.",
+        text: "Priority for the next release is authentication. Divin will finalise the API documentation tomorrow and test the new authentication flow the day after." },
+      { id: "week", title: "Weekly reset", projectId: "personal", colour: "amber", date: shift(today, -3),
+        summary: "A few personal errands to take care of and ideas for getting outdoors this weekend.",
+        text: "Personal errands - book a dentist appointment in three days. Make time to get outdoors, maybe with friends. Plan a weekend hike." },
+    ],
+  };
+}
+
+export function isBlank(data: Data) {
+  return !data.tasks.length && !data.notes.length && !data.projects.length;
+}
+
+export function initialiseWorkspace(data: Data, today: string) {
+  if (data.starter || !isBlank(data)) return data;
+  return { ...exampleData(today), name: data.name, dark: data.dark };
+}
+
+export function clearWorkspace(data: Data): Data {
+  return { name: data.name, dark: data.dark, starter: "cleared", tasks: [], notes: [], projects: [] };
+}
+
+// Browser-only fallback when the analysis service cannot be reached.
 export function draftNote(text: string, date: string, projectId = "") {
   const parts = text.trim().split(/\n+|(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
   const id = recordId();
@@ -114,4 +164,32 @@ export function draftNote(text: string, date: string, projectId = "") {
   const summary = (context.length ? context : parts).slice(0, 2).join(" ");
   const note: Note = { id, text: text.trim(), date, title, summary: summary.length > 260 ? summary.slice(0, 257).trimEnd() + "…" : summary, projectId, colour: "violet" };
   return { note, tasks };
+}
+
+export function projectSuggestion(text: string, proposed: string | undefined, projects: Project[]) {
+  const normal = (value: string) => value.trim().replace(/\s+/g, " ").toLowerCase();
+  const explicit = text.match(/(?:^|\n)\s*project\s*[:=-]\s*([^\n,;.!?]{1,40})(?=[\n,;.!?]|$)/i)?.[1]?.trim();
+  const name = explicit || proposed?.trim();
+  if (name && name.length <= 40 && normal(text).includes(normal(name))) {
+    const match = projects.find(p => normal(p.name) === normal(name));
+    return { name: match?.name || name, existing: match };
+  }
+  // Keep the workspace catalogue in the browser. Avoid matching fragments of names.
+  const words = (value: string) => " " + normal(value).replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
+  const source = words(text);
+  const matches = projects.filter(p => {
+    const phrase = words(p.name);
+    return phrase.trim().length >= 3 && source.includes(phrase);
+  });
+  if (matches.length === 1) return { name: matches[0].name, existing: matches[0] };
+}
+
+export function saveReview(data: Data, note: Note, tasks: Task[], proposed?: Project): Data {
+  if (data.notes.some(n => n.id === note.id)) return data;
+  const existing = proposed && data.projects.find(p => p.name.toLowerCase() === proposed.name.toLowerCase());
+  const project = existing || proposed || data.projects.find(p => p.id === note.projectId);
+  const saved = { ...note, projectId: project?.id || "", colour: project?.colour || note.colour };
+  const actions = tasks.map(t => ({ ...t, projectId: saved.projectId, noteId: saved.id }));
+  return { ...data, projects: proposed && !existing ? [...data.projects, proposed] : data.projects,
+    notes: [saved, ...data.notes], tasks: [...actions, ...data.tasks] };
 }
