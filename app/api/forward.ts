@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { createHmac, randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 const api = process.env.MIRA_SERVER_URL || "http://127.0.0.1:8010";
@@ -22,7 +22,7 @@ async function readBody(request: Request, limit: number) {
 }
 
 // Only known private endpoints are reachable. Never forward user-supplied headers.
-export async function forward(request: NextRequest, path: "organise" | "workspace" | "health") {
+export async function forward(request: NextRequest, path: "organise" | "workspace" | "health" | "export") {
   const { method } = request;
   const origin = request.headers.get("origin");
   if ((origin && URL.parse(origin)?.host !== request.headers.get("host")) || request.headers.get("sec-fetch-site") === "cross-site") {
@@ -40,7 +40,11 @@ export async function forward(request: NextRequest, path: "organise" | "workspac
       if (method !== "GET") return new Response(null, { status: 409 });
       guest = randomBytes(32).toString("hex");
     }
-    headers.set("X-Mira-Guest", guest);
+    const profile = request.headers.get("x-mira-profile");
+    if (profile && !/^[0-9a-f]{32}$/.test(profile)) return new Response(null, { status: 400 });
+    headers.set("X-Mira-Guest", profile
+      ? createHmac("sha256", guest).update("profile/" + profile).digest("hex")
+      : guest);
   }
   try {
     const body = method === "GET" ? undefined : await readBody(request, path === "organise" ? 320000 : 720000);
@@ -52,7 +56,7 @@ export async function forward(request: NextRequest, path: "organise" | "workspac
     const response = new NextResponse(upstream.ok ? upstream.body : null, {
       status: upstream.status,
       headers: {
-        "Content-Type": path === "organise" ? "application/x-ndjson" : "application/json",
+        "Content-Type": path === "organise" ? "application/x-ndjson" : path === "export" ? "application/pdf" : "application/json",
         "Cache-Control": "private, no-store, no-transform",
         "X-Accel-Buffering": "no",
         "X-Content-Type-Options": "nosniff",

@@ -27,7 +27,7 @@ NAMED = rf"(?:{MONTH} {ORDINAL}|{ORDINAL} {MONTH})"
 DATED = rf"(?:\d{{4}}-\d\d-\d\d|{NAMED},? \d{{4}})"
 DAY = (
     rf"(?:(?:today|tomorrow|the day after tomorrow)(?: (?:morning|afternoon|evening))?(?:, {WEEKDAY})?|"
-    rf"tonight|next week|(?:this |next )?{WEEKDAY}|{DATED}|{NAMED}|in \w+ (?:days?|weeks?))"
+    rf"tonight|next week|(?:this |next )?{WEEKDAY}(?: (?:morning|afternoon|evening))?|{DATED}|{NAMED}|in \w+ (?:days?|weeks?))"
 )
 CLOCK = (
     r"(?:noon|midnight|(?:0?[1-9]|1[0-2])(?::[0-5]\d)?[ \t]*[ap]\.?m\.?|"
@@ -36,7 +36,7 @@ CLOCK = (
 # Match a continuous phrase in either order. Never cross a transcript line.
 PHRASE = (
     rf"(?:(?:due )?(?:before|by|on|at|due) )?(?:"
-    rf"{DAY}(?:,? (?:at |by )?{CLOCK})?|{CLOCK}(?:,? (?:on |by )?{DAY})?|"
+    rf"{DAY}(?:,? (?:at |by |before )?{CLOCK})?|{CLOCK}(?:,? (?:on |by )?{DAY})?|"
     rf"{DURATION}|as soon as possible|before \w+)"
 )
 TIMING = re.compile(rf"(?<![\w:]){PHRASE}(?![\w:]|\s*[ap]\.?m\b)", re.IGNORECASE)
@@ -78,7 +78,7 @@ def deadline(phrase: str, anchor: date) -> str:
         "saturday",
         "sunday",
     ]
-    weekday = value.removeprefix("this ")
+    weekday = re.sub(r" (morning|afternoon|evening)$", "", value.removeprefix("this "))
     if weekday in weekdays:
         offset = (weekdays.index(weekday) - anchor.weekday()) % 7
     days = re.fullmatch(
@@ -155,7 +155,16 @@ def resolve_due(
     if not clock:
         return deadline(value, anchor), None
     day = re.search(DAY, value)
-    return deadline(day[0], anchor) if day else "", clock_value(clock[0])
+    due = deadline(day[0], anchor) if day else ""
+    time_str = clock_value(clock[0])
+    # The tracker has inclusive minute precision. Keep the original bound in the quote.
+    if due and value[: clock.start()].endswith("before "):
+        try:
+            last = datetime.fromisoformat(f"{due}T{time_str}") - timedelta(minutes=1)
+            return last.date().isoformat(), last.strftime("%H:%M")
+        except OverflowError:
+            return "", None
+    return due, time_str
 
 
 def action_title(

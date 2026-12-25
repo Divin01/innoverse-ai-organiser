@@ -4,6 +4,7 @@ export type Project = { id: string; name: string; colour: Colour };
 export type Task = {
   id: string;
   title: string;
+  description?: string;
   noteId?: string;
   excerpt?: string;
   timestamp?: string;
@@ -38,7 +39,7 @@ export type Data = {
 };
 export type Screen = "Home" | "My tasks" | "Notes" | "Calendar" | "Project";
 export type Editor =
-  | { kind: "task"; task: Task }
+  | { kind: "task"; task: Task; editing?: boolean }
   | { kind: "note"; note: Note; editing?: boolean }
   | { kind: "compose" }
   | { kind: "organise"; text: string; date: string; time: string; reference: "auto" | "selected" | "confirmed"; projectId: string; fromHome: boolean }

@@ -8,7 +8,7 @@ from .intent import FIRST, GROUP, VERBS, commitment
 NAME = r"[A-ZÀ-ÖØ-Þ][\w'’.-]*(?:[ \t]+(?:(?:de|van|der|da|le|du|von|del|la)[ \t]+){0,2}[A-ZÀ-ÖØ-Þ][\w'’.-]*){0,3}"
 HEADER = re.compile(
     rf"(?m)^[ \t]*(?:\[?(?P<time>\d{{1,3}}:\d\d(?::\d\d)?)\]?[ \t]+(?:[-–—][ \t]+)?"
-    rf"(?P<speaker>(?:(?:Unidentified|Unknown) )?[Ss]peaker(?:[ #_-]*\d+)?|{NAME})"
+    rf"(?P<speaker>Unknown [Nn]umber|(?:(?:Unidentified|Unknown) )?[Ss]peaker(?:[ #_-]*\d+)?|{NAME})"
     rf"(?:[ \t]*:[ \t]*|[ \t]*\r?$)"
     rf"|(?P<label>(?:[Ss]peaker[ #_-]*\d+|{NAME})):[ \t]*)"
 )
@@ -35,6 +35,7 @@ GENERIC = {
     "unidentified speaker",
     "speaker",
     "unknown speaker",
+    "unknown number",
     "none",
     "tbd",
     "nobody",
@@ -72,6 +73,7 @@ NON_NAMES = GENERIC | {
     "speakers",
     "project name",
     "context",
+    "whatsapp group",
     "team meeting",
     "send",
     "email",
@@ -88,10 +90,10 @@ NON_NAMES = GENERIC | {
     "somebody",
 }
 SPEECH = re.compile(
-    rf"(?:{FIRST}|\b(?:put|count|sign) me (?:down|in|up) (?:to|for)\b)", re.IGNORECASE
+    rf"(?:{FIRST}|(?:^|[.!?]\s+)(?:and )?(?:yes[, ]+)?(?:i['’]m )?still on track (?:for|to)\b|\b(?:put|count|sign) me (?:down|in|up) (?:to|for)\b)", re.IGNORECASE
 )
 OPEN_REQUEST = re.compile(
-    r"\b(?:someone|somebody|one of us) (?:needs? to|has to|must|should)\s+",
+    r"\b(?:(?:someone|somebody|one of us) (?:needs? to|has to|must|should)|(?:we )?need (?:someone|somebody) to)\s+",
     re.IGNORECASE,
 )
 COLLECTIVE = re.compile(GROUP, re.IGNORECASE)
@@ -182,7 +184,8 @@ def actor_in(phrase: str) -> str:
         for match in pattern.finditer(phrase):
             actor = match["actor"].strip(".")
             if actor.casefold() in NON_NAMES or re.search(
-                r"(?i)\b(?:or|to|for|cc|by|before|until|on|after)\s+$", phrase[: match.start()]
+                r"(?i)\b(?:or|to|for|cc|by|before|until|on|after)\s+$",
+                phrase[: match.start()],
             ):
                 continue
             hits.append(actor)

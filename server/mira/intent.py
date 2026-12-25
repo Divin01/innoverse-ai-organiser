@@ -8,7 +8,7 @@ VERBS = (
     r"finish|book|meet|contact|schedule|email|organise|organize|fix|order|test|invite|"
     r"pin|add|collect|fill|complete|choose|update|design|post|find|reach|follow up|"
     r"discuss|build|submit|file|deliver|lead|run|upload|arrange|present|plan|verify|"
-    r"finalise|finalize|pay|remind|sign|make|document|outline|revise|send out|report|bump|sort out"
+    r"finalise|finalize|pay|remind|sign|make|document|outline|revise|send out|report|bump|sort out|rotate|trace|spin up"
 )
 FIRST = r"\b(?:i(?:['’]ll| will| shall| need to| have to| must| agree to|(?:['’]m| am) (?:going to|gonna|taking|sending|doing))|let me)\b"
 GROUP = r"\b(?:we (?:need to|must|have to|will|agreed to)|we['’]ll|everyone (?:must|needs to|has to)|each (?:of us|person)|everybody has to)\b"

@@ -16,11 +16,11 @@ export const workspaceSchema = z.object({
     insights: z.array(z.object({ kind: z.enum(["Decision", "Priority", "Risk", "Open question"]), text, excerpt: text })).optional() })),
   tasks: z.array(z.object({
     id: text, title: text, projectId: text, owner: text, date: day, time, completed: day, completedTime: time, pinned: z.boolean(),
-    noteId: text.optional(), excerpt: text.optional(), speaker: text.optional(), timestamp: text.optional(),
+    description: text.optional(), noteId: text.optional(), excerpt: text.optional(), speaker: text.optional(), timestamp: text.optional(),
   })),
 });
 const snapshot = z.object({ data: workspaceSchema.nullable(), revision: z.number().int().nonnegative() });
-const key = "mira.backup.revision";
+export const revisionKey = (profile: string) => "mira.backup.revision" + (profile && "." + profile);
 type State =
   | { mode: "off" | "checking" }
   | { mode: "saving" | "saved" | "deleting"; revision: number; saved?: Data }
@@ -42,10 +42,12 @@ function backupError(error: unknown): Extract<State, { mode: "error" }> {
   return { mode: "error", detail, temporary: ["route", "unavailable"].includes(code) || error instanceof TypeError };
 }
 
-async function backupRequest(change?: { data: Data | null; revision: number }) {
+async function backupRequest(profile: string, change?: { data: Data | null; revision: number }) {
+  const headers = new Headers({ "Content-Type": "application/json" });
+  if (profile) headers.set("x-mira-profile", profile);
   const response = await fetch("/api/workspace", change ? {
-    method: "PUT", body: JSON.stringify(change), headers: { "Content-Type": "application/json" },
-  } : { cache: "no-store" });
+    method: "PUT", body: JSON.stringify(change), headers,
+  } : { headers, cache: "no-store" });
   if (response.status === 409) throw new Error("conflict");
   if (response.status === 413) throw new Error("large");
   if (response.status === 404 || response.status === 405) throw new Error("route");
@@ -59,19 +61,21 @@ async function backupRequest(change?: { data: Data | null; revision: number }) {
   }
 }
 
-function initial(data: Data): State {
+function initial(data: Data, profile: string): State {
+  const key = revisionKey(profile);
   try {
     const preference = localStorage.getItem(key);
     if (preference === "off") return { mode: "off" };
-    if (preference !== null || (isBlank(data) && !data.name)) {
+    if (profile || preference !== null || (isBlank(data) && !data.name)) {
       return { mode: "checking" };
     }
   } catch { /* Browser storage is unavailable. */ }
   return { mode: "off" };
 }
 
-export function useBackup(data: Data, restore: (data: Data, fromCloud: boolean) => void, storageError: boolean) {
-  const [state, set] = useState<State>(() => storageError ? { mode: "off" } : initial(data));
+export function useBackup(data: Data, restore: (data: Data, fromCloud: boolean) => void, storageError: boolean, profile: string) {
+  const key = revisionKey(profile);
+  const [state, set] = useState<State>(() => storageError ? { mode: "off" } : initial(data, profile));
   const onRestore = useEffectEvent(restore);
   // Keep an in-flight write stable. Later edits are queued against its returned revision.
   const current = state.mode === "saving" && state.saved ? state.saved : data;
@@ -96,7 +100,7 @@ export function useBackup(data: Data, restore: (data: Data, fromCloud: boolean) 
               return;
             }
           }
-          const parsed = snapshot.safeParse(await backupRequest());
+          const parsed = snapshot.safeParse(await backupRequest(profile));
           if (!parsed.success) throw new Error("invalid");
           const remote = parsed.data;
           if (!active) return;
@@ -117,7 +121,7 @@ export function useBackup(data: Data, restore: (data: Data, fromCloud: boolean) 
           set({ mode: "saving", revision: state.revision, saved: current });
         } else if (state.mode === "saving" || state.mode === "deleting") {
           const removing = state.mode === "deleting";
-          const result = await backupRequest({ data: removing ? null : workspaceSchema.parse(current), revision: state.revision });
+          const result = await backupRequest(profile, { data: removing ? null : workspaceSchema.parse(current), revision: state.revision });
           if (!active) return;
           if (removing) {
             localStorage.setItem(key, "off");
@@ -142,7 +146,7 @@ export function useBackup(data: Data, restore: (data: Data, fromCloud: boolean) 
     }
     const timer = window.setTimeout(sync, state.mode === "saved" ? 70 : 0);
     return () => { active = false; window.clearTimeout(timer); window.clearTimeout(retryTimer); };
-  }, [state, current]);
+  }, [state, current, key, profile]);
 
   useEffect(() => {
     if (state.mode !== "error" || !state.temporary) return;

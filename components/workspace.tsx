@@ -9,27 +9,31 @@ import { LoadingWorkspace } from "./loading";
 import { Sidebar, MobileNav } from "./navigation";
 import { WorkspaceDialog } from "./dialogs";
 import { Content } from "./content";
-import { Context, type NoteReference } from "./context";
-import { useBackup, workspaceSchema } from "./backup";
+import { Context, type NoteReference, type Profile, type Profiles } from "./context";
+import { revisionKey, useBackup, workspaceSchema } from "./backup";
 
-const key = "mira.workspace.v1";
+const workspaceKey = (id: string) => "mira.workspace.v1" + (id && "." + id);
+const directory = "mira.profiles.v1";
 const subscribe = () => () => {};
 const client = () => true;
 const server = () => false;
-function readData() {
+function readData(id: string) {
+  const key = workspaceKey(id);
   const empty: Data = { name: "", dark: false, tasks: [], projects: [], notes: [] };
   try {
     const raw = localStorage.getItem(key);
     const data = raw ? workspaceSchema.parse(JSON.parse(raw)) : empty;
-    const offline = localStorage.getItem("mira.backup.revision") === "off" || (data.name && !localStorage.getItem("mira.backup.revision"));
+    const offline = localStorage.getItem(revisionKey(id)) === "off" || (data.name && !localStorage.getItem(revisionKey(id)));
     return { data: offline ? initialiseWorkspace(data, dateKey(new Date())) : data, error: false };
   } catch {
     return { data: empty, error: true };
   }
 }
 
-function CurrentWorkspace() {
-  const [start] = useState(readData);
+function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
+  const id = profiles.current.id;
+  const key = workspaceKey(id);
+  const [start] = useState(() => readData(id));
   const [data, setData] = useState(start.data);
   const [compact, setCompact] = useState(false);
   const [editor, open] = useState<Editor | null>(null);
@@ -37,12 +41,17 @@ function CurrentWorkspace() {
     setData(restored);
     open(null);
     if (fromCloud) toast.success("Workspace restored");
-  }, start.error);
+  }, start.error, id);
   const [now, setNow] = useState(() => new Date());
   const today = dateKey(now);
   const [screen, setScreen] = useState<Screen>("Home");
   const [projectId, setProjectId] = useState("");
-  const [draft, setDraft] = useState("");
+  const [draft, writeDraft] = useState("");
+  const [attachment, attach] = useState("");
+  function setDraft(value: string) {
+    writeDraft(value);
+    if (!value) attach("");
+  }
   const [reference, setAnchor] = useState<NoteReference>();
   const clock = timeKey(now);
   const project = data.projects.find(p => p.id === projectId);
@@ -73,7 +82,7 @@ function CurrentWorkspace() {
     } catch {
       toast.error("Browser storage unavailable. Changes will only last in this tab.", { id: "storage", duration: Infinity });
     }
-  }, [data, start.error]);
+  }, [data, start.error, key]);
 
   const navigate = useCallback((next: Screen, id = "") => {
     setScreen(next);
@@ -112,8 +121,8 @@ function CurrentWorkspace() {
 
   return <Context.Provider value={{
     data, update: setData, today, clock, screen, project, open, navigate, editProject, deleteTask,
-    editTask: task => open({ kind: "task", task }), createTask, viewNote: note => open({ kind: "note", note }),
-    draft, setDraft, reference, setAnchor, compact, setCompact, backup,
+    editTask: (task, editing) => open({ kind: "task", task, editing }), createTask, viewNote: note => open({ kind: "note", note }),
+    profiles, attachment, attach, draft, setDraft, reference, setAnchor, compact, setCompact, backup,
   }}>
     <MotionConfig reducedMotion="user">
       <div className={"shell" + (compact ? " compact" : "")}>
@@ -132,7 +141,42 @@ function CurrentWorkspace() {
   </Context.Provider>;
 }
 
+function readDirectory() {
+  const empty = { active: "", others: [] as Profile[] };
+  try {
+    const stored = JSON.parse(localStorage.getItem(directory) || "null");
+    if (!Array.isArray(stored?.others)) return empty;
+    const others: Profile[] = stored.others.filter((p: Profile) => /^[a-f0-9]{32}$/.test(p?.id) && typeof p.name === "string");
+    return { active: others.find(p => p.id === stored.active)?.id || "", others };
+  } catch { return empty; }
+}
+
+function ProfileWorkspace() {
+  const [state, set] = useState(readDirectory);
+  const [primary] = useState(() => ({ id: "", name: readData("").data.name || "Divin Daniel" }));
+  const list = [primary, ...state.others];
+  const current = list.find(p => p.id === state.active) || primary;
+
+  function switchTo(name: string, dark: boolean) {
+    const existing = list.find(p => p.name.toLowerCase() === name.toLowerCase());
+    const next = existing ?? { id: recordId().replaceAll("-", ""), name };
+    try {
+      if (!existing) {
+        const fresh: Data = { starter: "cleared", name, dark, notes: [], tasks: [], projects: [] };
+        localStorage.setItem(workspaceKey(next.id), JSON.stringify(fresh));
+        if (localStorage.getItem(revisionKey(current.id)) === "off") localStorage.setItem(revisionKey(next.id), "off");
+      }
+      const value = { active: next.id, others: existing ? state.others : [...state.others, next] };
+      localStorage.setItem(directory, JSON.stringify(value));
+      toast.dismiss();
+      set(value);
+    } catch { toast.error("This browser couldn’t save the profile. Free up some space and try again."); }
+  }
+
+  return <CurrentWorkspace key={current.id} profiles={{ current, list, switchTo }}/>;
+}
+
 export default function Workspace() {
   const mounted = useSyncExternalStore(subscribe, client, server);
-  return mounted ? <CurrentWorkspace/> : <LoadingWorkspace/>;
+  return mounted ? <ProfileWorkspace/> : <LoadingWorkspace/>;
 }

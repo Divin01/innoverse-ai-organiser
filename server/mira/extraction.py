@@ -8,8 +8,10 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .intent import VERBS
 from .meeting import (
+    HEADER,
     OPEN_REQUEST,
     SPEECH,
+    actor_in,
     attribute,
     candidates,
     get_turns,
@@ -317,12 +319,17 @@ def revise(draft: Extraction, audit: Audit | MeetingReview) -> Extraction:
 
 def project_name(text: str, proposed: str | None) -> str:
     """Suggest only. The user must confirm project creation or linking."""
+    group = re.match(
+        r"(?i)^WhatsApp Group:\s*(Project [\w &'-]{1,32}?)(?:\s+[–—-]\s+|\n|$)", text
+    )
+    if group:
+        return group[1].strip()
     explicit = re.findall(
         r"(?im)^project\s*[:=-]\s*([^\n,;.!?]{1,40})(?=$|[,;.!?])", text
     )
     if explicit:
         names = {name.strip() for name in explicit}
-        return next(iter(names)) if len(names) == 1 else ""
+        return proposed if len(names) == 1 and proposed in names else ""
     heading = re.fullmatch(
         rf"(?i)(?:(?:quick|team|weekly|project) )?(?:sync|standup|catch[- ]?up|review|meeting) *[—–:|-] *([^()!?,;]{{2,40}}?) +\({DATED}\)",
         text.partition("\n")[0].strip(),
@@ -400,6 +407,25 @@ def contextual_evidence(task: Action, text: str) -> tuple[str, str]:
         return quote, owner
     position = text.index(quote)
     prefix = text[max(0, position - 110) : position]
+    # A turn can contain two commitments with different clocks. Narrow a
+    # multi-sentence citation only when one sentence uniquely matches the task.
+    parts = re.split(r"(?<=[.!?])\s+", quote)
+    if len(parts) > 1:
+        terms = set(re.findall(r"\w{4,}", task.title.casefold())) - {
+            "with",
+            "from",
+            "that",
+            "this",
+        }
+        matches = [
+            p for p in parts if terms.intersection(re.findall(r"\w{4,}", p.casefold()))
+        ]
+        if len(matches) == 1 and (
+            not task.due or task.due.casefold() in matches[0].casefold()
+        ):
+            quote = matches[0]
+            position = text.index(quote, position)
+            prefix = text[max(0, position - 110) : position]
     # Extend only a quoted timing suffix, and only within this same phrase.
     if task.due and quote.casefold().endswith(task.due.casefold()):
         start = position + len(quote) - len(task.due)
@@ -439,20 +465,42 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
         if len(excerpt) > 900:
             raise InvalidDraft()
         owner, turn, unclear = attribute(note.text, excerpt, owner, turns)
-        if task.uncertain in {"owner", "both"}:
+        body = HEADER.sub("", excerpt).strip()
+        changed = turn and relaxed_deadline(
+            note.text, turn, task.title + " " + body, excerpt
+        )
+        direct = (
+            owner
+            and not unclear
+            and (
+                (turn and turn.speaker == owner and SPEECH.search(body))
+                or actor_in(body) == owner
+            )
+        )
+        if task.uncertain in {"owner", "both"} and not (direct and not changed):
             owner, unclear = "", True
-        if OPEN_REQUEST.search(excerpt) and not SPEECH.search(excerpt):
+        if OPEN_REQUEST.search(excerpt) and not SPEECH.search(body):
             owner, unclear = "", False
         if unclear:
             checks.append("Confirm who owns this task.")
         due = ""
         clock = None
-        if task.uncertain in {"date", "both"} or (
-            task.due and turn and relaxed_deadline(note.text, turn, task.title, excerpt)
+        timings = [m[0] for m in TIMING.finditer(body)]
+        # Re-read the literal clause before asking. Never choose between two
+        # dates by proximity, or silently replace a fabricated timing string.
+        single = len(timings) == 1 and not re.search(
+            r"(?i)\b(?:maybe|instead of|tentative|either|might|unsure|no rush|not confirmed|last|since|originally|yesterday)\b",
+            body,
+        )
+        phrase = task.due or (timings[0] if single and turn else None)
+        if phrase:
+            due, clock = resolve_due(phrase, excerpt, note.date, note.time)
+        if (changed and phrase) or (
+            task.uncertain in {"date", "both"} and not (single and due and turn)
         ):
+            due, clock = "", None
             checks.append("The timing is unclear or changed. Confirm the deadline.")
-        elif task.due:
-            due, clock = resolve_due(task.due, excerpt, note.date, note.time)
+        elif phrase:
             if clock and not due:
                 checks.append("Choose a date for this time or clear the time.")
             elif not due:
@@ -472,7 +520,8 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
                 or re.search(r"(?i)\b(?:urgent|critical|asap|blocker)\b", excerpt)
             )
             and not re.search(
-                r"(?i)\b(?:unassigned|no owner|whenever|no hard date)\b", excerpt
+                r"(?i)\b(?:unassigned|no owner|whenever|no hard date|leave (?:it|that) open)\b",
+                excerpt,
             )
         ):
             ask.append("owner")

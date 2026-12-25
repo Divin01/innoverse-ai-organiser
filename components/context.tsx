@@ -4,7 +4,17 @@ import type { Data, Editor, Note, Project, Screen, Task } from "@/lib/organiser"
 
 export type NoteReference = { date: string; time: string };
 
+export type Profile = { id: string; name: string };
+export type Profiles = {
+  current: Profile;
+  list: Profile[];
+  switchTo: (name: string, dark: boolean) => void;
+};
+
 type WorkspaceState = {
+  profiles: Profiles;
+  attachment: string;
+  attach: (name: string) => void;
   backup: ReturnType<typeof import("./backup").useBackup>;
   data: Data;
   update: (fn: (current: Data) => Data) => void;
@@ -14,7 +24,7 @@ type WorkspaceState = {
   project?: Project;
   open: Dispatch<SetStateAction<Editor | null>>;
   navigate: (screen: Screen, projectId?: string) => void;
-  editTask: (task: Task) => void;
+  editTask: (task: Task, editing?: boolean) => void;
   viewNote: (note: Note) => void;
   deleteTask: (task: Task) => void;
   editProject: (project?: Project) => void;
