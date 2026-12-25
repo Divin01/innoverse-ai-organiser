@@ -3,6 +3,7 @@ import { Check, FileText, Flag, FolderPlus, Plus, Sparkles, Trash2, X } from "lu
 import { toast } from "sonner";
 import { colours, newTask, projectSuggestion, recordId, saveReview, type Editor, type Note, type Project, type Task } from "@/lib/organiser";
 import { useWorkspace } from "./context";
+import { KeyPoints, SourceQuote } from "./note-reader";
 import { TaskList } from "./lists";
 import { IconButton, ProjectSelect } from "./ui";
 
@@ -40,7 +41,7 @@ export function TaskEditor({ task }: { task: Task }) {
     </button>
     {note && <div>
       <button type="button" className="source" onClick={() => viewNote(note)}><FileText size={16}/>Source · {note.title}</button>
-      {task.excerpt && <blockquote>{task.excerpt}</blockquote>}
+      <SourceQuote task={task}/>
     </div>}
     </div>
     <Footer save={exists ? "Save changes" : "Add task"} disabled={!form.title.trim()}>
@@ -153,26 +154,24 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
       <span>{duplicate ? "Will link to the existing project." : "Creates this project when you save."}</span>
       <button type="button" className="small-link" onClick={() => propose(undefined)}>Undo</button></div>}
     <label>Summary<textarea rows={3} value={form.summary} onChange={e => set({ ...form, summary: e.target.value })}/></label>
-    {!!form.highlights?.length && <div className="highlights">
-      <h3>Key points</h3>
-      <ul>{form.highlights.map(quote => <li key={quote}>{quote}</li>)}</ul>
-    </div>}
+    <KeyPoints note={form}/>
     <details><summary>Original note</summary><p className="original">{form.text}</p></details>
     </div>
     <div className="note-actions">
     <div className="section-heading"><h3>Action items {review && <span>({tasks.length})</span>}</h3>
       <button className="small-link push" type="button" onClick={add}><Plus size={15}/>Add task</button>
     </div>
+    {review && <datalist id="meeting-owners">{Array.from(new Set(tasks.flatMap(t => [t.speaker, t.owner]).filter(Boolean))).map(name => <option key={name} value={name}/>)}</datalist>}
     {review ? tasks.map((t, i) => <div key={t.id} className="action-draft">
       <div className="action-title"><input aria-label={"Task " + (i + 1)} maxLength={300} placeholder="Describe the task" value={t.title} required onChange={e => changeTask(t.id, { title: e.target.value })}/>
         <IconButton icon={Flag} size={16} className="priority" label={"Pin task " + (i + 1) + " to Today"} aria-pressed={t.pinned} onClick={() => changeTask(t.id, { pinned: !t.pinned })}/>
         <IconButton label={"Remove task " + (i + 1)} icon={X} onClick={() => setTasks(tasks.filter(other => t.id !== other.id))}/>
       </div>
       <div className="form-row">
-        <label>Owner<input maxLength={80} placeholder="Unassigned" value={t.owner} onChange={e => changeTask(t.id, { owner: e.target.value })}/></label>
+        <label>Owner<input maxLength={80} placeholder="Unassigned" list="meeting-owners" value={t.owner} onChange={e => changeTask(t.id, { owner: e.target.value })}/></label>
         <label>Due date<input type="date" value={t.date} onChange={e => changeTask(t.id, { date: e.target.value })}/></label>
       </div>
-      {t.excerpt && <blockquote>{t.excerpt}</blockquote>}
+      <SourceQuote task={t}/>
       {review.checks?.[t.id] && <p className="draft-check">{review.checks[t.id]}</p>}
     </div>) : <TaskList tasks={related}/>}
     {!(review ? tasks : related).length && <p className="subtle">No action items. You can save the note on its own.</p>}

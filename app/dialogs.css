@@ -126,3 +126,14 @@
   .reader .form-fields { gap: 16px }
   .reader h4 span { flex-shrink: 0 }
 }
+.reader-highlights h4 { display: flex; align-items: center; gap: 7px; margin: 0 0 6px }
+.reader-highlights details + details, .reader-highlights details + ul { border-top: 1px solid var(--line); margin-top: 9px; padding-top: 9px }
+.insight summary { font-size: 14px; line-height: 1.55; color: var(--body); font-weight: 500; overflow-wrap: anywhere }
+.insight summary::marker { color: var(--accent-ink) }
+.insight summary span { display: inline-block; padding: 1px 7px; margin-right: 6px; color: var(--accent-ink); font-size: 12px; border-radius: 6px; font-weight: 655; background: var(--paper) }
+.insight summary span[data-kind="Risk"] { color: var(--danger) }
+.insight blockquote { font-size: 13.5px; margin-top: 7px; border-color: var(--faint) }
+.quote-label { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--body); font-weight: 620; margin-bottom: 4px }
+.quote-label time, .reader-tasks time { font-variant-numeric: tabular-nums; color: var(--accent-ink); font-weight: 600 }
+.reader-tasks time { margin-right: 4px }
+.reader .form-fields:focus { outline: none }

@@ -75,12 +75,12 @@ function NoteCard({ note }: { note: Note }) {
   const { data, today, viewNote, update } = useWorkspace();
   const count = data.tasks.filter(t => t.noteId === note.id).length;
   function remove() {
-    const sources = new Map(data.tasks.filter(t => t.noteId === note.id).map(t => [t.id, t.excerpt]));
+    const sources = new Map(data.tasks.filter(t => t.noteId === note.id).map(t => [t.id, { excerpt: t.excerpt, speaker: t.speaker, timestamp: t.timestamp }]));
     update(d => ({ ...d, notes: d.notes.filter(n => n.id !== note.id),
-      tasks: d.tasks.map(t => t.noteId === note.id ? { ...t, noteId: undefined, excerpt: undefined } : t) }));
+      tasks: d.tasks.map(t => t.noteId === note.id ? { ...t, noteId: undefined, excerpt: undefined, speaker: undefined, timestamp: undefined } : t) }));
     toast("Note deleted. Tasks kept.", { action: { label: "Undo", onClick: () => update(d => ({
       ...d, notes: [note, ...d.notes],
-      tasks: d.tasks.map(t => sources.has(t.id) ? { ...t, noteId: note.id, excerpt: sources.get(t.id) } : t),
+      tasks: d.tasks.map(t => sources.has(t.id) ? { ...t, noteId: note.id, ...sources.get(t.id) } : t),
     })) } });
   }
   return <article className="note-card" data-colour={note.colour}>

@@ -7,6 +7,7 @@ type Review = Extract<Editor, { kind: "review" }>;
 const item = z.object({
   title: z.string().trim().min(1).max(300),
   excerpt: z.string().min(1).max(900),
+  speaker: z.string().max(80).optional(), timestamp: z.string().max(12).optional(),
   owner: z.string().max(80),
   date: z.union([z.iso.date(), z.literal("")]),
   check: z.string().max(240),
@@ -17,12 +18,15 @@ const result = z.object({
   tasks: z.array(item).max(60),
   mode: z.enum(["extractive", "cloud"]).optional(),
   project: z.string().max(40).optional(),
+  insights: z.array(z.object({ kind: z.enum(["Decision", "Priority", "Risk", "Open question"]),
+    text: z.string().min(1).max(200), excerpt: z.string().min(1).max(400) })).max(6).optional(),
   highlights: z.array(z.string().min(1).max(220)).max(3).default([]),
 });
 const event = z.discriminatedUnion("type", [
   z.object({ type: z.literal("reading") }),
   z.object({ type: z.literal("actions"), summary: z.string().max(900), count: z.number().int().min(0).max(60) }),
   z.object({ type: z.literal("checking") }),
+  z.object({ type: z.literal("reconciling") }),
   z.object({ type: z.literal("retry") }),
   z.object({ type: z.literal("result"), draft: result }),
   z.object({ type: z.literal("error"), code: z.string() }),
@@ -33,10 +37,11 @@ function review(request: RequestDraft, draft: z.infer<typeof result>): Review {
   const { text, date, projectId, fromHome } = request;
   const note: Note = { id: recordId(), title: draft.title, summary: draft.summary, text, date, projectId, colour: "violet" };
   note.highlights = draft.highlights.filter(quote => text.includes(quote));
+  note.insights = draft.insights?.filter(item => text.includes(item.excerpt));
   const checks: Record<string, string> = {};
-  const tasks = draft.tasks.map(({ title, date, owner, excerpt, check }) => {
+  const tasks = draft.tasks.map(({ title, date, owner, excerpt, check, timestamp, speaker }) => {
     if (!text.includes(excerpt)) throw new Error("invalid");
-    const task = { ...newTask(projectId, date), title, owner, excerpt, noteId: note.id };
+    const task = { ...newTask(projectId, date), title, owner, excerpt, timestamp, speaker, noteId: note.id };
     if (check) checks[task.id] = check;
     return task;
   });

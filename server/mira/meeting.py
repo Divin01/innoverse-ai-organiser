@@ -165,10 +165,8 @@ def actor_in(phrase: str) -> str:
         hits = []
         for match in pattern.finditer(phrase):
             actor = match["actor"].strip(".")
-            if (
-                actor.casefold() in NON_NAMES
-                or re.search(r"(?i)\b(?:and|or|to|for|cc)\s+$", phrase[: match.start()])
-                and not phrase[: match.start()].lower().endswith("and ")
+            if actor.casefold() in NON_NAMES or re.search(
+                r"(?i)\b(?:or|to|for|cc)\s+$", phrase[: match.start()]
             ):
                 continue
             hits.append(actor)
@@ -189,6 +187,17 @@ def attribute(
         ].strip()
     explicit = actor_in(phrase)
     first = SPEECH.search(phrase)
+    if not first and turn and not explicit:
+        # A clipped continuation such as "and email the team" may share
+        # the actor of the same sentence, never an earlier speaker turn.
+        prefix = text[turn.body : text.index(quote)]
+        same_sentence = re.split(r"[.!?\n]", prefix)[-1]
+        if (
+            re.search(r"(?i)\b(and|then|also)\s*$", same_sentence)
+            and SPEECH.search(same_sentence)
+            and not actor_in(same_sentence)
+        ):
+            return turn.speaker, turn, not turn.speaker
     if turn and first and not explicit:
         if not turn.speaker or re.search(
             r"(?i)\b(?:he|she|they) said\b", phrase[: first.start()]
@@ -201,6 +210,11 @@ def attribute(
             turn,
             bool(owner and canonical(owner, turns) != turn.speaker),
         )
+    if explicit and first and turn:
+        if owner and canonical(owner, turns) == turn.speaker:
+            return turn.speaker, turn, False
+        if not owner:
+            return "", turn, True
     if explicit and (not owner or explicit.casefold() == owner.casefold() or not first):
         resolved = canonical(explicit, turns)
         return (
@@ -269,3 +283,35 @@ def candidates(text: str, turns: list[Turn]):
             ):
                 continue
             yield source, line
+
+
+def relaxed_deadline(text: str, turn: Turn, title: str, excerpt: str) -> bool:
+    """Require both timing language and the same topic in a later passage."""
+    ignored = set(VERBS.split("|")) | {
+        "today",
+        "tonight",
+        "tomorrow",
+        "will",
+        "should",
+        "their",
+        "this",
+        "that",
+        "before",
+        "after",
+        "from",
+        "have",
+        "with",
+        "group",
+        "team",
+    }
+    terms = set(re.findall(r"[^\W\d_]{4,}", title.casefold())) - ignored
+    if not terms:
+        return False
+    after = text[text.find(excerpt, turn.start) + len(excerpt) :]
+    for passage in re.split(r"\n+|(?<=[.!?])\s+", after):
+        if re.search(
+            r"(?i)\b(no rush|take (?:all )?your time|not confirmed|haven['’]t confirmed|deadline (?:has )?changed|new deadline|instead of|moved to|as soon as possible|can we .+ before|not due|deadline is unclear)\b",
+            passage,
+        ) and terms.intersection(re.findall(r"[^\W\d_]{4,}", passage.casefold())):
+            return True
+    return False

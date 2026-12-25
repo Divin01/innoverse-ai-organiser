@@ -47,7 +47,7 @@ def fallback(note: NoteInput) -> dict:
                         body = body[match.end() :].strip()
                     break
         body = re.sub(
-            r"(?i)^(?:(?:try to|just|please|to|can you|could you|would you)\s+)+",
+            r"(?i)^(?:(?:try to|just|please|to|really|can you|could you|would you)\s+)+",
             "",
             body,
         )
@@ -56,11 +56,15 @@ def fallback(note: NoteInput) -> dict:
             body,
         ):
             continue
-        body = re.split(r"(?i)\s+(?:because|so that|and then|if you)\b", body, 1)[
-            0
-        ].strip()
+        body = re.split(
+            r"(?i)\s+(?:because|so that|and then|if you)\b", body, maxsplit=1
+        )[0].strip()
         if turns and (
             len(body.split()) > 14
+            or re.search(
+                r"(?i)(?:^\w+ (?:for|a lot of|also$)|\b(?:those|these|what['’]s|a group call|the link$|any update)\b)",
+                body,
+            )
             or re.search(
                 r"(?i)\b(?:something|everything|all of this|it|them|thing|these things|think|whatever|also$|have to check)\b",
                 body,
@@ -92,7 +96,7 @@ def fallback(note: NoteInput) -> dict:
         seen.add(key)
         actions.append(
             Action(
-                title=title[0].upper() + title[1:],
+                title=(title[0].upper() + title[1:]).replace(" also the ", " the "),
                 excerpt=source,
                 owner=owner or None,
                 due=due[0] if due else None,

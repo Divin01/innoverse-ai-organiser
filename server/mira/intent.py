@@ -11,7 +11,7 @@ VERBS = (
     r"finalise|finalize|pay|remind|sign|make|document|outline|revise|send out|report"
 )
 FIRST = r"\b(?:i(?:['’]ll| will| shall| need to| have to| must| agree to|(?:['’]m| am) (?:going to|gonna|taking|sending|doing))|let me)\b"
-GROUP = r"\b(?:we (?:need to|must|have to|will)|we['’]ll|everyone (?:must|needs to|has to)|each (?:of us|person)|everybody has to)\b"
+GROUP = r"\b(?:we (?:need to|must|have to|will|agreed to)|we['’]ll|everyone (?:must|needs to|has to)|each (?:of us|person)|everybody has to)\b"
 HEDGE = r"\b(?:possibly|maybe|might|could be|tentative|perhaps|assuming|hypothetically|if we|for example|let['’]s say|suppose)\b"
 NEGATED = r"\b(?:cancel\w*|never|already|no longer|don['’]t|won['’]t|do not|didn['’]t|cannot|can['’]t|completed|finished|instead of|not needed)\b"
 PATTERNS = {

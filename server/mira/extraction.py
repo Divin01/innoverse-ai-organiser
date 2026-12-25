@@ -6,7 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from .meeting import attribute, get_turns
+from .intent import VERBS
+from .meeting import attribute, candidates, get_turns, relaxed_deadline
 
 
 class Schema(BaseModel):
@@ -65,6 +66,18 @@ class Audit(Schema):
         max_length=3,
         description="Important decisions, risks or priorities. Each must be one SHORT exact contiguous quote.",
     )
+
+
+class Insight(Schema):
+    kind: Literal["Decision", "Priority", "Risk", "Open question"]
+    text: str = Field(min_length=1, max_length=200)
+    excerpt: str = Field(min_length=1, max_length=400)
+
+
+class MeetingReview(Schema):
+    revisions: list[Revision] = Field(max_length=60)
+    missed: list[Action] = Field(max_length=60)
+    insights: list[Insight] = Field(max_length=6)
 
 
 class InvalidDraft(Exception):
@@ -129,9 +142,86 @@ def uncovered_requests(text: str, existing: list[Action]) -> list[Action]:
     return result
 
 
-def apply_audit(
-    draft: Extraction, audit: Audit, note: NoteInput, *, recover: bool = True
-) -> dict:
+def uncovered_promises(text: str, existing: list[Action]) -> list[Action]:
+    """Backstop for crisp spoken commitments, including a second verb in one turn."""
+    turns = get_turns(text)
+    found: list[Action] = []
+    if not turns:
+        return found
+    # Never resurrect work when the conversation includes a potential cancellation.
+    if re.search(
+        r"(?i)\b(?:cancel\w*|disregard|instead|no longer|already (?:sent|done|booked|completed)|taken over|scrap\w*|won['’]t|don['’]t need)\b",
+        text,
+    ):
+        return found
+    for excerpt, line in candidates(text, turns):
+        match = re.match(
+            r"(?i)^(?:yes,?\s+)?(?:i(?:['’]ll| will| must| need to)|we agreed to)\s+(.+)$",
+            line,
+        )
+        if not match or len(line) > 155 or text.count(excerpt) != 1:
+            continue
+        parts = re.split(rf"(?i)\s+and(?: then)?\s+(?=(?:{VERBS})\b)", match[1])
+        subject = ""
+        for part in parts:
+            part = part.strip(". !,")
+            if not re.match(rf"(?i)^(?:{VERBS})\s+\w", part):
+                continue
+            timing = re.search(
+                r"(?i)\s+(?:(?:by|on)\s+)?(today|tomorrow|tonight|next week|\w+day|\d{4}-\d{2}-\d{2})$",
+                part,
+            )
+            title = part[: timing.start()] if timing else part
+            if subject and len(subject.split()) <= 5:
+                title = re.sub(
+                    r"(?i)\bit\b", lambda _, noun=subject: noun, title, count=1
+                )
+            verb, _, obj = title.partition(" ")
+            subject = obj
+            if len(obj) < 4 or re.search(
+                r"(?i)\b(it|them|everything|anything|that|this|those|something|all|now|because|maybe|if)\b",
+                obj,
+            ):
+                continue
+            terms = set(re.findall(r"[^\W\d_]{4,}", obj.casefold())) - {
+                "from",
+                "with",
+                "also",
+                "into",
+                "then",
+                "group",
+            }
+            if not terms:
+                continue
+            related = [
+                t
+                for t in existing + found
+                if any(term in t.title.casefold() for term in terms)
+            ]
+            if any(verb.casefold() in t.title.casefold() for t in related):
+                continue
+            if related and len(parts) == 1:
+                continue
+            if any(
+                part.casefold() in t.excerpt.casefold()
+                and (len(parts) == 1 or verb.casefold() in t.title.casefold())
+                for t in existing + found
+            ):
+                continue
+            if len(existing) + len(found) == 60:
+                return found
+            found.append(
+                Action(
+                    title=title[0].upper() + title[1:],
+                    owner=None,
+                    due=timing[1] if timing else None,
+                    excerpt=excerpt,
+                )
+            )
+    return found
+
+
+def revise(draft: Extraction, audit: Audit | MeetingReview) -> Extraction:
     changes = {edit.index: edit.replacement for edit in audit.revisions}
     if len(changes) != len(audit.revisions) or any(
         i < 0 or i >= len(draft.tasks) for i in changes
@@ -139,21 +229,43 @@ def apply_audit(
         raise InvalidDraft()
     revised = [changes.get(i, task) for i, task in enumerate(draft.tasks)]
     tasks = [t for t in revised if t] + audit.missed
-    recovered = (
-        []
-        if not recover or get_turns(note.text)
-        else uncovered_requests(note.text, tasks)
-    )
+    return Extraction(title=draft.title, summary=draft.summary, tasks=tasks)
+
+
+def apply_audit(
+    draft: Extraction,
+    audit: Audit,
+    note: NoteInput,
+    *,
+    recover: bool = True,
+    meeting: MeetingReview | None = None,
+) -> dict:
+    corrected = revise(draft, audit)
+    if meeting:
+        corrected = revise(corrected, meeting)
+    tasks = corrected.tasks
+    recovered = []
+    if recover:
+        if get_turns(note.text):
+            recovered = uncovered_promises(note.text, tasks)
+        else:
+            recovered = uncovered_requests(note.text, tasks)
     tasks.extend(recovered)
     tasks.sort(key=lambda t: note.text.find(t.excerpt))
     result = verified(
         Extraction(title=draft.title, summary=draft.summary, tasks=tasks), note
     )
     for task in result["tasks"]:
-        if any(t.excerpt == task["excerpt"] for t in recovered):
+        if any(
+            t.excerpt == task["excerpt"] and t.title == task["title"] for t in recovered
+        ):
             task["check"] = (
                 "Check this additional request against the source. " + task["check"]
             )
+    if meeting:
+        result["insights"] = [
+            item.model_dump() for item in meeting.insights if item.excerpt in note.text
+        ]
     result["project"] = (
         audit.project if audit.project and audit.project in note.text else ""
     )
@@ -278,7 +390,9 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
         if unclear:
             checks.append("Confirm who owns this task.")
         due = ""
-        if task.uncertain in {"date", "both"}:
+        if task.uncertain in {"date", "both"} or (
+            task.due and turn and relaxed_deadline(note.text, turn, task.title, excerpt)
+        ):
             checks.append("The timing is unclear or changed. Confirm the deadline.")
         elif task.due:
             if task.due.casefold() in task.excerpt.casefold():
