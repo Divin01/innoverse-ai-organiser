@@ -43,7 +43,6 @@
 .form input:not([type=checkbox]):focus, .form :is(select,textarea):focus, .search-field:focus-within { outline: none; border-color: #9678fc; box-shadow: 0 0 0 3px #8455fc12 }
 .form-row { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 13px }
 .form-row.schedule-fields { grid-template-columns: minmax(0,1fr) minmax(145px,.78fr) minmax(122px,.62fr); gap: 10px }
-.schedule-fields input:is([type=date],[type=time]) { padding-inline: 8px }
 .task .form-fields, .note-fields, .action-draft { container-type: inline-size }
 @container (max-width: 398px) {
   .form-row.schedule-fields { grid-template-columns: minmax(0,1.2fr) minmax(0,1fr); gap: 9px }
@@ -55,7 +54,7 @@
 .form-footer { display: flex; flex-shrink: 0; align-items: center; gap: 9px; padding: 17px var(--dialog-padding) var(--dialog-padding); border-top: 1px solid var(--line); background: var(--paper) }
 .pin-button, .source { align-self: flex-start; background: var(--subtle); color: var(--body); padding: 8px 12px; font-weight: 550 }
 .source { white-space: normal; overflow-wrap: anywhere }
-.pin-button[aria-pressed=true] svg:first-child { fill: #ef8151; color: #ef8151 }
+.pin-button[aria-pressed=true] svg:first-child { fill: var(--accent-ink); color: var(--accent-ink) }
 .select-wrap { position: relative; display: block }
 .select-wrap select { appearance: none; padding-right: 35px }
 .select-wrap svg { position: absolute; right: 11px; top: 14px; pointer-events: none }

@@ -41,7 +41,7 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
     setData(restored);
     open(null);
     if (fromCloud) toast.success("Workspace restored");
-  }, start.error, id);
+  }, start.error, id, profiles.discover);
   const [now, setNow] = useState(() => new Date());
   const today = dateKey(now);
   const [screen, setScreen] = useState<Screen>("Home");
@@ -157,23 +157,36 @@ function ProfileWorkspace() {
   const list = [primary, ...state.others];
   const current = list.find(p => p.id === state.active) || primary;
 
-  function switchTo(name: string, dark: boolean) {
-    const existing = list.find(p => p.name.toLowerCase() === name.toLowerCase());
-    const next = existing ?? { id: recordId().replaceAll("-", ""), name };
+  function remember(active: string, others: Profile[]) {
+    const value = { active, others };
+    localStorage.setItem(directory, JSON.stringify(value));
+    set(value);
+  }
+
+  function discover(found: Profile[]) {
+    const additions = found.filter(p => !list.some(item => item.id === p.id));
+    if (additions.length) remember(current.id, [...state.others, ...additions]);
+  }
+
+  function switchTo(id: string) {
+    if (current.id === id || !list.some(p => p.id === id)) return;
+    const local = readDirectory();
+    remember(id, [...state.others, ...local.others.filter(p => !list.some(item => item.id === p.id))]);
+    toast.dismiss();
+  }
+
+  function create(name: string, dark: boolean) {
+    const id = recordId().replaceAll("-", "");
     try {
-      if (!existing) {
-        const fresh: Data = { starter: "cleared", name, dark, notes: [], tasks: [], projects: [] };
-        localStorage.setItem(workspaceKey(next.id), JSON.stringify(fresh));
-        if (localStorage.getItem(revisionKey(current.id)) === "off") localStorage.setItem(revisionKey(next.id), "off");
-      }
-      const value = { active: next.id, others: existing ? state.others : [...state.others, next] };
-      localStorage.setItem(directory, JSON.stringify(value));
+      const fresh: Data = { starter: "cleared", name, dark, notes: [], tasks: [], projects: [] };
+      localStorage.setItem(workspaceKey(id), JSON.stringify(fresh));
+      const others = readDirectory().others;
+      remember(id, [...others, { id, name }]);
       toast.dismiss();
-      set(value);
     } catch { toast.error("This browser couldn’t save the profile. Free up some space and try again."); }
   }
 
-  return <CurrentWorkspace key={current.id} profiles={{ current, list, switchTo }}/>;
+  return <CurrentWorkspace key={current.id} profiles={{ current, list, create, switchTo, discover }}/>;
 }
 
 export default function Workspace() {

@@ -1,5 +1,5 @@
 import * as Dialog from "@radix-ui/react-dialog";
-import { Bell, CheckCircle2, ChevronRight, FileText, Folder, Search, X } from "lucide-react";
+import { ArrowUpRight, Bell, Database, Moon, Plus, CheckCircle2, ChevronRight, FileText, Folder, Search, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { addExamples, clearWorkspace, compareDue, initialiseWorkspace, isBlank, isOverdue, relative, withTime, type Editor } from "@/lib/organiser";
@@ -32,33 +32,64 @@ function SearchBox() {
   </>;
 }
 
+function Credit() {
+  return <a className="creator" href="https://www.divindaniel.com/about" target="_blank" rel="noopener noreferrer">
+    Created by <strong>Divin Daniel</strong><ArrowUpRight size={14}/>
+  </a>;
+}
+
 function Settings() {
   const { data, profiles, update, open, backup, navigate, today, setAnchor, setDraft } = useWorkspace();
-  const [name, setName] = useState(profiles.current.name);
-  const existing = profiles.list.find(p => p.name.toLowerCase() === name.trim().toLowerCase());
-  const switching = existing?.id !== profiles.current.id;
-  const [dark, setDark] = useState(data.dark);
+  const [adding, setAdding] = useState(false);
+  const [name, setName] = useState("");
   const [remove, setRemove] = useState(false);
-  return <form className="form" onSubmit={e => {
-    e.preventDefault();
-    if (!name.trim()) return;
-    if (switching) return profiles.switchTo(name.trim(), dark);
-    update(d => ({ ...d, dark }));
-    open(null);
-    toast.success("Workspace settings saved");
+  const displayName = name.trim().replace(/\s+/g, " ");
+  const duplicate = profiles.list.some(p => p.name.toLowerCase() === displayName.toLowerCase());
+  const issue = ["error","conflict"].includes(backup.state.mode);
+  if (adding) return <form className="form" onSubmit={event => {
+    event.preventDefault();
+    if (!displayName || duplicate || backup.pending) return;
+    profiles.create(displayName, data.dark);
   }}>
+    <div className="form-fields">
+      <div className="new-profile">
+        <Avatar profile={{ id: "preview", name: displayName || "+" }}/>
+        <h3>New profile workspace</h3>
+        <p>Start with an empty dashboard. Your other profiles stay as they are.</p>
+      </div>
+      <label>Your name<input autoFocus autoComplete="name" required maxLength={50} value={name} placeholder="First and last name"
+        aria-invalid={duplicate} onChange={e => setName(e.target.value)}/></label>
+      {duplicate ? <p role="alert" className="danger profile-hint">This name is already in use. Choose another or switch to that profile.</p>
+        : <p className="profile-hint subtle">Your initials appear on the profile. Anyone using this browser can switch to it.</p>}
+    </div>
+    <footer className="form-footer">
+      <Credit/>
+      <button type="button" className="secondary push" onClick={() => { setName(""); setAdding(false); }}>Back</button>
+      <button className="primary" disabled={!displayName || duplicate || backup.pending}>Create profile</button>
+    </footer>
+  </form>;
+  return <div className="form">
     <div className="form-fields">
     <div className="profile-list" aria-label="Browser profiles">
       {profiles.list.map(p => <button type="button" key={p.id} aria-pressed={p.id === profiles.current.id}
-        disabled={backup.pending} onClick={() => p.id !== profiles.current.id && profiles.switchTo(p.name, dark)}>
+        disabled={backup.pending} onClick={() => profiles.switchTo(p.id)}>
         <Avatar profile={p}/><strong>{p.name}</strong>
         {p.id === profiles.current.id ? <CheckCircle2 size={17}/> : <ChevronRight size={17}/>}
       </button>)}
     </div>
-    <label>Display name<input required value={name} maxLength={50} placeholder="Your name" onChange={e => setName(e.target.value)}/></label>
-    <p className="subtle profile-hint">A new name starts an empty workspace. Switch back to any profile in this browser. Anyone using this browser can open these profiles.</p>
-    <label className="toggle"><input type="checkbox" checked={dark} onChange={e => setDark(e.target.checked)}/>Dark mode</label>
-    <BackupSettings backup={backup}/>
+    <button className="add-profile" type="button" disabled={backup.pending} onClick={() => setAdding(true)}>
+      <Plus size={18}/>Create new profile workspace
+    </button>
+    <label className="toggle theme-row"><Moon size={17}/>Dark mode
+      <input type="checkbox" checked={data.dark} onChange={e => {
+        const dark = e.target.checked;
+        update(d => ({ ...d, dark }));
+      }}/>
+    </label>
+    <details className="data-panel" open={issue || undefined}>
+      <summary><Database size={16}/>Data &amp; storage<ChevronRight size={16}/></summary>
+      <div className="data-controls">
+      <BackupSettings backup={backup}/>
     {!isBlank(data) && data.starter !== "added" && !data.notes.some(n => ["sync", "sprint", "week"].includes(n.id)) &&
       <button type="button" className="secondary" disabled={backup.pending} onClick={() => {
         update(d => addExamples(d, today));
@@ -72,7 +103,7 @@ function Settings() {
     }}>Restore example workspace</button> :
       <div className="notice workspace-clear">
         {remove ? <>
-          <strong>Clear this workspace?</strong>
+          <strong>Clear {profiles.current.name}’s workspace?</strong>
           <p>Remove {data.notes.length} notes, {data.tasks.length} tasks and {data.projects.length} projects, including your own work. {backup.state.mode === "saved" && "This also clears the synced copy. "}Your settings will stay. This cannot be undone.</p>
           <div><button type="button" onClick={() => setRemove(false)}>Cancel</button>
             <button type="button" className="danger" disabled={backup.pending || ["error","conflict"].includes(backup.state.mode)}
@@ -88,10 +119,14 @@ function Settings() {
         </> : <button className="danger" type="button" onClick={() => setRemove(true)}>Clear workspace</button>}
         {["error","conflict"].includes(backup.state.mode) && <p>Resolve the backup issue before clearing.</p>}
       </div>}
+      </div>
+    </details>
     </div>
-    <div className="form-footer"><button className="secondary push" type="button" onClick={() => open(null)}>Cancel</button>
-      <button className="primary" disabled={!name.trim() || (switching && backup.pending)}>{switching ? existing ? "Switch profile" : "Create profile" : "Save changes"}</button></div>
-  </form>;
+    <footer className="form-footer">
+      <Credit/>
+      <button className="secondary push" type="button" onClick={() => open(null)}>Done</button>
+    </footer>
+  </div>;
 }
 
 function Help() {
@@ -101,6 +136,7 @@ function Help() {
       {[["Search", "Ctrl / ⌘ K"], ["New note", "N"], ["New task", "T"], ["Organise note", "Ctrl / ⌘ Enter"], ["Help", "?"], ["Close a window", "Esc"]].map(([title, key]) =>
         <div key={title}>{title}<kbd>{key}</kbd></div>)}
     </div>
+    <Credit/>
   </div>;
 }
 

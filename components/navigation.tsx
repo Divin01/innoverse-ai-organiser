@@ -19,9 +19,11 @@ function Links({ mobile = false }: { mobile?: boolean }) {
 }
 
 export function Avatar({ profile }: { profile: Profile }) {
+  const words = profile.name.trim().split(/\s+/);
+  const initials = words.length > 1 ? [words[0], words[words.length - 1]] : words;
   return !profile.id && profile.name === "Divin Daniel"
     ? <Image alt="" src="/divin-avatar.webp" width={38} height={38} unoptimized/>
-    : <b aria-hidden>{profile.name.split(/\s+/).slice(0,2).map(word => word.charAt(0)).join("").toUpperCase()}</b>;
+    : <b aria-hidden>{initials.map(word => Array.from(word)[0]).join("").toUpperCase()}</b>;
 }
 
 export function Sidebar({ drawer = false }: { drawer?: boolean }) {

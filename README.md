@@ -8,7 +8,7 @@ Mira turns meeting transcripts, chat threads and rough notes into a short summar
 
 ## Try the workflow
 
-1. Start in the **Divin Daniel** example profile, or open the avatar, enter a different display name and choose **Create profile** for an empty dashboard. No sign-in is required.
+1. Start in the **Divin Daniel** example profile, or open the avatar and choose **+ Create new profile workspace**. Enter your name, check the initials and choose **Create profile** for an empty dashboard. No sign-in is required.
 2. On **Home**, choose **Try an example → Launch handover**. Select **31 December 2026** beside the paperclip so the relative dates are reproducible. Choose **Organise**.
 3. Check the source quotes. Thabo owns the login fix. Sarah owns the client deck. Both are due **1 January 2027**. The venue request gives a week without a specific date. The launch hold belongs among the key points.
 4. Choose **Save note**. Repeat with **Design review**. In **My tasks**, mark an item complete and check **Done** after a refresh. **Due** includes overdue work. **Today** also includes pinned items and work completed today.
@@ -72,7 +72,7 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). The [launcher](scripts/dev.mjs) finds the Python environment and starts Next.js and FastAPI. Restart after changing environment variables.
 
-Check [the service status](http://localhost:3000/api/status). The flags report configured services. Confirm connectivity by organising a sample and saving it, then reload. If cloud backup fails, keep the browser copy and open **Settings → Retry backup**. A conflict offers a choice between the two copies.
+Check [the service status](http://localhost:3000/api/status). The flags report configured services. Confirm connectivity by organising a sample and saving it, then reload. If cloud backup fails, keep the browser copy and open **Settings → Data & storage → Retry backup**. A conflict offers a choice between the two copies.
 
 To check the production build locally, run `npm run build` followed by `npm start`. In another terminal activate the virtual environment and run `npm run api`.
 
@@ -113,6 +113,7 @@ If the model is unavailable, the [Python fallback](server/mira/extractive.py) se
 
 ### Calendar and import conventions
 
+- The same date and time dialogs appear in the composer, task and note editors, and date questions. Use the calendar arrows to change months, arrow keys to move between days, Page Up or Page Down to change months and Shift with those keys to change years. Press Enter to select the focused day, then **Set date**. Escape cancels the selection.
 - Local times use a 24-hour clock. A weekday includes the reference day. “By Friday” includes Friday. “Before Friday” uses Thursday. With minute precision, “before 11:00” becomes 10:59. “Thursday afternoon” retains the qualifier in the quote and leaves the hour blank.
 - Month and day without a year use the next occurrence on or after the reference date. Transcript offsets locate speech. A date-only task remains open through the day. Timed tasks become overdue after the specified minute.
 - Attach a text-based PDF, DOCX, TXT, Markdown, CSV, TSV, SRT, VTT, JSON or log file. Files are limited to 10 MB and PDFs to 100 pages. The combined note limit is 50,000 characters. Scanned images require text extraction elsewhere. Check imported text before organising.
@@ -120,9 +121,9 @@ If the model is unavailable, the [Python fallback](server/mira/extractive.py) se
 
 ### Profiles and privacy
 
-Each new browser starts with its own example dashboard using Divin Daniel’s public avatar, three projects, three notes and seven tasks. A new display name creates an empty workspace. Select any existing profile to switch back. **Clear workspace** requires confirmation and clears the active profile, including its synced records. **Restore example workspace** is explicit.
+Each new browser starts with its own example dashboard using Divin Daniel’s public avatar, three projects, three notes and seven tasks. Create a profile from **Settings** or the sidebar avatar. The first and last initials identify each new workspace. Select an existing profile to switch back. Under **Data & storage**, **Clear workspace** requires confirmation and clears the active profile, including its synced records. **Restore example workspace** is explicit.
 
-Profiles are for convenience on one browser. Anyone using that browser can switch between them. The browser stores a local copy. When backup is configured, the server uses an HttpOnly guest cookie and separate profile keys for encrypted snapshots up to 700 KB each. Keep the guest cookie and local profile directory. Clearing site data can remove access to backups. There is no account recovery or cross-device sign-in.
+Profiles are for convenience on one browser. Anyone using that browser can switch between them. The browser stores a local copy. When backup is configured, the server uses an HttpOnly guest cookie and separate profile keys for encrypted snapshots up to 700 KB each. An encrypted directory in `mira_profiles` keeps profile names separate from their contents in `mira_workspaces`. Firestore saves the profile and directory entry in one transaction. With the guest cookie intact, the app can restore synced profiles if the local cache is lost. Clearing all site data removes access to backups. There is no account recovery or cross-device sign-in.
 
 Use synthetic notes on the public site. Organising sends the current text and date context to the configured model service. Export sends the selected note and actions to the Python service. Saved work can also be backed up to Firestore. The app never trains the local classifier on guest notes.
 
@@ -179,6 +180,10 @@ The web and Python services are separate Vercel projects connected to the same r
 | `innoverse-ai` | Repository root | Next.js, Python HTTPS origin in `MIRA_SERVER_URL` without a trailing slash and matching internal key |
 
 Deploy the Python service first. Hosted Firestore access uses `MIRA_WIF_PROVIDER` and workload identity restricted to the Python project. Keep direct client access to the workspace collection disabled. Then deploy the web service and check `/api/status`. Run `node tests/deployment.mjs` to verify connectivity and guest access. Confirm persistence with a sample save and reload.
+
+## Author
+
+[Divin Daniel](https://www.divindaniel.com/about) designed and built Mira for The Innoverse Junior Developer project.
 
 ## Next improvements
 

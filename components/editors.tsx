@@ -5,6 +5,7 @@ import { colours, newTask, pretty, projectSuggestion, recordId, saveReview, with
 import { DownloadNote } from "./download";
 import { useWorkspace } from "./context";
 import { KeyPoints, SourceQuote } from "./note-reader";
+import { DatePicker } from "./date-picker";
 import { TimePicker } from "./time-picker";
 import { TaskList } from "./lists";
 import { IconButton, ProjectSelect } from "./ui";
@@ -21,9 +22,9 @@ function Footer({ save, back, cancel, disabled, children }: {
 
 function DueFields({ task, change }: { task: Task; change: (patch: Partial<Task>) => void }) {
   return <>
-    <label>Due date<input type="date" value={task.date} required={!!task.time}
-      onChange={e => change(e.target.value ? { date: e.target.value } : { date: "", time: undefined })}/></label>
+    <DatePicker label="Due date" optional value={task.date} onChange={date => change(date ? { date } : { date: "", time: undefined })}/>
     <TimePicker label="Due time" value={task.time} onChange={time => change({ time: time || undefined })}/>
+    {task.time && !task.date && <small className="missing-date" role="alert">Select a due date or clear the time.</small>}
   </>;
 }
 
@@ -56,7 +57,7 @@ export function TaskEditor({ task }: { task: Task }) {
       <SourceQuote task={task}/>
     </div>}
     </div>
-    <Footer cancel={exists ? () => open({ kind: "task", task }) : undefined} save={exists ? "Save changes" : "Add task"} disabled={!form.title.trim()}>
+    <Footer cancel={exists ? () => open({ kind: "task", task }) : undefined} save={exists ? "Save changes" : "Add task"} disabled={!form.title.trim() || !!(form.time && !form.date)}>
       {exists && <IconButton label="Delete task" icon={Trash2} className="danger" onClick={() => { deleteTask(task); open(null); }}/>}
     </Footer>
   </form>;
@@ -151,7 +152,7 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     <div className="form-row schedule-fields">
       {pendingProject ? <label>New project<input required maxLength={40} value={pendingProject.name} onChange={e => propose({ ...pendingProject, name: e.target.value })}/></label> :
         <ProjectSelect value={form.projectId} onChange={projectId => { setSuggest(false); set({ ...form, projectId }); }}/>}
-      <label>Note date<input type="date" required readOnly={!!review} value={form.date} onChange={e => set({ ...form, date: e.target.value })}/></label>
+      <DatePicker label="Note date" value={form.date} readOnly={!!review} onChange={date => set({ ...form, date })}/>
       <TimePicker label="Note time" readOnly={!!review} value={form.time} onChange={time => set({ ...form, time: time || undefined })}/>
     </div>
     {suggestion && <div className="project-hint">
@@ -190,8 +191,8 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     {!(review ? tasks : related).length && <p className="subtle">No action items. You can save the note on its own.</p>}
     </div>
     </div>
-    <Footer save={review ? "Save note" : "Save changes"} back={review ? back : undefined} cancel={() => viewNote(note)} disabled={!form.title.trim() || !!(pendingProject && !pendingProject.name.trim()) || tasks.some(t => !t.title.trim())}>
-      {review && <DownloadNote note={form} tasks={tasks} project={pendingProject?.name || data.projects.find(p => p.id === form.projectId)?.name}/>} 
+    <Footer save={review ? "Save note" : "Save changes"} back={review ? back : undefined} cancel={() => viewNote(note)} disabled={!form.title.trim() || !!(pendingProject && !pendingProject.name.trim()) || tasks.some(t => !t.title.trim() || (t.time && !t.date))}>
+      {review && <DownloadNote note={form} tasks={tasks} project={pendingProject?.name || data.projects.find(p => p.id === form.projectId)?.name}/>}
     </Footer>
   </form>;
 }

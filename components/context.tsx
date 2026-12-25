@@ -8,7 +8,9 @@ export type Profile = { id: string; name: string };
 export type Profiles = {
   current: Profile;
   list: Profile[];
-  switchTo: (name: string, dark: boolean) => void;
+  create: (name: string, dark: boolean) => void;
+  switchTo: (id: string) => void;
+  discover: (profiles: Profile[]) => void;
 };
 
 type WorkspaceState = {

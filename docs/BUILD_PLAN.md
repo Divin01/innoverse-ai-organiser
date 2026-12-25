@@ -6,11 +6,12 @@ The goal is to turn a rough note into work that can be checked, saved and found 
 
 | Step | Approach | Verification |
 | --- | --- | --- |
-| Capture | Build a Next.js composer with paste, text file import, sample notes and a visible reference date. | Check an empty note and a note anchored to the last day of the year. |
+| Capture | Build a Next.js composer with long-paste previews, PDF, DOCX and text imports, examples and a shared date and time picker. | Check an empty note and a note anchored to the last day of the year. |
 | Analyse | Stream a structured draft from Gemini through FastAPI. Keep progress inside the workspace and support cancellation. | Run five samples through the same Next.js route as the UI. Check that cancelling preserves the text. |
-| Check | Compare the draft with the full note in a second model pass. Validate excerpts, owners and timing in Python. Reconcile long transcripts against the final discussion. Retry malformed output once. | Cover missing commands, clipped quotations, ambiguous dates, recipients, invalid JSON and a note without actions. |
+| Check | Compare the draft with the full note in a second model pass. Validate excerpts, owners and timing in Python. Reconcile long transcripts against the final discussion. Retry malformed output once. Recheck flagged details against the original within a fixed time budget. | Cover missing commands, clipped quotations, ambiguous dates, recipients, invalid JSON and a note without actions. |
 | Review | Show sources and important points. Support edits, removals, additions, project selection and pinning. | Inspect phone, landscape, tablet and desktop layouts. Check project suggestions, the read-only note view, edit and return. |
-| Save | Commit the note and linked tasks together locally. Back up a new guest’s workspace as an encrypted, versioned Firestore snapshot. | Seed examples once, save two notes, reload and recover the cloud copy. Confirm that clearing persists. Test separate guests, stale writes and deletion. |
+| Save | Commit the note and linked tasks together locally. Store each profile as an independent encrypted Firestore snapshot with a browser-specific directory. | Seed examples once, save two notes, reload and recover the cloud copy. Confirm that clearing persists. Test separate guests, stale writes and deletion. |
+| Export | Render the reviewed draft or saved note to an A4 report in memory. | Inspect the downloaded pages and verify that the source text, owners, deadlines and completion states survive. |
 | Retrieve | Use the same records for Today, My tasks, Notes, Calendar, projects and search. | Open the source through a task, click across a recent note card, and test the separate actions menu. |
 | Deploy | Host the Next.js root and the Python server as two Vercel projects. Expose a single custom domain to visitors. | Check the public app, service access controls and a real guest save and restore over HTTPS. |
 

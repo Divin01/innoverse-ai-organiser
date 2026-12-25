@@ -73,7 +73,7 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
   useEffect(() => {
     panel.current?.focus();
     function escape(e: KeyboardEvent) {
-      if (e.key === "Escape") open(request.fromHome ? null : { kind: "compose" });
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".picker-dialog")) open(request.fromHome ? null : { kind: "compose" });
     }
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);

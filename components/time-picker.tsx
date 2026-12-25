@@ -34,14 +34,14 @@ export function TimePicker({ label, value, onChange, readOnly }: {
   const [choice, set] = useState("09:00");
   const [hour, minute] = choice.split(":");
   const panel = useRef<HTMLDivElement>(null);
-  return <div className="time-field"><span>{label}</span>
+  return <div className="picker-field"><span>{label}</span>
     <Dialog.Root open={open} onOpenChange={next => { if (next) set(value || "09:00"); toggle(next); }}>
-      <Dialog.Trigger type="button" disabled={readOnly} aria-label={label} className="time-trigger">
+      <Dialog.Trigger type="button" disabled={readOnly} aria-label={label} aria-description={value || "No time"} className="picker-trigger">
         <span>{value || "No time"}</span><Clock3 size={16}/>
       </Dialog.Trigger>
       <Dialog.Portal>
-        <Dialog.Overlay className="scrim time-overlay"/>
-        <Dialog.Content ref={panel} className="dialog time-dialog" aria-describedby={undefined} onOpenAutoFocus={e => {
+        <Dialog.Overlay className="scrim picker-overlay"/>
+        <Dialog.Content ref={panel} className="dialog picker-dialog time-dialog" aria-describedby={undefined} onOpenAutoFocus={e => {
           e.preventDefault();
           const selected = panel.current?.querySelectorAll<HTMLButtonElement>('[aria-selected="true"]');
           selected?.forEach(button => button.scrollIntoView({ block: "center" }));

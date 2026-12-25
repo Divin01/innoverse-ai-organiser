@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { pretty, samples, withTime } from "@/lib/organiser";
 import { IconButton, Options } from "./ui";
 import { attachmentText, supported } from "@/lib/attachments";
+import { DatePicker } from "./date-picker";
 import { TimePicker } from "./time-picker";
 import { useWorkspace } from "./context";
 
@@ -89,9 +90,7 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
     {draft.trim() && <p className="composer-disclosure">Mira sends this note, date and time to an external AI service.{backup.state.mode === "saved" && " Saved work syncs to Firestore."}</p>}
     {(showDate || reference) && <div className="note-reference">
       {showDate ? <>
-        <label>Note date<input type="date" value={date} onChange={e => {
-          if (e.target.value) setAnchor({ date: e.target.value, time });
-        }}/></label>
+        <DatePicker label="Note date" value={date} onChange={date => setAnchor({ date, time })}/>
         <TimePicker label="Note time" value={time} onChange={time => setAnchor({ date, time })}/>
         <button type="button" className="small-link" onClick={() => { setAnchor(); setShowDate(false); }}>Use now</button>
       </> : <button type="button" className="small-link" onClick={() => setShowDate(true)}>

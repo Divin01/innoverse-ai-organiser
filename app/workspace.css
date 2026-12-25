@@ -42,9 +42,7 @@ time, .completion, .notifications small, .note-reference, input:is([type=date],[
 .composer-tools .icon-btn { color: var(--body) }
 .composer-tools .icon-btn:hover, .composer-tools .selected-date { color: var(--accent-ink); background: var(--active) }
 .note-reference { display: flex; align-items: end; gap: 8px 12px; flex-wrap: wrap; margin: 5px 4px 12px; flex-shrink: 0 }
-.note-reference label { display: grid; gap: 4px; font-size: 12.5px; font-weight: 570; color: var(--muted) }
-.note-reference input { font-size: 14px; color: var(--ink); font-weight: 500; background: var(--paper); padding: 5px 8px; border: 1px solid var(--line); border-radius: 8px; height: 36px; min-width: 0 }
-.note-reference:has(input) button { height: 36px }
+.note-reference:has(.picker-trigger) button { height: 36px }
 .tool-divider { width: 1px; height: 18px; margin: 0 5px; background: var(--line) }
 .example-btn { color: var(--muted); padding: 7px 8px; font-weight: 555; font-size: 14px; gap: 6px }
 .example-btn:hover, .example-btn[data-state="open"] { color: var(--accent-ink); background: var(--subtle) }

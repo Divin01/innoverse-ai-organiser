@@ -1,8 +1,9 @@
-"""One encrypted, versioned snapshot per guest browser. No collection scans."""
+"""Encrypted profile snapshots and a private directory for each guest browser."""
 
 import asyncio
 import base64
 import hashlib
+import hmac
 from typing import Annotated, Literal
 from weakref import WeakValueDictionary
 
@@ -17,7 +18,7 @@ from .extraction import Schema
 class Workspace(BaseModel):
     model_config = ConfigDict(extra="forbid")
     starter: Literal["added", "cleared"] | None = None
-    name: str
+    name: str = Field(max_length=50)
     dark: bool
     projects: list[dict]
     notes: list[dict]
@@ -35,13 +36,32 @@ _write_locks: WeakValueDictionary[tuple, asyncio.Lock] = WeakValueDictionary()
 
 
 class GuestStorage:
-    def __init__(self, db: firestore.AsyncClient, secret: str):
-        key = bytes.fromhex(secret)
+    def __init__(self, db: firestore.AsyncClient, secret: str, profile: str = ""):
+        # Use the same per-profile key as the original Next.js forwarder.
+        # The default guest remains compatible with pre-profile snapshots.
+        def derived(label: str):
+            return hmac.digest(secret.encode(), label.encode(), "sha256")
+
+        self.profile = profile
+        key = derived("profile/" + profile) if profile else bytes.fromhex(secret)
         self.cipher = Fernet(base64.urlsafe_b64encode(key))
         self.doc = db.collection("mira_workspaces").document(
             hashlib.sha256(key).hexdigest()
         )
+        index = derived("profile-directory")
+        self.index_cipher = Fernet(base64.urlsafe_b64encode(index))
+        self.directory = db.collection("mira_profiles").document(
+            hashlib.sha256(index).hexdigest()
+        )
         self.db = db
+
+    async def profiles(self):
+        row = await self.directory.get(timeout=6)
+        return [
+            {"id": key[2:], "name": self.index_cipher.decrypt(value).decode()}
+            for key, value in (row.to_dict() or {}).items()
+            if key.startswith("p_")
+        ]
 
     async def read(self):
         current = await self.doc.get(timeout=6)
@@ -75,6 +95,23 @@ class GuestStorage:
                 ):
                     return {"revision": revision}
                 raise HTTPException(409)
+            # Only write the directory on creation, renaming or deletion.
+            # Merge a single field so concurrent profiles cannot erase each other.
+            if self.profile:
+                previous_name = None
+                if current.exists:
+                    previous_name = Workspace.model_validate_json(
+                        self.cipher.decrypt(current.get("snapshot"))
+                    ).name
+                if not change.data or change.data.name != previous_name:
+                    entry = (
+                        self.index_cipher.encrypt(change.data.name.encode())
+                        if change.data
+                        else firestore.DELETE_FIELD
+                    )
+                    transaction.set(
+                        self.directory, {"p_" + self.profile: entry}, merge=True
+                    )
             if content is None:
                 transaction.delete(self.doc)
                 return {"revision": 0}

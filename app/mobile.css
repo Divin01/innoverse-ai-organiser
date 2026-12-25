@@ -81,7 +81,6 @@
   .date-label time { gap: 8px }
   .date-label .clock { padding-left: 8px }
   .note-reference { gap: 6px; margin-inline: 0 }
-  .note-reference input { padding-inline: 5px }
 }
 @media (max-width: 540px) {
   :root { --gutter: 16px }
@@ -129,8 +128,7 @@
 }
 @media (max-width: 365px) {
   .tool-divider { display: none }
-  .note-reference:has(input) .small-link { height: 26px; margin-left: auto }
-  .note-reference input { font-size: 13px }
+  .note-reference:has(.picker-trigger) .small-link { height: 26px; margin-left: auto }
   .example-btn { font-size: 12px }
   .organise { padding-inline: 8px }
   .organise svg { display: none }

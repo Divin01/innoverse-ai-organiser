@@ -5,6 +5,34 @@
 .profile-list svg { margin-left: auto }
 .profile-list button:hover { background: var(--subtle) }
 .profile-list [aria-pressed=true] { background: var(--active); color: var(--accent-ink) }
+.add-profile { display: flex; align-items: center; gap: 12px; color: var(--accent-ink); font-size: 14px; font-weight: 620; padding: 12px; border-radius: 11px; margin-top: -10px }
+.add-profile svg { margin-inline: 9px }
+.add-profile:hover { background: var(--subtle) }
+.new-profile { display: grid; justify-items: center; text-align: center; gap: 9px; margin: 6px 0 }
+.new-profile b { display: grid; place-items: center; border-radius: 50%; width: 64px; height: 64px; font-weight: 650; font-size: 22px; color: var(--accent-ink); background: var(--active); margin-bottom: 4px }
+.new-profile h3 { font-size: 20px }
+.new-profile p { max-width: 290px; font-size: 14px; color: var(--muted) }
+.settings .form-footer { flex-wrap: wrap }
+.creator { display: inline-flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 13px; font-weight: 470; color: var(--muted); text-decoration: none }
+.creator strong { font-weight: 610; color: var(--body) }
+.creator:hover, .creator:hover strong { color: var(--accent-ink); text-decoration: underline; text-underline-offset: 3px }
+.creator:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px }
+.settings .form .theme-row,.data-panel summary { display: flex; align-items: center; gap: 10px; font-size: 14.5px; font-weight: 550; padding-inline: 6px; color: var(--body) }
+.settings .form .theme-row { border-top: 1px solid var(--line); padding-top: 18px; margin-top: -6px }
+.theme-row input,.data-panel summary svg:last-child { margin-left: auto }
+.theme-row input[type=checkbox] { appearance: none; width: 38px; height: 22px; padding: 3px; border-radius: 99px; background: var(--scroll-thumb); cursor: pointer; transition: background-color .16s }
+.theme-row input[type=checkbox]::before { content: ""; display: block; width: 16px; height: 16px; border-radius: 50%; background: white; box-shadow: 0 1px 4px #23154230; transition: transform .16s }
+.theme-row input[type=checkbox]:checked { background: var(--accent) }
+.theme-row input[type=checkbox]:checked::before { transform: translateX(16px) }
+.theme-row input[type=checkbox]:focus-visible { outline: 2px solid var(--accent-ink); outline-offset: 3px }
+.data-panel summary { cursor: pointer; list-style: none; padding-block: 5px }
+.data-panel summary::-webkit-details-marker { display: none }
+.data-panel[open] summary svg:last-child { transform: rotate(90deg) }
+.data-controls { display: grid; gap: 12px; padding: 12px 0 4px }
+.settings .data-controls .notice { overflow-wrap: anywhere }
+@media (max-width: 430px) {
+  .settings .form-footer:has(.primary) .creator { width: 100%; justify-content: center; order: 3; margin-top: 6px }
+}
 .profile-hint { margin-top: -8px; font-size: 13px }
 .task-status { display: flex; color: var(--accent-ink); align-items: center; gap: 7px; font-size: 14px; font-weight: 600 }
 .task-heading { font-size: 24px; letter-spacing: -.035em; margin-block: -8px }
@@ -14,17 +42,63 @@
 .task-facts dd { margin: 0; font-weight: 580 }
 .reader .source { white-space: normal; justify-content: start; overflow-wrap: anywhere; min-width: 0 }
 .reader .source svg:last-child { margin-left: auto }
-.time-field { min-width: 0; color: var(--body); font-size: 13.5px; font-weight: 610 }
-.time-trigger { height: 44px; border: 1px solid var(--line); width: 100%; display: flex; gap: 8px; justify-content: space-between; align-items: center; border-radius: 10px; font-size: 15px; font-weight: 470; padding: 0 11px; margin-top: 6px; background: var(--paper); color: var(--ink); font-variant-numeric: tabular-nums }
-.time-trigger:disabled { opacity: 1; background: var(--subtle) }
-.time-trigger:not(:disabled):hover { border-color: var(--accent) }
-.time-trigger svg { color: var(--muted) }
-.note-reference .time-field { color: var(--muted); font-size: 12.5px; font-weight: 570 }
-.note-reference .time-trigger { height: 36px; min-width: 106px; margin-top: 4px; border-radius: 8px; font-size: 14px }
-.time-overlay { z-index: 30 }
-body:has(.time-dialog) [data-sonner-toaster] { visibility: hidden }
+.picker-field { min-width: 0; color: var(--body); font-size: 13.5px; font-weight: 610 }
+.picker-trigger { height: 44px; border: 1px solid var(--line); width: 100%; display: flex; gap: 8px; justify-content: space-between; align-items: center; border-radius: 10px; font-size: 15px; font-weight: 470; padding: 0 11px; margin-top: 6px; background: var(--paper); color: var(--ink); font-variant-numeric: tabular-nums }
+.picker-trigger:disabled { opacity: 1; background: var(--subtle) }
+.picker-trigger:not(:disabled):hover { border-color: var(--accent) }
+.picker-trigger svg { color: var(--muted) }
+.note-reference .picker-field { color: var(--muted); font-size: 12.5px; font-weight: 570 }
+.note-reference .picker-trigger { height: 36px; min-width: 106px; margin-top: 4px; border-radius: 8px; font-size: 14px }
+.picker-overlay { z-index: 30 }
+body:has(.picker-dialog) [data-sonner-toaster] { visibility: hidden }
 .reader .form-footer .small-link + .small-link { margin-left: 6px }
-.dialog.time-dialog { z-index: 31; width: min(345px,94vw); font-variant-numeric: tabular-nums }
+.dialog.picker-dialog { z-index: 31; font-variant-numeric: tabular-nums }
+.dialog.date-dialog { width: min(374px,94vw) }
+.date-dialog .dialog-title { padding-bottom: 9px }
+.date-body { overflow-y: auto; overscroll-behavior: contain; padding: 0 21px 14px; min-height: 0 }
+.date-navigation,.date-shortcuts { display: flex; align-items: center; justify-content: space-between; gap: 8px }
+.date-navigation { padding: 8px 0; margin-bottom: 6px }
+.date-navigation strong { font-size: 17px; letter-spacing: -.02em }
+.date-navigation button { background: var(--subtle); color: var(--body) }
+.date-grid { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); justify-items: center; gap: 3px; padding: 3px }
+.date-grid > span { color: var(--muted); font-size: 12px; font-weight: 620; margin-bottom: 5px }
+.date-grid button { aspect-ratio: 1; width: min(39px,100%); display: grid; place-items: center; text-align: center; font-size: 14px; font-weight: 535; color: var(--body); border-radius: 11px }
+.date-grid button[data-outside=true] { color: var(--faint); font-weight: 420 }
+.date-grid button:hover,.date-navigation button:hover { background: var(--hover) }
+.date-grid button[aria-current=date] { box-shadow: inset 0 0 0 1px var(--accent-ink); color: var(--accent-ink); font-weight: 650 }
+.date-grid button[aria-pressed=true] { color: white; background: var(--accent); font-weight: 650; box-shadow: none }
+.date-shortcuts { justify-content: center; margin-top: 12px }
+.date-shortcuts .small-link { padding: 7px 14px; font-size: 13px; background: var(--subtle); color: var(--body); border-radius: 10px }
+.date-shortcuts button:hover { background: var(--active); color: var(--accent-ink) }
+.date-dialog footer span { color: var(--body); font-size: 14px; font-weight: 550 }
+.date-field .picker-trigger { font-size: 14px; gap: 4px; white-space: nowrap; padding-inline: 8px }
+.note-reference .date-field .picker-trigger { min-width: 130px }
+.question-card .date-field .picker-trigger { font-size: 16px; font-weight: 520; padding-inline: 12px }
+.schedule-fields .missing-date { grid-column: 1/-1; font-size: 13px; color: var(--danger) }
+@media(max-width:380px) {
+  .date-body { padding-inline: 12px }
+  .date-grid { gap: 2px }
+  .date-field .picker-trigger { font-size: 13px }
+}
+@media (max-height: 535px) and (min-width: 526px) {
+  .dialog.date-dialog { display: grid; width: min(550px,96vw); grid-template-columns: minmax(175px,1fr) 310px; grid-template-rows: auto 1fr; max-height: calc(100dvh - 22px) }
+  .date-dialog .dialog-title { align-self: start; padding: 18px 16px; gap: 6px }
+  .date-dialog .dialog-title h2 { font-size: 19px }
+  .date-body { grid-area: 1/2/3/3; padding: 8px 12px; background: var(--side) }
+  .date-navigation { padding-block: 0; margin-bottom: 1px }
+  .date-navigation strong { font-size: 15px }
+  .date-grid { gap: 1px 3px }
+  .date-grid > span { margin-bottom: 1px }
+  .date-grid button { width: clamp(27px,8.6dvh,36px); font-size: 13px; border-radius: 9px }
+  .date-shortcuts { margin-top: 5px }
+  .date-shortcuts .small-link { padding: 6px 14px; background: var(--paper) }
+  .date-dialog .form-footer { flex-direction: column; justify-content: flex-end; padding: 16px 18px 22px; border-top: none; gap: 16px }
+  .date-dialog .form-footer button { margin: 0; width: 100% }
+}
+@media(max-height:520px) and (max-width:525px) {
+  .date-dialog .form-footer, .date-dialog .dialog-title { padding-block: 8px }
+}
+.dialog.time-dialog { width: min(345px,94vw); font-variant-numeric: tabular-nums }
 .time-dialog .dialog-title { padding-bottom: 10px }
 .time-dialog output { font-size: 40px; font-weight: 650; text-align: center; letter-spacing: -.04em }
 .time-dialog output span { margin: 0 4px; color: var(--accent-ink) }

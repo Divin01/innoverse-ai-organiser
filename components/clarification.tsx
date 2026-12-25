@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, CalendarDays, Check, UserRound } from "lucide-react";
+import { DatePicker } from "./date-picker";
 import { pretty, shift } from "@/lib/organiser";
 import type { Questions, RequestDraft, Review } from "@/lib/analysis";
 
@@ -49,9 +50,7 @@ export function Clarification({ prompt, request, resume, finish }: {
     <div className="question-card">
       {pickingDate ? <>
         {prompt.excerpt && <blockquote>{prompt.excerpt}</blockquote>}
-        <label><span><CalendarDays size={16}/>Meeting date</span>
-          <input type="date" required value={date} onChange={event => choose(event.target.value)}/>
-        </label>
+        <DatePicker label="Meeting date" value={date} onChange={choose}/>
         <div className="answer-options">
           {(prompt.dates.length ? Array.from(new Set([...prompt.dates, request.date])) : [request.date, shift(request.date, -1)]).map(day =>
             <button key={day} type="button" aria-pressed={date === day} onClick={() => choose(day)}>
@@ -67,8 +66,9 @@ export function Clarification({ prompt, request, resume, finish }: {
             {owner ? "Who will handle this?" : "When is this due?"}</span></label>
           <strong>{task.title}</strong>
           <blockquote>{task.excerpt}</blockquote>
-          <input id={"answer-" + i} type={owner ? "text" : "date"} value={answers[i] || ""}
-            placeholder={owner ? "Leave unassigned" : undefined} maxLength={80} onChange={e => change(e.target.value)}/>
+          {owner ? <input id={"answer-" + i} type="text" value={answers[i] || ""} placeholder="Leave unassigned"
+            maxLength={80} onChange={e => change(e.target.value)}/> :
+            <DatePicker id={"answer-" + i} label="Due date" optional hideLabel value={answers[i] || ""} onChange={change}/>}
           {owner && prompt.people.length > 0 && <div className="answer-options">
             {prompt.people.slice(0, 5).map(person => <button key={person} type="button"
               aria-pressed={answers[i] === person} onClick={() => change(answers[i] === person ? "" : person)}>

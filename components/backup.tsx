@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent, useState } from "react";
+import type { Profile } from "./context";
 import { Cloud } from "lucide-react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -19,7 +20,9 @@ export const workspaceSchema = z.object({
     description: text.optional(), noteId: text.optional(), excerpt: text.optional(), speaker: text.optional(), timestamp: text.optional(),
   })),
 });
-const snapshot = z.object({ data: workspaceSchema.nullable(), revision: z.number().int().nonnegative() });
+const snapshot = z.object({
+  profiles: z.array(z.object({ id: z.string().regex(/^[a-f0-9]{32}$/), name: z.string().min(1).max(50) })).default([]),
+  data: workspaceSchema.nullable(), revision: z.number().int().nonnegative() });
 export const revisionKey = (profile: string) => "mira.backup.revision" + (profile && "." + profile);
 type State =
   | { mode: "off" | "checking" }
@@ -73,13 +76,14 @@ function initial(data: Data, profile: string): State {
   return { mode: "off" };
 }
 
-export function useBackup(data: Data, restore: (data: Data, fromCloud: boolean) => void, storageError: boolean, profile: string) {
+export function useBackup(data: Data, restore: (data: Data, fromCloud: boolean) => void, storageError: boolean, profile: string, discover: (list: Profile[]) => void) {
   const key = revisionKey(profile);
   const [state, set] = useState<State>(() => storageError ? { mode: "off" } : initial(data, profile));
   const onRestore = useEffectEvent(restore);
+  const onDiscover = useEffectEvent(discover);
   // Keep an in-flight write stable. Later edits are queued against its returned revision.
   const current = state.mode === "saving" && state.saved ? state.saved : data;
-  const pending = state.mode === "saving" || state.mode === "deleting" || state.mode === "checking";
+  const pending = state.mode === "saving" || state.mode === "deleting" || state.mode === "checking" || (state.mode === "saved" && state.saved !== current);
 
   useEffect(() => {
     if (state.mode === "saved" && state.saved === current) return;
@@ -104,6 +108,7 @@ export function useBackup(data: Data, restore: (data: Data, fromCloud: boolean) 
           if (!parsed.success) throw new Error("invalid");
           const remote = parsed.data;
           if (!active) return;
+          if (remote.profiles.length) onDiscover(remote.profiles);
           const blank = isBlank(current) && !current.starter && !current.name;
           if (remote.data && !blank && JSON.stringify(remote.data) !== JSON.stringify(workspaceSchema.parse(current))) {
             set({ mode: "conflict", remote: remote.data, revision: remote.revision });
@@ -196,12 +201,12 @@ export function BackupSettings({ backup }: { backup: ReturnType<typeof useBackup
   if (storageError) return <p className="notice">Browser storage couldn’t be opened. Changes will only last in this tab.</p>;
   if (state.mode === "off" && !available) return <p className="notice">This workspace is saved in this browser on this device. Clearing site data removes your notes and tasks.</p>;
   return <div className="notice backup-settings">
-    <strong><Cloud size={17}/>Firestore backup</strong>
+    <strong><Cloud size={17}/>Workspace sync</strong>
     <p aria-live="polite">{pending ? "Updating backup…" :
       state.mode === "error" ? state.detail :
       state.mode === "conflict" ? "A different backup exists. Choose which copy to keep. The other copy will be replaced." :
-      state.mode === "saved" ? "Changes are saved to Firestore. Keep this browser’s cookies to access the encrypted copy." :
-      "Saved in this browser. Optionally back up the entire workspace to Firestore. Access depends on this browser’s cookies."}</p>
+      state.mode === "saved" ? "This profile syncs to Firebase. Keep this browser’s cookies to access it." :
+      "Saved in this browser. Enable sync to keep a separate encrypted copy of this profile in Firebase."}</p>
     {!pending && (state.mode === "saved"
       ? <button type="button" className="danger" onClick={() => confirm ? backup.remove() : setConfirm(true)}>
         {confirm ? "Confirm deletion of the cloud copy" : "Turn off and delete backup"}

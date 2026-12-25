@@ -8,13 +8,13 @@ The source is The Innoverse’s [Junior Developer job specification](https://dri
 
 | Requirement | Where to check it |
 | --- | --- |
-| Accept messy notes, meeting minutes and voice-note transcripts | Paste text in Home, attach a plain text file or choose any example. |
+| Accept messy notes, meeting minutes and voice-note transcripts | Paste text in Home, attach a PDF, DOCX or text file or choose any example. |
 | Generate a short AI summary and actions with owners and deadlines when provided | Review the draft alongside source excerpts. Compare the owner of the login fix with the recipient of the recap in the examples. |
 | Keep tasks from multiple notes together and show due dates, completion and priority | Save two notes and open My tasks. Pin one task and complete another. Check Today, Due, Open and Done after reload. |
 | Provide working software and an accessible project link | [Hosted app](https://innoverse-ai.divindaniel.com), [public repository](https://github.com/Divin01/innoverse-ai-organiser) and [local instructions](../README.md#run-locally). |
 | Include and test at least three sets of notes | [Five synthetic inputs](../lib/organiser.ts), [repeatable live checks](../tests/live.mjs) and [observed results](../README.md#testing-and-samples). |
 | Keep secrets out of source control | Server environment variables, an [unfilled template](../.env.example) and ignored local credential files. |
-| Document setup, decisions, AI assistance, a specific mistake and future improvements | See the [README](../README.md), including [the two corrections](../README.md#ai-assistance-and-a-correction). |
+| Document setup, decisions, AI assistance, a specific mistake and future improvements | See the [README](../README.md), including [the extraction corrections](../README.md#ai-assistance-and-a-correction). |
 
 The brief leaves the framework, model and storage choice open. It suggests six to eight hours of work and allows an optional demo video of up to three minutes.
 
@@ -24,7 +24,10 @@ The brief leaves the framework, model and storage choice open. It suggests six t
 | --- | --- |
 | Fresh visit | Each guest receives a separate copy of the example workspace. Clearing it persists across reloads. No sign-in is required. |
 | Team transcript | Match first-person promises to named speakers, keep unknown owners blank, check for later timing changes and offer a project to confirm. |
-| Saved note | Reading mode opens first. Save changes or cancel to return to reading. |
+| Saved note or task | Reading mode opens first. Save changes or cancel to return to reading. |
+| Profile switcher | Create a profile, confirm its initials and save a task. Switch back and verify that the first dashboard is unchanged. |
+| Group chat | Keep two deliverables from the same reply separate. An accepted handoff replaces an earlier request. |
+| Attachments and PDF | Inspect a long paste or file in the note editor. Export a printable draft or saved note with task status and original text. |
 | Launch handover | Preserve Thabo and Sarah as owners, flag the vague venue deadline and highlight the launch hold. |
 | Design review | Capture the named action and both ownerless commands. Resolve “today” and “tomorrow” from the selected date. |
 | Voice-note transcript | Preserve the first-person commitment without guessing the speaker’s name. Keep Leo as a recipient. |

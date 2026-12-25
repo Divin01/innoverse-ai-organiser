@@ -1,4 +1,4 @@
-import { createHmac, randomBytes } from "node:crypto";
+import { randomBytes } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 const api = process.env.MIRA_SERVER_URL || "http://127.0.0.1:8010";
@@ -42,9 +42,8 @@ export async function forward(request: NextRequest, path: "organise" | "workspac
     }
     const profile = request.headers.get("x-mira-profile");
     if (profile && !/^[0-9a-f]{32}$/.test(profile)) return new Response(null, { status: 400 });
-    headers.set("X-Mira-Guest", profile
-      ? createHmac("sha256", guest).update("profile/" + profile).digest("hex")
-      : guest);
+    if (profile) headers.set("X-Mira-Profile", profile);
+    headers.set("X-Mira-Guest", guest);
   }
   try {
     const body = method === "GET" ? undefined : await readBody(request, path === "organise" ? 320000 : 720000);

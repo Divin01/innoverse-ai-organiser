@@ -153,13 +153,23 @@ async def organise(note: NoteInput, request: Request):
 Guest = Annotated[str, Header(alias="X-Mira-Guest", pattern=r"^[0-9a-f]{64}$")]
 
 
-async def workspace(guest: str, change: Write | None = None):
+Profile = Annotated[
+    str | None, Header(alias="X-Mira-Profile", pattern=r"^[0-9a-f]{32}$")
+]
+
+
+async def workspace(guest: str, profile: str, change: Write | None = None):
     if app.state.db is None:
         return JSONResponse({"enabled": False}, status_code=503, headers=private)
-    storage = GuestStorage(app.state.db, guest)
+    storage = GuestStorage(app.state.db, guest, profile)
     try:
         async with asyncio.timeout(10):
-            return await (storage.save(change) if change else storage.read())
+            if change:
+                return await storage.save(change)
+            snapshot, profiles = await asyncio.gather(
+                storage.read(), storage.profiles()
+            )
+            return {**snapshot, "profiles": profiles}
     except HTTPException:
         raise
     except (
@@ -176,10 +186,10 @@ async def workspace(guest: str, change: Write | None = None):
 
 
 @app.get("/workspace")
-async def read(guest: Guest):
-    return await workspace(guest)
+async def read(guest: Guest, profile: Profile = None):
+    return await workspace(guest, profile or "")
 
 
 @app.put("/workspace")
-async def write(guest: Guest, change: Write):
-    return await workspace(guest, change)
+async def write(guest: Guest, change: Write, profile: Profile = None):
+    return await workspace(guest, profile or "", change)
