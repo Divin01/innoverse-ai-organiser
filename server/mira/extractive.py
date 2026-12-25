@@ -67,11 +67,11 @@ def fallback(note: NoteInput) -> dict:
         ):
             continue
         due = TIMING.search(body)
-        title = (
-            body[: due.start()]
-            if due and not body[due.end() :].strip(" .,!?")
-            else body
-        ).strip(" .,!?")
+        title = body.strip(" .,!?")
+        if due and not body[due.end() :].strip(" .,!?"):
+            title = body[: due.start()].strip(" .,!?")
+        elif due and body[due.end() :].startswith(" to "):
+            title = (body[: due.start()].rstrip() + body[due.end() :]).strip(" .,!?")
         if (
             len(title) < 4
             or len(title.split()) < 2

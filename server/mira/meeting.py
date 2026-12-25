@@ -8,8 +8,9 @@ from .intent import FIRST, GROUP, VERBS, commitment
 NAME = r"[A-ZÀ-ÖØ-Þ][\w'’.-]*(?:[ \t]+(?:(?:de|van|der|da|le|du|von|del|la)[ \t]+){0,2}[A-ZÀ-ÖØ-Þ][\w'’.-]*){0,3}"
 HEADER = re.compile(
     rf"(?m)^[ \t]*(?:\[?(?P<time>\d{{1,3}}:\d\d(?::\d\d)?)\]?[ \t]+(?:[-–—][ \t]+)?"
-    rf"(?P<speaker>{NAME}|(?:Unidentified|Unknown) [Ss]peaker(?: \d+)?)[: \t]*\r?$"
-    rf"|(?P<label>{NAME}):(?=[ \t]))"
+    rf"(?P<speaker>(?:(?:Unidentified|Unknown) )?[Ss]peaker(?:[ #_-]*\d+)?|{NAME})"
+    rf"(?:[ \t]*:[ \t]*|[ \t]*\r?$)"
+    rf"|(?P<label>(?:[Ss]peaker[ #_-]*\d+|{NAME})):[ \t]*)"
 )
 GENERIC = {
     "someone",
@@ -76,8 +77,23 @@ NON_NAMES = GENERIC | {
     "email",
     "call",
     "share",
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+    "tonight",
+    "somebody",
 }
-SPEECH = re.compile(FIRST, re.IGNORECASE)
+SPEECH = re.compile(
+    rf"(?:{FIRST}|\b(?:put|count|sign) me (?:down|in|up) (?:to|for)\b)", re.IGNORECASE
+)
+OPEN_REQUEST = re.compile(
+    r"\b(?:someone|somebody|one of us) (?:needs? to|has to|must|should)\s+",
+    re.IGNORECASE,
+)
 COLLECTIVE = re.compile(GROUP, re.IGNORECASE)
 # Name patterns preserve case. Only the surrounding language is case-insensitive.
 ASSIGNMENTS = [
@@ -166,7 +182,7 @@ def actor_in(phrase: str) -> str:
         for match in pattern.finditer(phrase):
             actor = match["actor"].strip(".")
             if actor.casefold() in NON_NAMES or re.search(
-                r"(?i)\b(?:or|to|for|cc)\s+$", phrase[: match.start()]
+                r"(?i)\b(?:or|to|for|cc|by|before|until|on|after)\s+$", phrase[: match.start()]
             ):
                 continue
             hits.append(actor)
@@ -187,11 +203,21 @@ def attribute(
         ].strip()
     explicit = actor_in(phrase)
     first = SPEECH.search(phrase)
+    # A request for an unspecified volunteer isn't the speaker volunteering.
+    if OPEN_REQUEST.search(phrase) and not first and not explicit:
+        return "", turn, False
     if not first and turn and not explicit:
         # A clipped continuation such as "and email the team" may share
         # the actor of the same sentence, never an earlier speaker turn.
         prefix = text[turn.body : text.index(quote)]
         same_sentence = re.split(r"[.!?\n]", prefix)[-1]
+        first_lead = SPEECH.search(same_sentence)
+        if (
+            first_lead
+            and not same_sentence[first_lead.end() :].strip()
+            and not actor_in(same_sentence)
+        ):
+            return turn.speaker, turn, not turn.speaker
         if (
             re.search(r"(?i)\b(and|then|also)\s*$", same_sentence)
             and SPEECH.search(same_sentence)
@@ -224,7 +250,7 @@ def attribute(
         )
     if first and not turn and not explicit:
         return "", turn, bool(owner or turns)
-    if not owner or unnamed(owner):
+    if not owner or unnamed(owner) or owner.casefold() in NON_NAMES:
         return "", turn, bool(owner or re.match(r"(?i)^(he|she|they)\b", phrase))
     # Match a unique first name back to an actual participant, never a substring.
     alias = owner.split()[0] if any(t.speaker == owner for t in turns) else owner
@@ -233,7 +259,7 @@ def attribute(
         not match
         or COLLECTIVE.search(phrase)
         or re.search(
-            r"(?i)\b(?:to|for|with|cc|send|email|call|ask|contact|tell)\s+$",
+            r"(?i)\b(?:to|for|with|cc|send|email|call|ask|contact|tell|by|before|until|on|after)\s+$",
             phrase[: match.start()],
         )
     ):
@@ -261,11 +287,15 @@ def candidates(text: str, turns: list[Turn]):
             if not source or len(source) > 300:
                 continue
             line = re.sub(
-                r"(?i)^(?:(?:well|so|okay|yeah|also|oh|um|alright|and then|just)[ ,]+)+",
+                r"(?i)^(?:(?:well|so|okay|yeah|also|oh|um|alright|and then|and|sure|got it|just)[ ,]+)+",
                 "",
                 source,
             ).strip()
-            if not line or commitment(line) < 0.6:
+            if not line or (
+                commitment(line) < 0.6
+                and not OPEN_REQUEST.search(line)
+                and not SPEECH.search(line)
+            ):
                 continue
             if re.search(
                 r"(?i)\b(?:already|don['’]t|not going to|will not|won['’]t|cancelled|no longer|not needed|what if|if we|for example|maybe|might)\b",
@@ -274,6 +304,7 @@ def candidates(text: str, turns: list[Turn]):
                 continue
             if turns and not (
                 SPEECH.search(line)
+                or OPEN_REQUEST.search(line)
                 or COLLECTIVE.search(line)
                 or actor_in(line)
                 or re.match(

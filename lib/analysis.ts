@@ -2,9 +2,14 @@ import { z } from "zod";
 import { newTask, recordId, type Editor, type Note } from "./organiser";
 
 export type RequestDraft = Extract<Editor, { kind: "organise" }>;
-type Review = Extract<Editor, { kind: "review" }>;
+export type Review = Extract<Editor, { kind: "review" }>;
 
+const day = z.iso.date();
+const clock = z.union([z.iso.time({ precision: -1 }), z.literal("")]);
+const reference = z.object({ type: z.literal("reference"), date: day, time: clock });
+const clarification = z.object({ type: z.literal("clarify"), dates: z.array(day).max(3), excerpt: z.string().max(150) });
 const item = z.object({
+  ask: z.array(z.enum(["owner", "deadline"])).max(2).default([]),
   title: z.string().trim().min(1).max(300),
   excerpt: z.string().min(1).max(900),
   speaker: z.string().max(80).optional(), timestamp: z.string().max(12).optional(),
@@ -14,6 +19,8 @@ const item = z.object({
   check: z.string().max(240),
 });
 const result = z.object({
+  referenceDate: day.optional(), referenceTime: clock.optional(),
+  people: z.array(z.string().max(80)).max(24).default([]),
   title: z.string().trim().min(1).max(120),
   summary: z.string().trim().min(1).max(900),
   tasks: z.array(item).max(60),
@@ -24,6 +31,7 @@ const result = z.object({
   highlights: z.array(z.string().min(1).max(220)).max(3).default([]),
 });
 const event = z.discriminatedUnion("type", [
+  reference, clarification,
   z.object({ type: z.literal("reading") }),
   z.object({ type: z.literal("actions"), summary: z.string().max(900), count: z.number().int().min(0).max(60) }),
   z.object({ type: z.literal("checking") }),
@@ -32,11 +40,17 @@ const event = z.discriminatedUnion("type", [
   z.object({ type: z.literal("result"), draft: result }),
   z.object({ type: z.literal("error"), code: z.string() }),
 ]);
-export type Progress = Exclude<z.infer<typeof event>, { type: "result" | "error" }>;
+export type Progress = Exclude<z.infer<typeof event>, { type: "result" | "error" | "clarify" }>;
 
-function review(request: RequestDraft, draft: z.infer<typeof result>): Review {
-  const { text, date, projectId, fromHome } = request;
-  const note: Note = { id: recordId(), title: draft.title, summary: draft.summary, text, date, time: request.time || undefined, projectId, colour: "violet" };
+export type Questions = z.infer<typeof clarification> | {
+  type: "details"; review: Review; people: string[];
+  fields: { taskId: string; field: "owner" | "deadline" }[];
+};
+
+function review(request: RequestDraft, draft: z.infer<typeof result>): Review | Questions {
+  const { text, projectId, fromHome } = request;
+  const date = draft.referenceDate ?? request.date;
+  const note: Note = { id: recordId(), title: draft.title, summary: draft.summary, text, date, time: (draft.referenceTime ?? request.time) || undefined, projectId, colour: "violet" };
   note.highlights = draft.highlights.filter(quote => text.includes(quote));
   note.insights = draft.insights?.filter(item => text.includes(item.excerpt));
   const checks: Record<string, string> = {};
@@ -46,13 +60,16 @@ function review(request: RequestDraft, draft: z.infer<typeof result>): Review {
     if (check) checks[task.id] = check;
     return task;
   });
-  return { kind: "review", note, tasks, checks, source: draft.mode === "extractive" ? "Extractive" : "Mira", suggestedProject: draft.project, fromHome };
+  const fields = draft.tasks.flatMap((item, i) =>
+    item.ask.map(field => ({ field, taskId: tasks[i].id }))).slice(0, 2);
+  const ready: Review = { kind: "review", note, tasks, checks, source: draft.mode === "extractive" ? "Extractive" : "Mira", suggestedProject: draft.project, fromHome };
+  return fields.length ? { type: "details", review: ready, people: draft.people, fields } : ready;
 }
 
-export async function analyse(request: RequestDraft, signal: AbortSignal, onProgress: (value: Progress) => void): Promise<Review> {
+export async function analyse(request: RequestDraft, signal: AbortSignal, onProgress: (value: Progress) => void): Promise<Review | Questions> {
   const response = await fetch("/api/organise", {
     method: "POST", headers: { "Content-Type": "application/json" }, signal,
-    body: JSON.stringify({ text: request.text, date: request.date, time: request.time || undefined }),
+    body: JSON.stringify({ text: request.text, date: request.date, time: request.time || undefined, reference: request.reference }),
   });
   if (response.status === 429) throw new Error("busy");
   if (response.status === 413 || response.status === 422) throw new Error("input");
@@ -73,6 +90,7 @@ export async function analyse(request: RequestDraft, signal: AbortSignal, onProg
         if (!parsed.success) throw new Error("invalid");
         const message = parsed.data;
         if (message.type === "error") throw new Error(message.code);
+        if (message.type === "clarify") return message;
         if (message.type === "result") return review(request, message.draft);
         onProgress(message);
       }

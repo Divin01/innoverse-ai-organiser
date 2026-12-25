@@ -149,6 +149,31 @@
   .activity { margin-top: 0 }
   .mira-orb { align-self: end }
 }
+.agent-centre.has-questions { width: min(540px,100%); display: block; padding-bottom: 36px }
+.has-questions .mira-orb { width: clamp(72px,13dvh,112px); margin-bottom: 6px }
+.clarification h2 { outline: none; font-size: clamp(24px,3vw,30px); text-wrap: balance }
+.clarification > p { color: var(--muted); font-size: 15px; margin: 8px auto 22px; line-height: 1.5; text-wrap: pretty; max-width: 415px }
+.question-card { border: 1px solid var(--line); border-radius: 20px; background: var(--paper); text-align: left; box-shadow: 0 15px 42px -18px #34217e24; padding: clamp(16px,3vw,23px); overflow-wrap: anywhere }
+.question-card label span { display: flex; align-items: center; gap: 7px; font-weight: 640; font-size: 15px }
+.question-card label svg { color: var(--accent-ink) }
+.question-card section + section { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px }
+.question-card strong { display: block; font-size: 14px; margin: 10px 0 6px; font-weight: 555 }
+.question-card blockquote { margin: 0 0 14px; padding-left: 12px; border-left: 2px solid var(--accent); color: var(--muted); font-size: 14px; line-height: 1.45; max-height: 6.2em; overflow-y: auto }
+.question-card input { display: block; margin-top: 9px; width: 100%; min-width: 0; border-radius: 10px; border: 1px solid var(--line); padding: 10px 12px; background: var(--paper); font-size: 16px }
+.question-card input:focus { outline: 2px solid var(--accent); outline-offset: 1px }
+.answer-options, .question-card footer { display: flex; align-items: center; gap: 8px; flex-wrap: wrap }
+.answer-options { margin-top: 10px }
+.answer-options button { display: inline-flex; align-items: center; gap: 5px; border-radius: 16px; font-weight: 560; color: var(--body); font-size: 13px; padding: 7px 12px; background: var(--subtle); max-width: 100% }
+.answer-options button:hover, .answer-options [aria-pressed=true] { background: var(--active); color: var(--accent-ink) }
+.question-card footer { margin-top: 20px; border-top: 1px solid var(--line); padding-top: 17px; justify-content: space-between }
+@media (max-width: 440px) {
+  .question-card footer { flex-direction: column-reverse }
+  .question-card .primary { width: 100% }
+  .agent-centre.has-questions { padding-inline: 14px; padding-bottom: 14px }
+}
+@media (max-height: 520px) {
+  .has-questions .mira-orb { display: none }
+}
 @media (prefers-reduced-motion: reduce) {
   .agent-screen * { animation: none }
 }

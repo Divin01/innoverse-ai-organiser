@@ -23,7 +23,7 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
       return;
     }
     setShowDate(false);
-    open({ kind: "organise", text: draft.trim(), date, time, projectId: project?.id ?? "", fromHome: !expanded && screen === "Home" });
+    open({ kind: "organise", text: draft.trim(), date, time, reference: reference ? "selected" : "auto", projectId: project?.id ?? "", fromHome: !expanded && screen === "Home" });
   }
 
   async function importText(file: File) {

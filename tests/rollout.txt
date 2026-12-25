@@ -1,0 +1,12 @@
+Quick sync — Q1 Client Portal Rollout (Jan 4, 2027)
+
+[00:12] Sipho: Okay guys sorry I'm late, load shedding hit Braamfontein and my fibre dropped. Anyway, let's jump in. We need to get the staging build ready for the Acme Corp demo.
+[00:48] Lerato: Yeah about that, the OAuth login flow is still throwing a 500 error on mobile Safari. I was going to look at it today, actually—wait no, I'm stuck on the billing webhook until tomorrow. Keagan, can you take over the Safari login bug and push a fix by Wednesday?
+[01:15] Keagan: Sure, I'll sort out the mobile Safari OAuth bug by Wednesday. Also, someone needs to update the client onboarding PDF with the new POPIA privacy clause—that doesn't have a hard date yet, just whenever someone gets a gap.
+[01:50] Sipho: Cool, leave the POPIA PDF update unassigned for now or I'll mention it at standup. What about the database migration script? Lerato, did you finish running that on staging?
+[02:10] Lerato: Yes! Already ran it last Friday and verified all 4,000 test records, so that's completely done. Oh, and I'll finish the billing webhook integration by tomorrow afternoon, Tuesday.
+[02:45] Speaker 4: Hey everyone, quick interruption—marketing asked if we can change the primary button colour from navy to teal before the demo.
+[03:02] Sipho: Honestly, let's not touch UI colours right now, it's too risky. Ignore the teal button change for this sprint. What we DO need is for someone to book the Sandton boardroom for the dry-run next week. Actually, wait—don't book it yet until Acme confirms their flight times, so put a hold on booking the room and instead just email Acme's project manager by Friday to confirm their arrival schedule.
+[03:45] Keagan: Got it, I'll email Acme's PM before Friday to confirm their travel times. One last thing: the API rate-limit threshold was originally supposed to be bumped to 1,000 requests per minute by Thursday, right?
+[04:10] Lerato: Actually, DevOps said 500 rpm is fine for the demo, so relax that deadline—we can push the rate-limit bump to end of month, January 29. Sipho, are you handling that?
+[04:30] Sipho: Yeah, put me down to bump the API rate-limit to 1,000 rpm by 29 January. Also don't forget we decided to keep the launch date locked for 15 February 2027. Cheers everyone!

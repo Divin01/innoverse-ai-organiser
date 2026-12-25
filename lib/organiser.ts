@@ -41,7 +41,7 @@ export type Editor =
   | { kind: "task"; task: Task }
   | { kind: "note"; note: Note; editing?: boolean }
   | { kind: "compose" }
-  | { kind: "organise"; text: string; date: string; time: string; projectId: string; fromHome: boolean }
+  | { kind: "organise"; text: string; date: string; time: string; reference: "auto" | "selected" | "confirmed"; projectId: string; fromHome: boolean }
   | { kind: "review"; note: Note; tasks: Task[]; fromHome: boolean; source: "Mira" | "Extractive" | "Local"; suggestedProject?: string; checks?: Record<string, string> }
   | { kind: "project"; project: Project }
   | { kind: "settings" | "search" | "help" | "notifications" | "navigation" };

@@ -20,11 +20,14 @@ NUMBERS = [
 ]
 COUNT = r"\d{1,3}|" + "|".join(NUMBERS[1:])
 DURATION = rf"in ({COUNT}) (hours?|hrs?|minutes?|mins?)"
+MONTH = r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:tember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+WEEKDAY = r"(?:mon|tues|wednes|thurs|fri|satur|sun)day"
+ORDINAL = r"\d{1,2}(?:st|nd|rd|th)?"
+NAMED = rf"(?:{MONTH} {ORDINAL}|{ORDINAL} {MONTH})"
+DATED = rf"(?:\d{{4}}-\d\d-\d\d|{NAMED},? \d{{4}})"
 DAY = (
-    r"(?:today|tonight|tomorrow|the day after tomorrow|next week|"
-    r"(?:this |next )?(?:mon|tues|wednes|thurs|fri|satur|sun)day|"
-    r"\d{4}-\d\d-\d\d|\d{1,2}(?:st|nd|rd|th)? [a-z]{3,9} \d{4}|"
-    r"[a-z]{3,9} \d{1,2}(?:st|nd|rd|th)?,? \d{4}|in \w+ (?:days?|weeks?))"
+    rf"(?:(?:today|tomorrow|the day after tomorrow)(?: (?:morning|afternoon|evening))?(?:, {WEEKDAY})?|"
+    rf"tonight|next week|(?:this |next )?{WEEKDAY}|{DATED}|{NAMED}|in \w+ (?:days?|weeks?))"
 )
 CLOCK = (
     r"(?:noon|midnight|(?:0?[1-9]|1[0-2])(?::[0-5]\d)?[ \t]*[ap]\.?m\.?|"
@@ -32,7 +35,7 @@ CLOCK = (
 )
 # Match a continuous phrase in either order. Never cross a transcript line.
 PHRASE = (
-    rf"(?:(?:due )?(?:by|on|at|due) )?(?:"
+    rf"(?:(?:due )?(?:before|by|on|at|due) )?(?:"
     rf"{DAY}(?:,? (?:at |by )?{CLOCK})?|{CLOCK}(?:,? (?:on |by )?{DAY})?|"
     rf"{DURATION}|as soon as possible|before \w+)"
 )
@@ -45,12 +48,23 @@ def number(value: str) -> int:
 
 
 def deadline(phrase: str, anchor: date) -> str:
-    """Resolve unambiguous English dates only. Never guess missing years or date order."""
+    """Use the next occurrence for a named month and day. Reject ambiguous numeric dates."""
     value = re.sub(
         r"^(?:due\s+)?(?:by|on|due|before the end of|end of)\s+",
         "",
         phrase.lower().strip(" .,"),
     )
+    if value.startswith("before "):
+        target = deadline(value.removeprefix("before "), anchor)
+        if not target or target <= anchor.isoformat():
+            return ""
+        return (date.fromisoformat(target) - timedelta(days=1)).isoformat()
+    relative = re.fullmatch(
+        rf"(today|tomorrow|the day after tomorrow)(?: (?:morning|afternoon|evening))?(?:, ({WEEKDAY}))?",
+        value,
+    )
+    if relative:
+        value = relative[1]
     offset = {"today": 0, "tonight": 0, "tomorrow": 1, "the day after tomorrow": 2}.get(
         value
     )
@@ -76,7 +90,16 @@ def deadline(phrase: str, anchor: date) -> str:
         offset = count * (7 if days[2] == "week" else 1)
     try:
         if offset is not None:
-            return (anchor + timedelta(days=offset)).isoformat()
+            resolved = anchor + timedelta(days=offset)
+            if relative and relative[2] and weekdays[resolved.weekday()] != relative[2]:
+                return ""
+            return resolved.isoformat()
+        if re.fullmatch(NAMED, value):
+            for year in (anchor.year, anchor.year + 1):
+                candidate = deadline(f"{value} {year}", anchor)
+                if candidate and candidate >= anchor.isoformat():
+                    return candidate
+            return ""
         value = re.sub(r"(\d)(?:st|nd|rd|th)\b", r"\1", value.replace(",", ""))
         for pattern in ("%Y-%m-%d", "%d %B %Y", "%B %d %Y", "%d %b %Y", "%b %d %Y"):
             try:

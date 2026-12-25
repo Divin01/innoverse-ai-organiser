@@ -7,8 +7,15 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from .intent import VERBS
-from .meeting import attribute, candidates, get_turns, relaxed_deadline
-from .timing import ENDING, TIMING, action_title, resolve_due
+from .meeting import (
+    OPEN_REQUEST,
+    SPEECH,
+    attribute,
+    candidates,
+    get_turns,
+    relaxed_deadline,
+)
+from .timing import DATED, ENDING, TIMING, action_title, resolve_due
 
 
 class Schema(BaseModel):
@@ -18,6 +25,7 @@ class Schema(BaseModel):
 class NoteInput(Schema):
     text: str = Field(min_length=1, max_length=50_000)
     date: date
+    reference: Literal["auto", "selected", "confirmed"] | None = None
     time: str | None = Field(default=None, pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
 
     @field_validator("date", mode="before")
@@ -140,6 +148,86 @@ def uncovered_requests(text: str, existing: list[Action]) -> list[Action]:
     return result
 
 
+def open_requests(text: str, existing: list[Action]) -> list[Action]:
+    """An explicit open assignment can survive other changes of plan in the meeting."""
+    found: list[Action] = []
+    for match in OPEN_REQUEST.finditer(text):
+        if len(existing) + len(found) >= 60:
+            break
+        clause = re.split(
+            r"[.!?;\n—–]|\s+but\b", text[match.end() : match.end() + 300], maxsplit=1
+        )[0].strip()
+        before = re.split(
+            r"[.!?\n]", text[max(0, match.start() - 100) : match.start()]
+        )[-1]
+        if (
+            not re.match(rf"(?i)^(?:{VERBS})\s+\w", clause)
+            or re.search(
+                r"(?i)\b(if|maybe|said|whether|unless|might|think|no longer|not|assume)\b",
+                before + " " + clause,
+            )
+            or len(clause.split()) > 22
+        ):
+            continue
+        quote = text[match.start() : match.end() + len(clause)]
+        timing = ENDING.search(clause)
+        title = clause[: timing.start()] if timing else clause
+        terms = (
+            set(re.findall(r"[a-z0-9]{3,}", title.lower()))
+            - set(VERBS.split("|"))
+            - {
+                "the",
+                "with",
+                "for",
+                "and",
+                "new",
+                "our",
+                "from",
+                "this",
+                "that",
+                "has",
+                "its",
+            }
+        )
+        if not terms or any(
+            quote in t.excerpt
+            or t.excerpt in quote
+            or len(
+                terms.intersection(
+                    re.findall(r"[a-z0-9]{3,}", (t.title + " " + t.excerpt).lower())
+                )
+            )
+            >= min(2, len(terms))
+            for t in existing + found
+        ):
+            continue
+        later = text[match.end() + len(clause) :]
+        # Never bring back an item after its own cancellation, handover or completion.
+        if re.match(r"^\s*\?", later) or any(
+            re.search(
+                r"(?i)\b(?:cancel\w*|don['’]t|on hold|hold off|scrap\w*|ignore|already|no longer|completed|done|instead|not needed|will|i['’]ll)\b",
+                line,
+            )
+            and not re.search(r"(?i)\b(?:keep|leave|left)\b[^.!?]*\bunassigned\b", line)
+            and (
+                terms.intersection(re.findall(r"[a-z0-9]{3,}", line.lower()))
+                or (i < 2 and re.search(r"(?i)\b(?:it|that|this)\b", line))
+            )
+            for i, line in enumerate(re.split(r"[.!?\n]", later))
+            if line.strip()
+        ):
+            continue
+        found.append(
+            Action(
+                title=title[0].upper() + title[1:],
+                excerpt=quote,
+                owner=None,
+                due=timing[1] if timing else None,
+            )
+        )
+    return found
+
+
 def uncovered_promises(text: str, existing: list[Action]) -> list[Action]:
     """Backstop for crisp spoken commitments, including a second verb in one turn."""
     turns = get_turns(text)
@@ -227,6 +315,26 @@ def revise(draft: Extraction, audit: Audit | MeetingReview) -> Extraction:
     return Extraction(title=draft.title, summary=draft.summary, tasks=tasks)
 
 
+def project_name(text: str, proposed: str | None) -> str:
+    """Suggest only. The user must confirm project creation or linking."""
+    explicit = re.findall(
+        r"(?im)^project\s*[:=-]\s*([^\n,;.!?]{1,40})(?=$|[,;.!?])", text
+    )
+    if explicit:
+        names = {name.strip() for name in explicit}
+        return next(iter(names)) if len(names) == 1 else ""
+    heading = re.fullmatch(
+        rf"(?i)(?:(?:quick|team|weekly|project) )?(?:sync|standup|catch[- ]?up|review|meeting) *[—–:|-] *([^()!?,;]{{2,40}}?) +\({DATED}\)",
+        text.partition("\n")[0].strip(),
+    )
+    if heading and re.search(
+        r"(?i)\b(?:rollout|migration|release|launch|project|redesign|implementation|upgrade|phase|integration|pilot)\b",
+        heading[1],
+    ):
+        return heading[1].strip()
+    return proposed if proposed and proposed in text else ""
+
+
 def apply_audit(
     draft: Extraction,
     audit: Audit,
@@ -245,6 +353,7 @@ def apply_audit(
             recovered = uncovered_promises(note.text, tasks)
         else:
             recovered = uncovered_requests(note.text, tasks)
+    recovered.extend(open_requests(note.text, tasks + recovered))
     tasks.extend(recovered)
     tasks.sort(key=lambda t: note.text.find(t.excerpt))
     result = verified(
@@ -261,9 +370,10 @@ def apply_audit(
         result["insights"] = [
             item.model_dump() for item in meeting.insights if item.excerpt in note.text
         ]
-    result["project"] = (
-        audit.project if audit.project and audit.project in note.text else ""
-    )
+    result["people"] = list(
+        dict.fromkeys(t.speaker for t in get_turns(note.text) if t.speaker)
+    )[:24]
+    result["project"] = project_name(note.text, audit.project)
     marked = re.findall(
         r"(?im)^.*?\b(?:important|priority|blocked|decision):\s*([^\n.!?]{3,200}[.!?]?)",
         note.text,
@@ -331,6 +441,8 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
         owner, turn, unclear = attribute(note.text, excerpt, owner, turns)
         if task.uncertain in {"owner", "both"}:
             owner, unclear = "", True
+        if OPEN_REQUEST.search(excerpt) and not SPEECH.search(excerpt):
+            owner, unclear = "", False
         if unclear:
             checks.append("Confirm who owns this task.")
         due = ""
@@ -346,6 +458,41 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
             elif not due:
                 checks.append("Check the deadline in the original note.")
         title = action_title(task.title, due, clock, note.date, note.time)
+        if owner:
+            title = re.sub(
+                rf"(?i)^{re.escape(owner)}\s+(?:to|will|must)\s+(?=\w)", "", title
+            )
+            title = title[0].upper() + title[1:]
+        ask = []
+        if (
+            not owner
+            and (
+                unclear
+                or (turn and not turn.speaker and SPEECH.search(excerpt))
+                or re.search(r"(?i)\b(?:urgent|critical|asap|blocker)\b", excerpt)
+            )
+            and not re.search(
+                r"(?i)\b(?:unassigned|no owner|whenever|no hard date)\b", excerpt
+            )
+        ):
+            ask.append("owner")
+        if (
+            not due
+            and (
+                clock
+                or task.uncertain in {"date", "both"}
+                or (
+                    task.due
+                    and re.search(
+                        r"(?i)\b(?:tomorrow|today|\w+day|\d{1,2}:\d\d)\b", task.due
+                    )
+                )
+            )
+            and not re.search(
+                r"(?i)\b(?:no rush|no (?:hard )?date|whenever|not confirmed)\b", excerpt
+            )
+        ):
+            ask.append("deadline")
         key = (title.casefold(), owner.casefold(), due, clock)
         if key in seen:
             continue
@@ -360,6 +507,13 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
                 "date": due,
                 **({"time": clock} if clock else {}),
                 "check": " ".join(checks),
+                **({"ask": ask} if ask else {}),
             }
         )
-    return {"title": draft.title, "summary": draft.summary, "tasks": tasks}
+    return {
+        "title": draft.title,
+        "summary": draft.summary,
+        "tasks": tasks,
+        "referenceDate": note.date.isoformat(),
+        "referenceTime": note.time or "",
+    }

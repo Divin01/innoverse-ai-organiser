@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { AlignLeft, Check, FileText, ListChecks, RotateCw, ScanSearch, ShieldCheck, X } from "lucide-react";
-import { analyse, type Progress, type RequestDraft } from "@/lib/analysis";
+import { analyse, type Progress, type Questions, type RequestDraft, type Review } from "@/lib/analysis";
 import { draftNote, pretty, withTime } from "@/lib/organiser";
 import { useWorkspace } from "./context";
+import { Clarification } from "./clarification";
 
 const errors: Record<string, string> = {
   offline: "The analysis service is offline. Check your connection or start Mira’s Python server.",
@@ -54,8 +55,19 @@ function Activity({ progress, ready }: { progress: Progress | null; ready: boole
   </ol>;
 }
 
-export function AgentScreen({ request }: { request: RequestDraft }) {
-  const { open, project } = useWorkspace();
+export function AgentScreen({ request: original }: { request: RequestDraft }) {
+  const { open, project, setAnchor } = useWorkspace();
+  const [request, setRequest] = useState(original);
+  const [questions, ask] = useState<Questions | null>(null);
+  const [reference, setReference] = useState({ date: original.date, time: original.time });
+  function resume(date: string) {
+    const time = date === request.date ? request.time : "";
+    setReference({ date, time });
+    setAnchor({ date, time });
+    setRequest({ ...request, date, time, reference: "confirmed" });
+    ask(null);
+    setProgress(null);
+  }
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     panel.current?.focus();
@@ -68,7 +80,7 @@ export function AgentScreen({ request }: { request: RequestDraft }) {
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   const [progress, setProgress] = useState<Progress | null>(null);
-  const [ready, setReady] = useState<Awaited<ReturnType<typeof analyse>> | null>(null);
+  const [ready, setReady] = useState<Review | null>(null);
   const words = request.text.split(/\s+/).length;
   const back = () => open(request.fromHome ? null : { kind: "compose" });
 
@@ -87,8 +99,14 @@ export function AgentScreen({ request }: { request: RequestDraft }) {
     queueMicrotask(async () => {
       if (signal.aborted) return;
       try {
-        const next = await analyse(request, signal, setProgress);
-        if (!signal.aborted) setReady(next);
+        const next = await analyse(request, signal, event => {
+          if (signal.aborted) return;
+          if (event.type === "reference") setReference({ date: event.date, time: event.time });
+          else setProgress(event);
+        });
+        if (signal.aborted) return;
+        if ("kind" in next) setReady(next);
+        else ask(next);
       } catch (cause) {
         if (stop.signal.aborted) return;
         const code = timeout.aborted ? "timeout" : cause instanceof Error ? cause.message : "";
@@ -105,15 +123,17 @@ export function AgentScreen({ request }: { request: RequestDraft }) {
             : <button className="secondary" onClick={back}><X size={16}/>{error ? "Back to note" : "Cancel"}</button>}
         </div>
         <div className="agent-body">
-          <div className="agent-centre">
+          <div className={"agent-centre" + (questions ? " has-questions" : "")}>
             <MiraOrb/>
+            {questions ? <Clarification prompt={questions} request={request} resume={resume}
+              finish={review => { ask(null); open(review); }}/> : <>
             <h2 id="agent-title">{error ? "Your note is still here" : ready ? "Ready for review" : "Organising your note"}</h2>
             {error ? <div className="agent-failure">
               <p role="alert">{error}</p>
               <div>
                 <button className="secondary" onClick={() => open({
                   kind: "review", source: "Local", fromHome: request.fromHome,
-                  ...draftNote(request.text, request.date, request.projectId, request.time || undefined),
+                  ...draftNote(request.text, reference.date, request.projectId, reference.time || undefined),
                 })}>Create on-device draft</button>
                 <button className="primary" onClick={() => {
                   setProgress(null);
@@ -122,9 +142,10 @@ export function AgentScreen({ request }: { request: RequestDraft }) {
                 }}><RotateCw size={16}/>Try again</button>
               </div>
             </div> : <>
-              <p className="agent-meta">{words.toLocaleString()} {words === 1 ? "word" : "words"}<span>·</span>{withTime(pretty(request.date, { day: "numeric", month: "long", year: "numeric" }), request.time)}</p>
+              <p className="agent-meta">{words.toLocaleString()} {words === 1 ? "word" : "words"}<span>·</span>{withTime(pretty(reference.date, { day: "numeric", month: "long", year: "numeric" }), reference.time)}</p>
               <div role="status" aria-live="polite"><Activity progress={progress} ready={!!ready}/></div>
               <p className="agent-hint">You’ll review everything before it’s saved.</p>
+            </>}
             </>}
           </div>
         </div>
