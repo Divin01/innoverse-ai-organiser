@@ -1,0 +1,63 @@
+.profile-list { display: grid; gap: 4px }
+.profile-list button { display: flex; gap: 12px; align-items: center; padding: 10px 12px; border-radius: 12px; font-size: 15px; color: var(--body) }
+.profile-list :is(img,b) { width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center; background: var(--hover); color: var(--accent-ink) }
+.profile-list strong { overflow-wrap: anywhere; font-weight: 630 }
+.profile-list svg { margin-left: auto }
+.profile-list button:hover { background: var(--subtle) }
+.profile-list [aria-pressed=true] { background: var(--active); color: var(--accent-ink) }
+.profile-hint { margin-top: -8px; font-size: 13px }
+.task-status { display: flex; color: var(--accent-ink); align-items: center; gap: 7px; font-size: 14px; font-weight: 600 }
+.task-heading { font-size: 24px; letter-spacing: -.035em; margin-block: -8px }
+.task-facts { margin: 0; padding: 15px 0; border-block: 1px solid var(--line); display: grid; gap: 12px; font-size: 14px }
+.task-facts div { display: grid; gap: 10px; grid-template-columns: 80px auto }
+.task-facts dt { color: var(--muted) }
+.task-facts dd { margin: 0; font-weight: 580 }
+.reader .source { white-space: normal; justify-content: start; overflow-wrap: anywhere; min-width: 0 }
+.reader .source svg:last-child { margin-left: auto }
+.time-field { min-width: 0; color: var(--body); font-size: 13.5px; font-weight: 610 }
+.time-trigger { height: 44px; border: 1px solid var(--line); width: 100%; display: flex; gap: 8px; justify-content: space-between; align-items: center; border-radius: 10px; font-size: 15px; font-weight: 470; padding: 0 11px; margin-top: 6px; background: var(--paper); color: var(--ink); font-variant-numeric: tabular-nums }
+.time-trigger:disabled { opacity: 1; background: var(--subtle) }
+.time-trigger:not(:disabled):hover { border-color: var(--accent) }
+.time-trigger svg { color: var(--muted) }
+.note-reference .time-field { color: var(--muted); font-size: 12.5px; font-weight: 570 }
+.note-reference .time-trigger { height: 36px; min-width: 106px; margin-top: 4px; border-radius: 8px; font-size: 14px }
+.time-overlay { z-index: 30 }
+.dialog.time-dialog { z-index: 31; width: min(345px,94vw); font-variant-numeric: tabular-nums }
+.time-dialog .dialog-title { padding-bottom: 10px }
+.time-dialog output { font-size: 40px; font-weight: 650; text-align: center; letter-spacing: -.04em }
+.time-dialog output span { margin: 0 4px; color: var(--accent-ink) }
+.time-options { display: flex; padding: 8px 24px 20px; gap: 14px; min-height: 0 }
+.time-column { display: flex; flex: 1; flex-direction: column; min-width: 0; color: var(--muted); text-align: center; gap: 8px; font-size: 13px }
+.time-column [role=listbox] { background: var(--subtle); padding: 6px; height: 192px; overscroll-behavior: contain; overflow-y: auto; border-radius: 12px; scrollbar-gutter: stable both-edges }
+.time-column button { display: block; text-align: center; width: 100%; height: 36px; font-size: 17px; border-radius: 9px; font-weight: 570; color: var(--body); scroll-margin: 6px }
+.time-column button:hover { background: var(--hover) }
+.time-column [aria-selected=true], .time-column [aria-selected=true]:hover { color: var(--accent-ink); background: var(--active) }
+.composer:not(.expanded) textarea { field-sizing: content; max-height: 7em; overflow: hidden }
+.attachment,.attachment-open { display: flex; align-items: center; gap: 12px }
+.attachment { margin: 2px 3px 14px; padding: 8px 10px 8px 15px; background: var(--subtle); border: 1px solid var(--line); border-radius: 13px }
+.attachment-open { flex: 1; min-width: 0; padding-block: 5px }
+.attachment-open span { display: grid; min-width: 0; gap: 3px; flex: 1 }
+.attachment-open strong { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 630 }
+.attachment-open small,.attachment-open svg:last-child { color: var(--muted) }
+.attachment-open svg:first-child,.attachment-open:hover strong { color: var(--accent-ink) }
+.compose .composer-tools { flex-wrap: wrap; row-gap: 8px }
+.compose .writing { min-height: 90px }
+.compose .writing textarea { min-height: 88px; max-height: 48dvh; scrollbar-gutter: stable }
+@media (max-width: 520px) {
+  .compose .composer-tools { display: grid; grid-template-columns: 31px 31px auto 1fr; align-items: center; row-gap: 14px }
+  .compose .composer-tools .tool-divider { display: none }
+  .compose .composer-tools .example-btn { justify-self: start; margin-left: 8px; grid-column: 3/-1 }
+  .compose .composer-tools .secondary { grid-row: 2; grid-column: 1/4; margin: 0 8px 0 0 }
+  .compose .composer-tools .organise { grid-row: 2; grid-column: 4; height: 41px }
+  .dialog.time-dialog { width: min(345px,94vw) }
+  .reader .form-footer .primary { padding-inline: 12px }
+  .reader .form-footer { flex-wrap: wrap }
+  .reader .form-footer .small-link { padding-inline: 6px; gap: 5px }
+  .reader .form-footer .small-link span { display: none }
+  .action-draft { padding: 12px }
+}
+@media (max-height: 430px) {
+  .time-dialog output { font-size: 24px }
+  .time-options { padding-block: 0 8px }
+  .time-dialog .form-footer,.time-dialog .dialog-title { padding-block: 8px }
+}

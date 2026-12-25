@@ -70,8 +70,8 @@
 .form summary { color: var(--accent-ink); font-weight: 550; cursor: pointer; font-size: 14px }
 .original { font-size: 14.5px; white-space: pre-wrap; color: var(--body); margin-top: 9px; overflow-wrap: anywhere }
 .form .section-heading { margin: 0 0 -9px }
-.action-draft { border-radius: 14px; background: var(--subtle); padding: 13px }
-.form blockquote { border-left: 2px solid var(--accent-ink); padding-left: 10px; margin: 10px 0 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere }
+.action-draft { border-radius: 14px; border: 1px solid var(--line); padding: 15px }
+.form blockquote { line-height: 1.55; background: var(--subtle); padding: 12px 14px; border-radius: 10px; margin: 10px 0 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere }
 .action-draft blockquote { margin: 0 0 11px }
 .action-title { display: flex; align-items: center; gap: 6px; margin: 0 -4px 10px 0 }
 .action-title input:not([type=checkbox]) { margin-top: 0 }
@@ -108,7 +108,7 @@
 .reader-summary { white-space: pre-wrap; font-size: 16px; line-height: 1.62; color: var(--body) }
 .reader h4 { font-weight: 655; letter-spacing: -.01em; font-size: 16px; margin: 0 0 10px; gap: 7px }
 .reader h4 span { color: var(--muted); font-size: 13px; font-weight: 510 }
-.reader-highlights { background: linear-gradient(120deg,var(--active),var(--subtle)); padding: 15px 17px; border-radius: 14px; color: var(--body); line-height: 1.55; font-size: 14.5px }
+.reader-highlights { border: 1px solid var(--line); background: var(--paper); padding: 15px 17px; border-radius: 14px; color: var(--body); line-height: 1.55; font-size: 14.5px }
 .reader-highlights h4 { color: var(--accent-ink); font-size: 14px; margin-bottom: 4px }
 .reader-highlights ul { padding-left: 18px; margin: 0 }
 .reader-highlights li::marker { color: var(--accent-ink) }

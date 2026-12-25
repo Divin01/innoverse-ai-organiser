@@ -12,7 +12,7 @@ from cryptography.fernet import InvalidToken
 from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, StreamingResponse
+from fastapi.responses import JSONResponse, Response, StreamingResponse
 from google import genai
 from google.api_core.exceptions import GoogleAPICallError, RetryError
 from google.auth import identity_pool
@@ -20,6 +20,7 @@ from google.auth.exceptions import GoogleAuthError
 from google.cloud import firestore
 
 from .agent import DEFAULT_MODEL, analyse, encode
+from .documents import Document, render
 from .extraction import NoteInput
 from .storage import GuestStorage, Write
 
@@ -119,6 +120,11 @@ async def health():
         "extractiveAnalysis": True,
         "firestore": app.state.db is not None,
     }
+
+
+@app.post("/export")
+def export_note(note: Document):
+    return Response(render(note), media_type="application/pdf", headers=private)
 
 
 @app.post("/organise")

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { motion } from "motion/react";
-import { CalendarDays, Check, CheckCircle2, ChevronDown, Copy, Ellipsis, FileText, Flag, LayoutGrid, List, ListChecks, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
+import { CalendarDays, Check, CheckCircle2, ChevronDown, Copy, Ellipsis, FileText, LayoutGrid, List, ListChecks, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { compareDue, dateKey, focusTasks, isOverdue, localDateTime, relative, timeKey, withTime, type Note, type Task } from "@/lib/organiser";
 import { useWorkspace } from "./context";
@@ -38,9 +38,9 @@ function TaskRow({ task }: { task: Task }) {
         <CalendarDays size={15}/>{task.date ? <time dateTime={localDateTime(task.date, task.time)}>{due}</time> : due}
       </button>
     </div>
-    <IconButton icon={Flag} className={"priority" + (task.pinned ? " pinned" : "")} label={action} aria-pressed={task.pinned} onClick={togglePin} size={16}/>
+    <IconButton icon={Pin} className={"priority" + (task.pinned ? " pinned" : "")} label={action} aria-pressed={task.pinned} onClick={togglePin} size={16}/>
     <Options label={"Actions for " + task.title} trigger={<Ellipsis size={18}/>} items={[
-      { label: "Edit task", icon: Pencil, action: () => editTask(task) },
+      { label: "Edit task", icon: Pencil, action: () => editTask(task, true) },
       { label: action, icon: task.pinned ? PinOff : Pin, action: togglePin },
       ...(note ? [{ label: "View source note", icon: FileText, action: () => viewNote(note) }] : []),
       { label: "Delete task", icon: Trash2, danger: true, action: () => deleteTask(task) },

@@ -1,6 +1,6 @@
 import Image from "next/image";
 import { CalendarDays, CheckSquare2, ChevronsUpDown, CircleHelp, FileText, Folder, House, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings2, Settings, X, type LucideIcon } from "lucide-react";
-import { UserRound } from "lucide-react";
+import type { Profile } from "./context";
 import mark from "@/app/icon.svg";
 import { useWorkspace } from "./context";
 import { IconButton } from "./ui";
@@ -18,8 +18,14 @@ function Links({ mobile = false }: { mobile?: boolean }) {
   </button>);
 }
 
+export function Avatar({ profile }: { profile: Profile }) {
+  return !profile.id && profile.name === "Divin Daniel"
+    ? <Image alt="" src="/divin-avatar.webp" width={38} height={38} unoptimized/>
+    : <b aria-hidden>{profile.name.split(/\s+/).slice(0,2).map(word => word.charAt(0)).join("").toUpperCase()}</b>;
+}
+
 export function Sidebar({ drawer = false }: { drawer?: boolean }) {
-  const { data, navigate, project, open, editProject, compact, setCompact } = useWorkspace();
+  const { data, profiles, navigate, project, open, editProject, compact, setCompact } = useWorkspace();
   return <aside className={"sidebar" + (drawer ? " drawer" : "")}>
     <div className="brand-row">
       <button onClick={() => navigate("Home")} aria-label="Mira home" className="brand">
@@ -49,8 +55,8 @@ export function Sidebar({ drawer = false }: { drawer?: boolean }) {
       <button className="nav-link" title="Settings" aria-label="Settings" onClick={() => open({ kind: "settings" })}><Settings size={20}/><span>Settings</span></button>
       <button className="nav-link" title="Help & shortcuts" aria-label="Help and shortcuts" onClick={() => open({ kind: "help" })}><CircleHelp size={20}/><span>Help &amp; shortcuts</span></button>
       <button className="profile" title="Workspace settings" onClick={() => open({ kind: "settings" })}>
-        <b>{data.name ? data.name.charAt(0).toUpperCase() : <UserRound size={18}/>}</b>
-        <span><strong>{data.name || "My workspace"}</strong>{data.name ? "Personal workspace" : "Personal settings"}</span><ChevronsUpDown size={16}/>
+        <Avatar profile={profiles.current}/>
+        <span><strong>{profiles.current.name}</strong>Switch profile</span><ChevronsUpDown size={16}/>
       </button>
     </div>
   </aside>;

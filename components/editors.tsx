@@ -1,9 +1,11 @@
 import { useState } from "react";
-import { Check, FileText, Flag, FolderPlus, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { Check, FileText, Pin, FolderPlus, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { colours, newTask, pretty, projectSuggestion, recordId, saveReview, withTime, type Editor, type Note, type Project, type Task } from "@/lib/organiser";
+import { DownloadNote } from "./download";
 import { useWorkspace } from "./context";
 import { KeyPoints, SourceQuote } from "./note-reader";
+import { TimePicker } from "./time-picker";
 import { TaskList } from "./lists";
 import { IconButton, ProjectSelect } from "./ui";
 
@@ -21,8 +23,7 @@ function DueFields({ task, change }: { task: Task; change: (patch: Partial<Task>
   return <>
     <label>Due date<input type="date" value={task.date} required={!!task.time}
       onChange={e => change(e.target.value ? { date: e.target.value } : { date: "", time: undefined })}/></label>
-    <label>Due time<input type="time" value={task.time ?? ""}
-      onChange={e => change({ time: e.target.value || undefined })}/></label>
+    <TimePicker label="Due time" value={task.time} onChange={time => change({ time: time || undefined })}/>
   </>;
 }
 
@@ -35,26 +36,27 @@ export function TaskEditor({ task }: { task: Task }) {
     e.preventDefault();
     const value = { ...form, title: form.title.trim(), owner: form.owner.trim() };
     update(d => ({ ...d, tasks: exists ? d.tasks.map(t => t.id === task.id ? value : t) : [value, ...d.tasks] }));
-    open(null);
+    open(exists ? { kind: "task", task: value } : null);
     toast.success(exists ? "Task updated" : "Task added");
   }}>
     <div className="form-fields">
     {task.completed && <p className="subtle">Completed · {withTime(pretty(task.completed, { day: "numeric", month: "long", year: "numeric" }), task.completedTime)}</p>}
     <label>Task<input autoFocus required maxLength={300} placeholder="What needs doing?" value={form.title} onChange={e => set({ ...form, title: e.target.value })}/></label>
+    <label>Description<textarea rows={2} value={form.description || ""} maxLength={500} placeholder="Add context or the expected outcome" onChange={e => set({ ...form, description: e.target.value })}/></label>
     <div className="form-row schedule-fields">
       <label>Owner<input placeholder="Unassigned" maxLength={80} value={form.owner} onChange={e => set({ ...form, owner: e.target.value })}/></label>
       <DueFields task={form} change={patch => set({ ...form, ...patch })}/>
     </div>
     <ProjectSelect value={form.projectId} onChange={projectId => set({ ...form, projectId })}/>
     <button type="button" className="pin-button" aria-pressed={form.pinned} onClick={() => set({ ...form, pinned: !form.pinned })}>
-      <Flag size={17}/> Pin to Today {form.pinned && <Check size={16}/>}
+      <Pin size={17}/> Pin to Today {form.pinned && <Check size={16}/>}
     </button>
     {note && <div>
       <button type="button" className="source" onClick={() => viewNote(note)}><FileText size={16}/>Source · {note.title}</button>
       <SourceQuote task={task}/>
     </div>}
     </div>
-    <Footer save={exists ? "Save changes" : "Add task"} disabled={!form.title.trim()}>
+    <Footer cancel={exists ? () => open({ kind: "task", task }) : undefined} save={exists ? "Save changes" : "Add task"} disabled={!form.title.trim()}>
       {exists && <IconButton label="Delete task" icon={Trash2} className="danger" onClick={() => { deleteTask(task); open(null); }}/>}
     </Footer>
   </form>;
@@ -150,7 +152,7 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
       {pendingProject ? <label>New project<input required maxLength={40} value={pendingProject.name} onChange={e => propose({ ...pendingProject, name: e.target.value })}/></label> :
         <ProjectSelect value={form.projectId} onChange={projectId => { setSuggest(false); set({ ...form, projectId }); }}/>}
       <label>Note date<input type="date" required readOnly={!!review} value={form.date} onChange={e => set({ ...form, date: e.target.value })}/></label>
-      <label>Note time<input type="time" readOnly={!!review} value={form.time ?? ""} onChange={e => set({ ...form, time: e.target.value || undefined })}/></label>
+      <TimePicker label="Note time" readOnly={!!review} value={form.time} onChange={time => set({ ...form, time: time || undefined })}/>
     </div>
     {suggestion && <div className="project-hint">
       <FolderPlus size={17}/><span>{suggestion.existing ? "Link to " : "Create "}<strong>{suggestion.name}</strong>?</span>
@@ -175,7 +177,7 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     {review && <datalist id="meeting-owners">{Array.from(new Set(tasks.flatMap(t => [t.speaker, t.owner]).filter(Boolean))).map(name => <option key={name} value={name}/>)}</datalist>}
     {review ? tasks.map((t, i) => <div key={t.id} className="action-draft">
       <div className="action-title"><input aria-label={"Task " + (i + 1)} maxLength={300} placeholder="Describe the task" value={t.title} required onChange={e => changeTask(t.id, { title: e.target.value })}/>
-        <IconButton icon={Flag} size={16} className="priority" label={"Pin task " + (i + 1) + " to Today"} aria-pressed={t.pinned} onClick={() => changeTask(t.id, { pinned: !t.pinned })}/>
+        <IconButton icon={Pin} size={16} className="priority" label={"Pin task " + (i + 1) + " to Today"} aria-pressed={t.pinned} onClick={() => changeTask(t.id, { pinned: !t.pinned })}/>
         <IconButton label={"Remove task " + (i + 1)} icon={X} onClick={() => setTasks(tasks.filter(other => t.id !== other.id))}/>
       </div>
       <div className="form-row schedule-fields">
@@ -189,7 +191,7 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     </div>
     </div>
     <Footer save={review ? "Save note" : "Save changes"} back={review ? back : undefined} cancel={() => viewNote(note)} disabled={!form.title.trim() || !!(pendingProject && !pendingProject.name.trim()) || tasks.some(t => !t.title.trim())}>
-      {review && <span className="draft-target">Saves to Notes{tasks.length > 0 && " and My tasks"}{tasks.some(t => t.date) && " · Dated tasks appear in Calendar"}</span>}
+      {review && <DownloadNote note={form} tasks={tasks} project={pendingProject?.name || data.projects.find(p => p.id === form.projectId)?.name}/>} 
     </Footer>
   </form>;
 }

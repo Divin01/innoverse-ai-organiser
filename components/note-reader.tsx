@@ -1,6 +1,7 @@
-import { CalendarDays, CheckCircle2, ChevronRight, Circle, Copy, FileText, Flag, Folder, Pencil, Sparkles } from "lucide-react";
+import { CalendarDays, CheckCircle2, ChevronRight, Circle, Copy, FileText, Pin, Folder, Pencil, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { localDateTime, pretty, relative, withTime, type Note, type Task } from "@/lib/organiser";
+import { DownloadNote } from "./download";
 import { useWorkspace } from "./context";
 
 export function SourceQuote({ task }: { task: Task }) {
@@ -24,6 +25,34 @@ export function KeyPoints({ note }: { note: Note }) {
       </details>)}
     {!!extra?.length && <ul>{extra.map(quote => <li key={quote}>{quote}</li>)}</ul>}
   </div>;
+}
+
+export function TaskReader({ task }: { task: Task }) {
+  const { data, viewNote, editTask, open } = useWorkspace();
+  const note = data.notes.find(n => n.id === task.noteId);
+  const project = data.projects.find(p => p.id === task.projectId);
+  const due = task.date ? withTime(pretty(task.date, { day: "numeric", month: "short", year: "numeric" }), task.time) : "No due date";
+  const context = task.excerpt || note?.summary;
+  const fallback = [task.owner || "Unassigned", project?.name, task.date && "Due " + due].filter(Boolean).join(" · ");
+  const description = task.description || (context && context.length > 230 ? context.slice(0,227) + "…" : context) || fallback;
+  return <article className="form reader">
+    <div className="form-fields">
+      <div className="task-status"><CheckCircle2 size={16}/>{task.completed ? "Completed " + withTime(pretty(task.completed), task.completedTime) : "Open task"}{task.pinned && <Pin size={15}/>}</div>
+      <h3 className="task-heading">{task.title}</h3>
+      <p className="reader-summary">{description}</p>
+      <dl className="task-facts">
+        <div><dt>Owner</dt><dd>{task.owner || "Unassigned"}</dd></div>
+        <div><dt>Due</dt><dd>{due}</dd></div>
+        <div><dt>Project</dt><dd>{project?.name || "No project"}</dd></div>
+      </dl>
+      {note && <button type="button" className="source" onClick={() => viewNote(note)}><FileText size={16}/>{note.title}<ChevronRight size={16}/></button>}
+      {task.excerpt && description !== task.excerpt && <details><summary>Source text</summary><SourceQuote task={task}/></details>}
+    </div>
+    <footer className="form-footer">
+      <button type="button" className="secondary push" onClick={() => open(null)}>Done</button>
+      <button type="button" className="primary" onClick={() => editTask(task, true)}><Pencil size={16}/>Edit task</button>
+    </footer>
+  </article>;
 }
 
 export function NoteReader({ note }: { note: Note }) {
@@ -59,14 +88,15 @@ export function NoteReader({ note }: { note: Note }) {
             <span><b>{task.title}</b>
               <small>{task.timestamp && <span className="offset">Transcript {task.timestamp}</span>}{task.owner || "Unassigned"}<span>·</span>{task.completed ? "Done " + withTime(relative(task.completed, today), task.completedTime) : withTime(relative(task.date, today), task.time)}</small>
             </span>
-            {task.pinned && <Flag size={15} fill="currentColor"/>}<ChevronRight size={16}/>
+            {task.pinned && <Pin size={15} fill="currentColor"/>}<ChevronRight size={16}/>
           </button>
         )}</div> : <p className="subtle">No action items linked to this note.</p>}
       </div>
       <details><summary>Original note</summary><p className="original">{note.text}</p></details>
     </div>
     <footer className="form-footer">
-      <button type="button" className="small-link" onClick={copy}><Copy size={16}/>Copy original</button>
+      <DownloadNote note={note} tasks={tasks} project={project?.name}/>
+      <button type="button" className="small-link" aria-label="Copy original" title="Copy original" onClick={copy}><Copy size={16}/><span>Copy original</span></button>
       <button type="button" className="primary push" onClick={() => open({ kind: "note", note, editing: true })}><Pencil size={16}/>Edit</button>
     </footer>
   </article>;

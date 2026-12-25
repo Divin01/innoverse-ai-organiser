@@ -53,12 +53,12 @@ function Calendar() {
 }
 
 function HomeHeading({ hour }: { hour: number }) {
-  const { data, today } = useWorkspace();
+  const { data, today, profiles } = useWorkspace();
   const focus = focusTasks(data.tasks, today);
   const pending = focus.filter(t => !t.completed).length;
   const greeting = hour < 12 ? "morning" : hour < 18 ? "afternoon" : "evening";
   return <div className="greeting">
-      <h1>Good {greeting}{data.name && ", " + data.name.split(" ")[0]}</h1>
+      <h1>Good {greeting}, {profiles.current.name.split(" ")[0]}</h1>
       <p>{!data.notes.length && !data.tasks.length ? "Turn a rough note into a summary and tasks you can track." :
         pending ? <>You have <strong>{pending} {pending === 1 ? "task" : "tasks"}</strong> left for today.</> : "You're all caught up for today."}</p>
     </div>;

@@ -84,7 +84,7 @@ time, .completion, .notifications small, .note-reference, input:is([type=date],[
 .due.late { color: var(--danger) }
 .due:hover { text-decoration: underline; text-underline-offset: 3px }
 .task-row .priority { color: #adaebe }
-.priority.pinned { color: #ef8151 }
+.priority.pinned { color: var(--accent-ink) }
 .pinned svg { fill: currentColor }
 .task-row > .icon-btn:last-child { justify-self: end; margin-right: -5px }
 .notes-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 17px }

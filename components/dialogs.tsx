@@ -7,8 +7,8 @@ import { useWorkspace } from "./context";
 import { Composer } from "./composer";
 import { BackupSettings } from "./backup";
 import { NoteEditor, ProjectEditor, TaskEditor } from "./editors";
-import { NoteReader } from "./note-reader";
-import { Sidebar } from "./navigation";
+import { NoteReader, TaskReader } from "./note-reader";
+import { Avatar, Sidebar } from "./navigation";
 import { Empty, IconButton } from "./ui";
 
 function SearchBox() {
@@ -33,18 +33,30 @@ function SearchBox() {
 }
 
 function Settings() {
-  const { data, update, open, backup, navigate, today, setAnchor, setDraft } = useWorkspace();
-  const [name, setName] = useState(data.name);
+  const { data, profiles, update, open, backup, navigate, today, setAnchor, setDraft } = useWorkspace();
+  const [name, setName] = useState(profiles.current.name);
+  const existing = profiles.list.find(p => p.name.toLowerCase() === name.trim().toLowerCase());
+  const switching = existing?.id !== profiles.current.id;
   const [dark, setDark] = useState(data.dark);
   const [remove, setRemove] = useState(false);
   return <form className="form" onSubmit={e => {
     e.preventDefault();
-    update(d => ({ ...d, name: name.trim(), dark }));
+    if (!name.trim()) return;
+    if (switching) return profiles.switchTo(name.trim(), dark);
+    update(d => ({ ...d, dark }));
     open(null);
     toast.success("Workspace settings saved");
   }}>
     <div className="form-fields">
-    <label>Display name<input value={name} maxLength={50} placeholder="Your name (optional)" onChange={e => setName(e.target.value)}/></label>
+    <div className="profile-list" aria-label="Browser profiles">
+      {profiles.list.map(p => <button type="button" key={p.id} aria-pressed={p.id === profiles.current.id}
+        disabled={backup.pending} onClick={() => p.id !== profiles.current.id && profiles.switchTo(p.name, dark)}>
+        <Avatar profile={p}/><strong>{p.name}</strong>
+        {p.id === profiles.current.id ? <CheckCircle2 size={17}/> : <ChevronRight size={17}/>}
+      </button>)}
+    </div>
+    <label>Display name<input required value={name} maxLength={50} placeholder="Your name" onChange={e => setName(e.target.value)}/></label>
+    <p className="subtle profile-hint">A new name starts an empty workspace. Switch back to any profile in this browser. Anyone using this browser can open these profiles.</p>
     <label className="toggle"><input type="checkbox" checked={dark} onChange={e => setDark(e.target.checked)}/>Dark mode</label>
     <BackupSettings backup={backup}/>
     {!isBlank(data) && data.starter !== "added" && !data.notes.some(n => ["sync", "sprint", "week"].includes(n.id)) &&
@@ -78,13 +90,13 @@ function Settings() {
       </div>}
     </div>
     <div className="form-footer"><button className="secondary push" type="button" onClick={() => open(null)}>Cancel</button>
-      <button className="primary">Save changes</button></div>
+      <button className="primary" disabled={!name.trim() || (switching && backup.pending)}>{switching ? existing ? "Switch profile" : "Create profile" : "Save changes"}</button></div>
   </form>;
 }
 
 function Help() {
   return <div className="form-fields help-body">
-    <p className="help-text">Paste notes or attach a text file, then choose <b>Organise</b>. Mira sends the current note, date and time to an external AI service for analysis. Check the suggested tasks against their sources before saving. Flag a task to keep it in Today. If the service is unavailable, Mira can extract a simpler draft. Always check the source before saving.</p>
+    <p className="help-text">Paste notes or attach a text file, PDF or Word document, then choose <b>Organise</b>. Mira sends the current note, date and time to an external AI service for analysis. Check the suggested tasks against their sources before saving. Pin a task to keep it in Today. If the service is unavailable, Mira can extract a simpler draft. Always check the source before saving.</p>
     <div className="result-list">
       {[["Search", "Ctrl / ⌘ K"], ["New note", "N"], ["New task", "T"], ["Organise note", "Ctrl / ⌘ Enter"], ["Help", "?"], ["Close a window", "Esc"]].map(([title, key]) =>
         <div key={title}>{title}<kbd>{key}</kbd></div>)}
@@ -109,7 +121,10 @@ export function WorkspaceDialog({ editor }: { editor: Exclude<Editor, { kind: "o
   const drawer = editor.kind === "navigation";
   function body() {
     switch (editor.kind) {
-      case "task": return <TaskEditor task={editor.task}/>;
+      case "task": {
+        const live = data.tasks.find(t => t.id === editor.task.id);
+        return live && !editor.editing ? <TaskReader task={live}/> : <TaskEditor task={live ?? editor.task}/>;
+      }
       case "note": {
         const live = data.notes.find(n => n.id === editor.note.id) ?? editor.note;
         return editor.editing ? <NoteEditor note={live}/> : <NoteReader note={live}/>;
@@ -125,8 +140,8 @@ export function WorkspaceDialog({ editor }: { editor: Exclude<Editor, { kind: "o
     }
   }
   const title = {
-    task: editor.kind === "task" && data.tasks.some(t => t.id === editor.task.id) ? "Edit task" : "New task",
-    note: editor.kind === "note" && editor.editing ? "Edit note" : "Note details", review: "Review your note", compose: "New note", settings: "Workspace settings",
+    task: editor.kind === "task" && data.tasks.some(t => t.id === editor.task.id) ? editor.editing ? "Edit task" : "Task details" : "New task",
+    note: editor.kind === "note" && editor.editing ? "Edit note" : "Note details", review: "Review your note", compose: "Note editor", settings: "Workspace settings",
     project: editor.kind === "project" && data.projects.some(p => p.id === editor.project.id) ? "Edit project" : "New project",
     search: "Search", help: "Help & shortcuts", notifications: "Due and overdue", navigation: "Menu",
   }[editor.kind];
