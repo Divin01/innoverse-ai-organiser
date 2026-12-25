@@ -18,6 +18,8 @@ export const verbs: Record<Operation, string> = {
 
 export function prepareView(data: Data, tasks: Task[], notes: Note[], now: string, question: string, previous: string[]) {
   const project = new Map(data.projects.map(p => [p.id, p.name]));
+  // The row subtitle can show a note title even on a page without any note cards.
+  const linkedNotes = new Map(data.notes.map(note => [note.id, note.title]));
   const words = [...new Set(question.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) || [])];
   const counts = { tasks: tasks.length, notes: notes.length, open: 0, done: 0, pinned: 0, unassigned: 0, undated: 0, overdue: 0 };
   const records: { source: Source; score: number; row: Record<string, string | boolean> }[] = [];
@@ -25,7 +27,7 @@ export function prepareView(data: Data, tasks: Task[], notes: Note[], now: strin
     const item = source.item;
     const row = { kind: source.kind, title: item.title.slice(0,300), date: [item.date, item.time].filter(Boolean).join(" "),
       project: project.get(item.projectId) || "", detail: detail.slice(0,1000), ...fields };
-    const label = [row.title, row.project, fields.owner || ""].join(" ").toLowerCase();
+    const label = [row.title, row.project, fields.owner || "", fields.sourceNote || ""].join(" ").toLowerCase();
     const body = detail.toLowerCase();
     const weight = words.reduce((total, word) => total + (label.includes(word) ? 5 : body.includes(word) ? 2 : 0), 0);
     records.push({ source, row, score: priority + weight + (previous.includes(item.id) ? 6 : 0) });
@@ -43,10 +45,11 @@ export function prepareView(data: Data, tasks: Task[], notes: Note[], now: strin
     const priority = (overdue ? 3 : 0) + (task.pinned ? 1 : 0) + (!task.owner && /unassigned|owner/i.test(question) ? 4 : 0);
     add({ kind: "task", item: task }, task.description || task.excerpt || "", {
       owner: task.owner, pinned: task.pinned, overdue, done: [task.completed,task.completedTime].filter(Boolean).join(" "),
+      sourceNote: task.noteId ? linkedNotes.get(task.noteId) || "" : "",
     }, priority);
   }
   for (const note of notes) {
-    const points = note.insights?.map(i => i.kind + " · " + i.text) || note.highlights || [];
+    const points = [...(note.insights || []).map(i => i.kind + " · " + i.text), ...(note.highlights || [])];
     const info = [note.summary, ...points].filter(Boolean).join("\n");
     add({kind: "note", item: note}, info, {}, /note|summar|decision|risk/i.test(question) ? 5 : 0);
   }

@@ -14,9 +14,30 @@ Mira turns meeting transcripts, chat threads and rough notes into a short summar
 4. Choose **Save note**. Repeat with **Design review**. In **My tasks**, mark an item complete and check **Done** after a refresh. **Due** includes overdue work. **Today** also includes pinned items and work completed today.
 5. Open a task to see its details and linked note. Choose **Edit task** to change the description, owner, project or deadline. Open the note and select **PDF** for a printable copy. You can also export directly from review.
 
-For a multi-speaker example, try **Team transcript**. Supply a meeting date or accept the displayed default. Check the suggested Cedar project before creating it. The next note about Cedar can link to that existing project. Nothing enters the tracker until you save.
+For a multi-speaker example, try **Team transcript**. Supply a meeting date or accept the displayed default. The explicit project label preselects **Cedar**. Review the name or cancel the new project. **Save note** creates the project and links all its actions together. Subsequent notes labelled **Project Cedar** reuse the same folder. If the name is ambiguous, choose a project yourself or select **+ Create new project** during review.
+
+To file an older note, open **Edit note** and choose or create a project. Its unfiled tasks and tasks in the original folder follow the note. Tasks filed separately stay where you put them.
 
 [Inspect a chat draft](docs/mira-chat-review.png) · [Read the resulting two-page report](output/pdf/project-finch.pdf)
+
+## Ask Mira
+
+[Preview an answer and task proposal](docs/mira-assistant.png)
+
+Open the smiling button on **My tasks**, **Notes**, **Calendar** or a project. Home keeps the composer in focus. The assistant sits beside the page on wide screens and opens as a drawer on smaller ones. Select a source in an answer to read the underlying task or note.
+
+| Try this | What to check |
+| --- | --- |
+| On a project, ask “What’s still open and who owns it?” | The answer uses the current project and task filter. |
+| In Notes, ask “What did we decide about onboarding?” | Mira can cite the note and use its linked actions. |
+| In Calendar, select a date and ask “What’s scheduled?” | The date in the panel matches the selected day. Changing day or filter starts a fresh conversation. |
+| In My tasks, ask “Pin the dentist appointment to Today.” | Check the title and deadline. Choose **Apply** or **Dismiss**. **Undo** reverses the change while the preview is still available and the tasks are unchanged. |
+
+Mira can pin, unpin, complete or reopen up to five tasks. It can also move deadlines to tomorrow while preserving due times. Action requests use English. The API returns a preview. Only **Apply** updates the active profile. A stale preview requires a new request.
+
+Try “Move it to tomorrow” after pinning one task. The Python service checks that the last answer cited exactly one task still in view. With several possible targets it asks for a title. **Quick lookup** identifies these direct responses and limited results available when cloud analysis fails.
+
+Each question sends the current view’s totals and up to 48 relevant task or note records to the configured service. These can include names, deadlines, task descriptions or excerpts, note summaries and key points. A follow-up can include the preceding exchange and cited titles. The app keeps the conversation in memory. For a large list, narrow the view to inspect individual items.
 
 ## Run locally
 
@@ -89,6 +110,10 @@ flowchart LR
     G -->|GET and PUT /api/workspace| H[Encrypted Firestore snapshot]
     F -->|POST /api/export| I[PDF renderer]
     G --> I
+    G -->|Current view and question| J[POST /api/assistant]
+    J --> D
+    J --> K[Citations or task preview]
+    K -->|Apply| G
 ```
 
 | Layer | Responsibility |
@@ -97,6 +122,7 @@ flowchart LR
 | [Next.js routes](app/api/forward.ts) | Check the request origin and body size, forward only known routes, keep service credentials on the server and stream results. |
 | [Agent](server/mira/agent.py) and [schemas](server/mira/extraction.py) | Generate typed actions and verify every proposed source passage. [Client validation](lib/analysis.ts) checks the response before opening review. |
 | [Workspace](lib/organiser.ts) | A task carries its source note ID, optional evidence, owner, deadline, pin and completion state. Project IDs link notes and tasks. Home, Calendar and My tasks read the same records. |
+| [Assistant panel](components/assistant.tsx) and [API](server/mira/assistant.py) | The [view selector](lib/assistant.ts) counts the full view and ranks large lists. The API checks proposed operations and record references. The browser validates the targets again before applying or undoing a change. |
 | [Backup](components/backup.tsx) and [storage](server/mira/storage.py) | Save one versioned snapshot per profile. A Firestore transaction rejects stale revisions and recognises a retry after a lost acknowledgement. |
 | [PDF renderer](server/mira/documents.py) | Generate an A4 document in memory with a summary, key points, task status, owner, due date, original text and page numbers. Export performs no model calls or database writes. |
 
@@ -141,6 +167,8 @@ npm run build
 ```
 
 The [storage test](server/test_storage.py) requires a loopback Firestore emulator. Without it, that integration test skips. [Chat tests](server/test_chat.py) cover two commitments in one reply, a declined assignment, an open vacancy, clipped evidence and unsupported corrections. [PDF tests](server/test_documents.py) check multiple pages, literal text, task details and bounds.
+
+[Assistant API tests](server/test_assistant.py) cover unsupported actions, ambiguous titles, incomplete selections and invalid references. [Browser logic tests](tests/assistant.test.mjs) check filtering, larger lists, project reuse, reversible actions and edits that invalidate a preview.
 
 With both services running and a cloud key configured, these optional checks consume model quota. They use synthetic inputs.
 

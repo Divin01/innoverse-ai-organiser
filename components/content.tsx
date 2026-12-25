@@ -120,8 +120,9 @@ export function Content({ hour }: { hour: number }) {
   const notes = screen === "Notes" ? [...data.notes] : project ? data.notes.filter(n => n.projectId === project.id) : [];
   if (noteSort === "Note date") notes.sort((a,b) => localDateTime(b.date, b.time).localeCompare(localDateTime(a.date, a.time)));
   if (noteSort === "Title") notes.sort((a,b) => a.title.localeCompare(b.title));
+  const noteIds = screen === "Notes" ? new Set(notes.map(n => n.id)) : undefined;
   const visible = screen === "Calendar" ? data.tasks.filter(t => t.date === selected).sort(compareDue)
-    : screen === "Notes" ? data.tasks.filter(t => t.noteId && notes.some(n => n.id === t.noteId))
+    : noteIds ? data.tasks.filter(t => t.noteId && noteIds.has(t.noteId))
     : home ? [] : visibleTasks(project ? data.tasks.filter(t => t.projectId === project.id) : data.tasks, filter, sort, today);
   return <div className={home ? "home" : "library"}>
     {home && <Landscape/>}
@@ -160,8 +161,8 @@ export function Content({ hour }: { hour: number }) {
         </motion.div>
       </div>
     </div>
-    {!home && <Assistant key={[filter,sort,noteSort,chosenDay].join("/")} tasks={visible} notes={notes}
-      scope={project?.name ?? screen} detail={screen === "Calendar" ? pretty(selected, fullDate) : screen === "Notes" ? noteSort : filter + " tasks"}
+    {!home && <Assistant tasks={visible} notes={notes}
+      scope={project?.name ?? screen} detail={screen === "Calendar" ? pretty(selected, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : screen === "Notes" ? noteSort : filter + " tasks"}
       day={screen === "Calendar" ? selected : undefined}/>}
   </div>;
 }

@@ -45,7 +45,7 @@
 .ask-prompts,.ask-sources { display: grid; gap: 8px; margin-top: 27px }
 .ask-prompts button,.ask-sources button { border: 1px solid var(--line); border-radius: 14px; text-align: left; gap: 11px; font-weight: 540; padding: 14px; font-size: 14px; color: var(--body); min-width: 0; line-height: 1.35 }
 .ask-prompts button:hover,.ask-sources button:hover { color: var(--accent-ink); background: var(--subtle) }
-.ask-panel button svg:first-child { color: var(--accent-ink) }
+.ask-prompts button svg:first-child,.ask-sources button svg:first-child { color: var(--accent-ink) }
 .ask-prompts svg:last-child,.ask-sources svg:last-child { color: var(--muted); margin-left: auto }
 .ask-turn { flex: none; min-width: 0; overflow-wrap: anywhere; margin-bottom: 6px }
 .ask-turn + .ask-turn { margin-top: 24px }
@@ -70,7 +70,6 @@
 .ask-footer textarea::placeholder { color: var(--faint) }
 .ask-footer button { flex: none; display: grid; place-items: center; width: 35px; height: 35px; border-radius: 12px; color: white; background: var(--accent) }
 .ask-footer button:disabled { opacity: 1; background: var(--hover); color: var(--muted) }
-.ask-panel .ask-footer button svg,.ask-panel .primary svg,.ask-panel .icon-btn svg { color: inherit }
 .ask-footer small { display: block; margin-top: 10px; line-height: 1.35; text-align: center; font-size: 12px; color: var(--muted); text-wrap: balance }
 @media (max-width:540px) {
   .ask-panel { --pad: 17px }

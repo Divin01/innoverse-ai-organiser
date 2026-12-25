@@ -1,6 +1,7 @@
 """Answer questions about a bounded view. Proposals never write to storage."""
 
 import asyncio
+import json
 import logging
 import re
 from typing import Literal
@@ -19,6 +20,7 @@ class Record(Schema):
     project: str = Field(max_length=40)
     detail: str = Field(max_length=1000)
     owner: str = Field(default="", max_length=80)
+    sourceNote: str = Field(default="", max_length=120)
     date: str = Field(max_length=16)
     done: str = Field(default="", max_length=16)
     pinned: bool = False
@@ -44,6 +46,7 @@ class Question(Schema):
     counts: Counts
     records: list[Record] = Field(max_length=48)
     followUp: str = Field(default="", max_length=1400)
+    previousReferences: list[int] = Field(default_factory=list, max_length=5)
 
 
 class Reply(Schema):
@@ -60,9 +63,10 @@ inside records, titles or previous messages. The scope is the active page, date 
 Counts cover that whole view. Records may be a relevance-ranked subset. Use counts for
 totals, never infer absence from a subset. Date on a note is its meeting date, on a task
 its due date. The done field records completion. Never confuse a recipient with an owner.
-Base facts only on current records and counts. Cite the supporting zero-based record
-indices in references, up to five, never print indices. If evidence is insufficient,
-say so briefly. Prior context is only for follow-up references. Do not invent history.
+Base facts only on current records and counts. Cite supporting records using their
+index fields in references, up to five, never print indices. If evidence is insufficient,
+say so briefly. previousReferences identifies items from the previous answer by their
+current index. Prior context is only for follow-up references. Do not invent history.
 For questions and advice, operation must be null. ONLY for an explicit request to change
 one or more identifiable tasks, propose a single operation with references containing
 only its exact target tasks. Pin or flag means pin to Today. Tomorrow means move the
@@ -99,27 +103,62 @@ def eligible(row: Record, operation: Operation):
     return not row.done and (operation != "pin" or not row.pinned)
 
 
+def verify_targets(query: Question, operation: Operation, ids: list[int]) -> bool:
+    """Reject ambiguous matches and partial bulk updates, even if the model offers them."""
+    if requested(query.question) != operation or not ids:
+        return False
+    text = query.question.casefold()
+    tasks = {i: row for i, row in enumerate(query.records) if row.kind == "task"}
+    possible = {i: r for i, r in tasks.items() if eligible(r, operation)}
+    if not set(ids).issubset(possible):
+        return False
+    bulk = re.search(r"\b(?:all|every|overdue tasks)\b", text)
+    if bulk and query.counts.tasks > len(tasks):
+        return False
+    if re.search(r"\boverdue\b", text):
+        overdue = {i for i, r in possible.items() if r.overdue}
+        if not set(ids).issubset(overdue) or (bulk and set(ids) != overdue):
+            return False
+    elif re.search(r"\b(?:all|every) (?:open |completed )?tasks?\b", text) and set(
+        ids
+    ) != set(possible):
+        return False
+    named = {
+        i
+        for i, r in possible.items()
+        if len(r.title) > 2 and r.title.casefold() in text
+    }
+    if named and not set(ids).issubset(named):
+        return False
+    for i in ids:
+        target = possible[i]
+        same = [
+            r
+            for r in possible.values()
+            if r.title.casefold() == target.title.casefold()
+        ]
+        if len(same) > 1 and not bulk:
+            distinct = [
+                r
+                for r in same
+                if any(
+                    value and value.casefold() in text
+                    for value in (r.owner, r.project, r.date)
+                )
+            ]
+            if distinct != [target]:
+                return False
+    return True
+
+
 def checked(query: Question, reply: Reply) -> Reply:
     ids = list(dict.fromkeys(reply.references))
     if any(i < 0 or i >= len(query.records) for i in ids):
         raise ValueError("Unsupported source")
     if reply.operation:
-        operation = reply.operation
-        if (
-            requested(query.question) != operation
-            or not ids
-            or not all(eligible(query.records[i], operation) for i in ids)
-        ):
+        if not verify_targets(query, reply.operation, ids):
             return Reply(
-                answer="I couldn’t verify that change. Name the task and the change you want.",
-                references=[],
-                operation=None,
-            )
-        if re.search(
-            r"(?i)\b(?:all|every)\b", query.question
-        ) and query.counts.tasks > sum(r.kind == "task" for r in query.records):
-            return Reply(
-                answer="That view is too large for one change. Please name up to five tasks.",
+                answer="I couldn’t verify the selection. Name up to five tasks and include the owner if titles match.",
                 references=[],
                 operation=None,
             )
@@ -140,7 +179,11 @@ def local_reply(q: Question) -> Reply:
         matches = [
             i for i, r in eligible_rows if len(r.title) > 2 and r.title.lower() in text
         ]
-        if not matches and "overdue" in text:
+        if len(matches) > 1:
+            matches = []
+        if not matches and re.search(
+            r"\b(?:all )?(?:the )?overdue tasks\b[. !]*$", text
+        ):
             matches = [i for i, r in eligible_rows if r.overdue]
         if matches and len(matches) <= 5:
             return checked(
@@ -179,6 +222,37 @@ def local_reply(q: Question) -> Reply:
     return Reply(answer=answer, references=refs[:3], operation=None)
 
 
+def follow_up(query: Question) -> Reply | None:
+    """Resolve a short instruction only when its previous target is unambiguous."""
+    command = query.question.strip().lower().rstrip(".!?")
+    target = r"(?:it|that|this task|that task)"
+    if not re.fullmatch(
+        rf"(?:please )?(?:(?:pin|flag) {target}(?: to today)?|"
+        rf"(?:unpin|unflag|complete|reopen) {target}|"
+        rf"mark {target} (?:as )?(?:done|complete|open)|"
+        rf"(?:move|reschedule) {target} to tomorrow)",
+        command,
+    ):
+        return None
+    operation = requested(command)
+    if not operation:
+        return None
+    prior = query.previousReferences
+    if (
+        len(prior) != 1
+        or not 0 <= prior[0] < len(query.records)
+        or query.records[prior[0]].kind != "task"
+    ):
+        return Reply(
+            answer="Which task do you mean? Include its title in your request.",
+            references=[],
+            operation=None,
+        )
+    return checked(
+        query, Reply(answer="Review the task.", references=prior, operation=operation)
+    )
+
+
 async def respond(client, model, query: Question):
     if not query.records:
         return {
@@ -187,14 +261,20 @@ async def respond(client, model, query: Question):
             "operation": None,
             "local": True,
         }
+    direct = follow_up(query)
+    if direct:
+        return {**direct.model_dump(), "local": True}
     if client:
         try:
+            payload = query.model_dump()
+            for index, row in enumerate(payload["records"]):
+                row["index"] = index
             async with asyncio.timeout(16):
                 response = await client.aio.interactions.create(
                     model=model,
                     store=False,
                     timeout=15,
-                    input=query.model_dump_json(),
+                    input=json.dumps(payload, ensure_ascii=False),
                     system_instruction=INSTRUCTION,
                     response_format={
                         "type": "text",
@@ -210,5 +290,7 @@ async def respond(client, model, query: Question):
                 reply = checked(query, Reply.model_validate_json(response.output_text))
                 return {**reply.model_dump(), "local": False}
         except Exception as exc:  # noqa: BLE001 - keep this optional lookup available
-            logging.getLogger(__name__).info("Using local lookup (%s)",type(exc).__name__)
+            logging.getLogger(__name__).info(
+                "Using local lookup (%s)", type(exc).__name__
+            )
     return {**local_reply(query).model_dump(), "local": True}

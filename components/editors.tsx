@@ -68,7 +68,7 @@ export function ProjectEditor({ project }: { project: Project }) {
   const [form, set] = useState(project);
   const [confirm, setConfirm] = useState(false);
   const exists = data.projects.some(p => p.id === form.id);
-  const duplicate = data.projects.some(p => p.id !== form.id && p.name.toLowerCase() === form.name.trim().toLowerCase());
+  const duplicate = data.projects.some(p => p.id !== form.id && projectKey(p.name) === projectKey(form.name));
   return <form className="form" onSubmit={e => {
     e.preventDefault();
     const value = { ...form, name: form.name.trim() };
@@ -101,18 +101,20 @@ export function ProjectEditor({ project }: { project: Project }) {
 type Review = Extract<Editor, { kind: "review" }>;
 export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
   const { data, update, open, setDraft, setAnchor, editTask, viewNote } = useWorkspace();
-  const [match] = useState(() => review && !note.projectId ? projectSuggestion(note.text, review.suggestedProject, data.projects) : undefined);
-  const [form, set] = useState(() => match?.identified && match.existing ? { ...note, projectId: match.existing.id } : note);
+  const [match] = useState(() => !note.projectId ? projectSuggestion(note.text, review?.suggestedProject, data.projects) : undefined);
+  const [form, set] = useState(() => review && match?.identified && match.existing ? { ...note, projectId: match.existing.id } : note);
   const [tasks, setTasks] = useState(review?.tasks || []);
-  const [suggest, setSuggest] = useState(!match?.identified);
+  const [suggest, setSuggest] = useState(!review || !match?.identified);
   function makeProject(name: string): Project {
     return { name, colour: colours[data.projects.length % colours.length], id: recordId() };
   }
   const [pendingProject, propose] = useState<Project | undefined>(() =>
-    match?.identified && !match.existing ? makeProject(match.name) : undefined);
+    review && match?.identified && !match.existing ? makeProject(match.name) : undefined);
   const suggestion = suggest && !pendingProject ? match : undefined;
   const duplicate = pendingProject && data.projects.find(p => projectKey(p.name) === projectKey(pendingProject.name));
   const related = data.tasks.filter(t => t.noteId === note.id);
+  const filingCount = review ? tasks.length : related.filter(t => !t.projectId || t.projectId === note.projectId).length;
+  const linked = filingCount ? " and " + filingCount + (filingCount === 1 ? " task" : " tasks") : "";
   function changeTask(id: string, patch: Partial<Task>) {
     setTasks(items => items.map(t => t.id === id ? { ...t, ...patch } : t));
   }
@@ -138,8 +140,10 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
       });
     } else {
       update(d => ({
-        ...d, notes: d.notes.map(n => n.id === value.id ? value : n),
-        tasks: d.tasks.map(t => t.noteId === note.id && (!t.projectId || t.projectId === note.projectId) ? { ...t, projectId: value.projectId } : t),
+        ...d, projects: folder && !duplicate ? [...d.projects, folder] : d.projects,
+        notes: d.notes.map(n => n.id === value.id ? value : n),
+        tasks: d.tasks.map(t => t.noteId === note.id && t.projectId !== value.projectId &&
+          (!t.projectId || t.projectId === note.projectId) ? { ...t, projectId: value.projectId } : t),
       }));
       toast.success("Note updated");
       viewNote(value);
@@ -156,7 +160,7 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     <label>Title<input autoFocus={!review} required maxLength={120} value={form.title} onChange={e => set({ ...form, title: e.target.value })}/></label>
     <div className="form-row schedule-fields">
       {pendingProject ? <label>New project<input required maxLength={40} value={pendingProject.name} onChange={e => propose({ ...pendingProject, name: e.target.value })}/></label> :
-        <ProjectSelect value={form.projectId} onCreate={review ? () => { setSuggest(false); propose(makeProject("")); } : undefined} onChange={projectId => { setSuggest(false); set({ ...form, projectId }); }}/>}
+        <ProjectSelect value={form.projectId} onCreate={() => { setSuggest(false); propose(makeProject("")); }} onChange={projectId => { setSuggest(false); set({ ...form, projectId }); }}/>}
       <DatePicker label="Note date" value={form.date} readOnly={!!review} onChange={date => set({ ...form, date })}/>
       <TimePicker label="Note time" readOnly={!!review} value={form.time} onChange={time => set({ ...form, time: time || undefined })}/>
     </div>
@@ -170,9 +174,9 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
       <IconButton icon={X} size={16} label="Dismiss project suggestion" onClick={() => setSuggest(false)}/>
     </div>}
     {pendingProject && <div className="project-hint"><FolderPlus size={17}/>
-      <span>{duplicate ? <>Use <strong>{duplicate.name}</strong> when you save.</> : <>Save to create this project and link the note{tasks.length ? " and its tasks" : ""}.</>}</span>
+      <span>{duplicate ? <>Use <strong>{duplicate.name}</strong> when you save.</> : <>Save to create this project and link the note{linked}.</>}</span>
       <button type="button" className="small-link" onClick={() => { propose(undefined); setSuggest(false); }}>Cancel</button></div>}
-    {review && form.projectId && !pendingProject && <div className="project-hint"><FolderPlus size={17}/><span>The note and its tasks will go to <strong>{data.projects.find(p => p.id === form.projectId)?.name}</strong>.</span></div>}
+    {(review || form.projectId !== note.projectId) && form.projectId && !pendingProject && <div className="project-hint"><FolderPlus size={17}/><span>The note{linked} will go to <strong>{data.projects.find(p => p.id === form.projectId)?.name}</strong>.</span></div>}
     <label>Summary<textarea rows={3} value={form.summary} onChange={e => set({ ...form, summary: e.target.value })}/></label>
     <KeyPoints note={form}/>
     <details><summary>Original note</summary><p className="original">{form.text}</p></details>

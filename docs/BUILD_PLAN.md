@@ -13,6 +13,7 @@ The goal is to turn a rough note into work that can be checked, saved and found 
 | Save | Commit the note and linked tasks together locally. Store each profile as an independent encrypted Firestore snapshot with a browser-specific directory. | Seed examples once, save two notes, reload and recover the cloud copy. Confirm that clearing persists. Test separate guests, stale writes and deletion. |
 | Export | Render the reviewed draft or saved note to an A4 report in memory. | Inspect the downloaded pages and verify that the source text, owners, deadlines and completion states survive. |
 | Retrieve | Use the same records for Today, My tasks, Notes, Calendar, projects and search. | Open the source through a task, click across a recent note card, and test the separate actions menu. |
+| Ask Mira | Share the active page’s filters with the assistant. Return cited answers or explicit task proposals. Save changes through the active profile after confirmation. | Change calendar days, follow a note citation and test a pin with Apply and Undo. Reject stale edits and ambiguous targets. |
 | Deploy | Host the Next.js root and the Python server as two Vercel projects. Expose a single custom domain to visitors. | Check the public app, service access controls and a real guest save and restore over HTTPS. |
 
 ## Evidence for the assessment

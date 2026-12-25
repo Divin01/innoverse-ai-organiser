@@ -263,19 +263,24 @@ export function projectSuggestion(text: string, proposed: string | undefined, pr
   const words = (value: string) => " " + normal(value).replace(/[^\p{L}\p{N}]+/gu, " ").trim() + " ";
   const source = words(text);
   // Explicit labels take priority over topic words and the generated title.
-  const labels = Array.from(text.matchAll(/(?:^|\n)[ \t]*project[ \t]*[:=-][ \t]*([^\n,;.!?]{1,40})(?=[\n,;.!?]|$)/gi), m => m[1].trim());
-  const line = text.split("\n")[0].trim();
+  const labels = Array.from(text.matchAll(/^[ \t]*project[ \t]*[:=-][ \t]*([^\r\n,;.!?]{1,40})(?=$|[,;.!?])/gim), m => m[1].trim());
+  const line = text.trimStart().split("\n", 1)[0].trim();
   const heading = line.match(/^(?:whatsapp group:\s*)?(Project [\p{L}\p{N}'& -]{1,32}?)(?:\s+[—–-]\s+|:|$)/iu)?.[1]?.trim();
-  if (heading) labels.push(heading);
-  if (new Set(labels.map(projectKey)).size > 1) return;
+  const generic = /^(?:meeting|notes?|updates?|status|review|sync|planning|overview|catch[- ]?up|timeline|management|manager|tasks?)(?:\s|$)/i;
+  if (heading && !generic.test(projectKey(heading))) labels.push(heading);
+  if (new Set(labels.map(projectKey)).size > 1 || labels.some(label => /\bproject\s/i.test(projectKey(label)))) return;
   const name = labels[0] || proposed?.trim();
   if (name && name.length <= 40 && words(name).trim() && source.includes(words(name))) {
     const matches = projects.filter(p => projectKey(p.name) === projectKey(name));
     if (matches.length > 1) return;
     const existing = matches[0];
     // Ordinary topic words can suggest a folder, but should never create one by default.
-    const identified = !!labels.length || (/\b(?:sync|meeting|standup|review)\s*[—–:|-]/i.test(line) && words(line).includes(words(name)))
-      || (/\bproject\s+/i.test(text) && source.includes(words("project " + projectKey(name))));
+    const named = words("project " + projectKey(name));
+    const conflicting = source.replaceAll(named, " ").includes(" project ");
+    const identified = !!labels.length || (!generic.test(projectKey(name)) && !conflicting && (
+      (/\b(?:sync|meeting|standup|review)\s*[—–:|-]/i.test(line) && words(line).includes(words(name))) ||
+      source.includes(named)
+    ));
     return { name: existing?.name || name, existing, identified };
   }
   const matches = projects.filter(p => words(p.name).trim().length >= 3 && source.includes(words(p.name)));

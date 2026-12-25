@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { ArrowUp, ArrowUpRight, CalendarDays, Check, CircleCheck, FileText, ListChecks, Pin, RotateCcw, Square, X } from "lucide-react";
+import { ArrowUp, ArrowUpRight, CalendarDays, Check, Circle, CircleCheck, FileText, ListChecks, Pin, RotateCcw, Square, X } from "lucide-react";
 import { applyChanges, prepareView, proposeChanges, responseSchema, sourcesFor, verbs, type Changes, type Operation, type Source } from "@/lib/assistant";
 import { isOverdue, pretty, shift, withTime, type Note, type Task } from "@/lib/organiser";
 import { useWorkspace } from "./context";
@@ -33,11 +33,23 @@ function subscribe(fn: () => void) {
 }
 const isWide = () => matchMedia(desktop).matches;
 
-export function Assistant({ tasks, notes, scope, detail, day }: Props) {
-  const { data, today, clock, screen, editTask, viewNote, update } = useWorkspace();
-  const wide = useSyncExternalStore(subscribe, isWide, () => false);
+export function Assistant(props: Props) {
   const [expanded, show] = useState(false);
   const [hint, setHint] = useState(true);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setHint(false), 6500);
+    return () => window.clearTimeout(timer);
+  }, []);
+  // Keep the panel open when filtering, but never carry messages or targets into a different view.
+  return <Conversation key={props.detail} {...props} expanded={expanded} hint={hint}
+    show={value => { setHint(false); show(value); }}/>;
+}
+
+function Conversation({ tasks, notes, scope, detail, day, expanded, hint, show }: Props & {
+  expanded: boolean; hint: boolean; show: (open: boolean) => void;
+}) {
+  const { data, today, clock, screen, editTask, viewNote, update } = useWorkspace();
+  const wide = useSyncExternalStore(subscribe, isWide, () => false);
   const [messages, setMessages] = useState<Message[]>([]);
   const [question, write] = useState("");
   const [waiting, setWaiting] = useState("");
@@ -48,18 +60,21 @@ export function Assistant({ tasks, notes, scope, detail, day }: Props) {
   const open = tasks.filter(t => !t.completed);
   const late = open.filter(t => isOverdue(t, today, clock));
   const context = scope + " · " + detail;
-  const title = screen === "Notes" ? "What’s in your notes?" : day ? "Let’s plan your day" :
+  const doneOnly = tasks.length > 0 && !open.length;
+  const unpinned = open.filter(t => !t.pinned);
+  const unpinnedLate = late.filter(t => !t.pinned).length;
+  const title = screen === "Notes" ? "What’s in your notes?" : doneOnly ? "What’s been completed?" : day ? "Let’s plan your day" :
     screen === "Project" ? "How’s the project going?" : "What needs attention?";
-  const suggestions = screen === "Notes" ? ["Summarise my latest notes", "What decisions were made?", "Which actions still need an owner?"]
-    : day ? ["What’s scheduled for this day?", "Which tasks are still open?", "Pin the most urgent task"]
+  const suggestions = screen === "Notes" || (!tasks.length && notes.length)
+    ? ["Summarise my latest notes", "What decisions were made?", open.some(t => !t.owner) ? "Which actions still need an owner?" : "Which risks were raised?"]
+    : doneOnly ? ["Summarise the completed work", "Which task was finished last?", "Group completed tasks by owner"]
+    : day ? ["What’s scheduled for this day?", "Which tasks are still open?", unpinned.length ? "Pin the most urgent task" : "What’s pinned to Today?"]
     : [screen === "Project" ? "Give me a project update" : "What should I focus on first?",
       late.length ? "Show overdue tasks" : "What’s left to do?",
-      late.some(t => !t.pinned) ? "Pin overdue tasks" : "Which tasks are unassigned?"];
+      unpinnedLate > 0 && unpinnedLate <= 5 ? "Pin overdue tasks" : open.some(t => !t.owner) ? "Which tasks are unassigned?"
+        : unpinned.length ? "Pin the most urgent task" : "What’s pinned to Today?"];
 
-  useEffect(() => {
-    const timer = window.setTimeout(() => setHint(false), 6500);
-    return () => { window.clearTimeout(timer); request.current?.abort(); };
-  }, []);
+  useEffect(() => () => request.current?.abort(), []);
   useEffect(() => {
     if (!expanded) return;
     const area = transcript.current;
@@ -96,18 +111,22 @@ export function Assistant({ tasks, notes, scope, detail, day }: Props) {
     const controller = new AbortController();
     request.current = controller;
     const last = messages.at(-1);
-    const previous = last?.sources.filter(s => s.kind === "task" ? tasks.includes(s.item) : notes.includes(s.item)) || [];
-    const followUp = last && previous.length && !last.error
-      ? [last.question, last.answer, ...previous.map(s => s.item.title)].join("\n").slice(0,1400) : "";
+    const previous = last?.sources.map(s => s.kind === "task"
+      ? tasks.find(task => task.id === s.item.id)
+      : notes.find(note => note.id === s.item.id)).filter(item => item !== undefined) || [];
+    const followUp = last && previous.length && previous.length === last.sources.length && !last.error
+      ? [last.question, last.status || last.answer, ...previous.map(item => item.title)].join("\n").slice(0,1400) : "";
     const now = today + " " + clock;
-    const { sources, ...view } = prepareView(data,tasks,notes,now,prompt,previous.map(s => s.item.id));
+    const { sources, ...view } = prepareView(data,tasks,notes,now,prompt,previous.map(item => item.id));
+    const prior = previous.map(item => sources.findIndex(source => source.item === item));
+    const previousReferences = followUp && prior.every(i => i >= 0) ? prior : [];
     setWaiting(prompt);
     write("");
     try {
       const response = await fetch("/api/assistant", {
         method: "POST", headers: { "Content-Type": "application/json" },
         signal: AbortSignal.any([controller.signal, AbortSignal.timeout(23500)]),
-        body: JSON.stringify({ question: prompt, now, scope: context, page: screen, followUp, ...view }),
+        body: JSON.stringify({ question: prompt, now, scope: context, page: screen, followUp, previousReferences, ...view }),
       });
       if (!response.ok) throw new Error();
       const reply = responseSchema.parse(await response.json());
@@ -145,7 +164,8 @@ export function Assistant({ tasks, notes, scope, detail, day }: Props) {
         <div className="ask-portrait"><MiraFace/></div>
         <h2>{title}</h2>
         <p>{!tasks.length && !notes.length ? "This view is empty. Add a task or note, or try another view." :
-          [notes.length ? notes.length + (notes.length === 1 ? " note" : " notes") : "", open.length + " open", late.length + " overdue"].filter(Boolean).join(" · ")}</p>
+          [notes.length ? notes.length + (notes.length === 1 ? " note" : " notes") : "",
+            doneOnly ? tasks.length + " done" : open.length + " open", !doneOnly && late.length + " overdue"].filter(Boolean).join(" · ")}</p>
         {(tasks.length > 0 || notes.length > 0) && <div className="ask-prompts">
           {suggestions.map((s,i) => {
             const Icon = i === 0 ? ListChecks : i === 1 ? CalendarDays : Pin;
@@ -164,10 +184,11 @@ export function Assistant({ tasks, notes, scope, detail, day }: Props) {
           {m.sources.map(s => {
             const task = s.kind === "task" ? data.tasks.find(t => t.id === s.item.id) : undefined;
             const item = task || (s.kind === "note" && data.notes.find(n => n.id === s.item.id));
-            const Icon = task ? CircleCheck : FileText;
+            const Icon = s.kind === "note" ? FileText : task?.completed ? CircleCheck : Circle;
             return <button key={s.kind + s.item.id} disabled={!item} onClick={() => inspect(s)}>
               <Icon size={16}/><span>{item ? item.title : "Item removed"}
-                {item && <small>{task ? (task.completed ? "Done" : task.owner || "Unassigned") + " · " : ""}{withTime(pretty(item.date),item.time)}</small>}
+                {item && <small>{task ? (task.completed ? "Done" : task.owner || "Unassigned") + " · " : ""}
+                  {withTime(pretty(item.date, item.date.slice(0,4) === today.slice(0,4) ? undefined : { day: "numeric", month: "short", year: "numeric" }),item.time)}</small>}
               </span><ArrowUpRight size={15}/>
             </button>;
           })}
@@ -198,7 +219,7 @@ export function Assistant({ tasks, notes, scope, detail, day }: Props) {
   </>;
 
   return <>
-    {!expanded && <button ref={trigger} className="ask-launch" aria-label="Ask Mira" onClick={() => { setHint(false); show(true); }}>
+    {!expanded && <button ref={trigger} className="ask-launch" aria-label="Ask Mira" onClick={() => show(true)}>
       {hint && <span className="ask-tip">Hey, ask me anything</span>}<MiraFace/>
     </button>}
     {wide && expanded && <aside aria-label="Ask Mira" className="ask-panel dock" onKeyDown={e => { if (e.key === "Escape") close(); }}>{panel}</aside>}

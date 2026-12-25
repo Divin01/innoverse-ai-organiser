@@ -24,6 +24,9 @@ The brief leaves the framework, model and storage choice open. It suggests six t
 | --- | --- |
 | Fresh visit | Each guest receives a separate copy of the example workspace. Clearing it persists across reloads. No sign-in is required. |
 | Team transcript | Match first-person promises to named speakers, keep unknown owners blank, check for later timing changes and offer a project to confirm. |
+| Project filing | Review a named project, save two notes about it and check that their tasks share the same folder. Conflicting labels require manual selection. |
+| Ask Mira | On My tasks, Notes, Calendar and projects, open the assistant and check the current filter or date. Review a citation. Verify that Home has no launcher. |
+| Assistant actions | Preview a pin. Dismiss it, then repeat and apply it. Undo the pin. Editing a target invalidates an earlier preview. |
 | Saved note or task | Reading mode opens first. Save changes or cancel to return to reading. |
 | Profile switcher | Create a profile, confirm its initials and save a task. Switch back and verify that the first dashboard is unchanged. |
 | Group chat | Keep two deliverables from the same reply separate. An accepted handoff replaces an earlier request. |
@@ -38,4 +41,4 @@ The brief leaves the framework, model and storage choice open. It suggests six t
 | Persistence | A task links back to its original note. Completion, edits and pins survive reload. A guest can restore a synced workspace with its cookie intact. |
 | Conflicting saves | Reject an outdated revision and let the user choose which copy to keep. |
 
-The hosted app uses one workspace per guest browser. The device’s local day determines Today. Accounts, team collaboration, audio transcription, external calendar integrations and automatic reminders are outside the current scope. See [storage limits](../README.md#tracking-and-storage).
+Each guest browser has its own set of profiles. The device’s local day determines Today. Accounts, team collaboration, audio transcription, external calendar integrations and automatic reminders are outside the current scope. See [storage limits](../README.md#profiles-and-privacy).
