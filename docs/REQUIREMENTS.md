@@ -25,8 +25,8 @@ The brief leaves the framework, model and storage choice open. It suggests six t
 | Fresh visit | Each guest receives a separate copy of the example workspace. Clearing it persists across reloads. No sign-in is required. |
 | Team transcript | Match first-person promises to named speakers, keep unknown owners blank, check for later timing changes and offer a project to confirm. |
 | Project filing | Review a named project, save two notes about it and check that their tasks share the same folder. Conflicting labels require manual selection. |
-| Ask Mira | On My tasks, Notes, Calendar and projects, open the assistant and check the current filter or date. Review a citation. Verify that Home has no launcher. |
-| Assistant actions | Preview a pin. Dismiss it, then repeat and apply it. Undo the pin. Editing a target invalidates an earlier preview. |
+| Ask Mira | On My tasks, Notes, Calendar and projects, open the assistant and check the current filter or date. Review a citation. Verify that Home has no launcher and that an open chat stays when the page changes. |
+| Assistant actions | Ask for a new project with two tasks. Nothing is saved until Confirm. Undo restores the workspace. Dismiss a plan, then ask again. Editing a target invalidates an earlier plan. A deletion needs its red button and typing “yes” does not confirm it. |
 | Saved note or task | Reading mode opens first. Save changes or cancel to return to reading. |
 | Profile switcher | Create a profile, confirm its initials and save a task. Switch back and verify that the first dashboard is unchanged. |
 | Group chat | Keep two deliverables from the same reply separate. An accepted handoff replaces an earlier request. |

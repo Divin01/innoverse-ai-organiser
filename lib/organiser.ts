@@ -40,6 +40,8 @@ export type Data = {
   dark: boolean;
 };
 export type Screen = "Home" | "My tasks" | "Notes" | "Calendar" | "Project";
+export type View = { filter: string; sort: string; noteSort: string; day: string; list: boolean };
+export const plainView: View = { filter: "All", sort: "Default order", noteSort: "Recently added", day: "", list: false };
 export type Editor =
   | { kind: "task"; task: Task; editing?: boolean }
   | { kind: "note"; note: Note; editing?: boolean }
@@ -255,6 +257,20 @@ export function visibleTasks(tasks: Task[], filter: string, sort: string, today:
   if (sort === "Due date") visible.sort(compareDue);
   if (sort === "Pinned first") visible.sort((a, b) => Number(b.pinned) - Number(a.pinned));
   return visible;
+}
+
+/** What a page lists. The page and Ask Mira share it, so they always mean the same records. */
+export function onScreen(data: Data, screen: Screen, projectId: string, view: View, today: string): { tasks: Task[]; notes: Note[] } {
+  if (screen === "Home") return { tasks: focusTasks(data.tasks, today), notes: data.notes.slice(0, 3) };
+  if (screen === "Calendar") return { tasks: data.tasks.filter(t => t.date === (view.day || today)).sort(compareDue), notes: [] };
+  const notes = screen === "Notes" ? [...data.notes] : screen === "Project" ? data.notes.filter(n => n.projectId === projectId) : [];
+  if (view.noteSort === "Note date") notes.sort((a, b) => localDateTime(b.date, b.time).localeCompare(localDateTime(a.date, a.time)));
+  if (view.noteSort === "Title") notes.sort((a, b) => a.title.localeCompare(b.title));
+  if (screen === "Notes") {
+    const ids = new Set(notes.map(n => n.id));
+    return { notes, tasks: data.tasks.filter(t => t.noteId && ids.has(t.noteId)) };
+  }
+  return { notes, tasks: visibleTasks(screen === "Project" ? data.tasks.filter(t => t.projectId === projectId) : data.tasks, view.filter, view.sort, today) };
 }
 
 // Insights already cover what matters, so quotes only stand in when there are none.

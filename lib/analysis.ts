@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { newTask, recordId, type Editor, type Note } from "./organiser";
+import { events } from "./stream";
 
 export type RequestDraft = Extract<Editor, { kind: "organise" }>;
 export type Review = Extract<Editor, { kind: "review" }>;
@@ -109,28 +110,14 @@ export async function analyse(request: RequestDraft, signal: AbortSignal, onProg
   if (response.status === 429) throw new Error("busy");
   if (response.status === 413 || response.status === 422) throw new Error("input");
   if (!response.ok || !response.body) throw new Error("offline");
-  const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-  let buffer = "";
-  try {
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) throw new Error("interrupted");
-      buffer += value;
-      if (buffer.length > 512000) throw new Error("invalid");
-      const lines = buffer.split("\n");
-      buffer = lines.pop()!;
-      for (const line of lines) {
-        if (!line.trim()) continue;
-        const parsed = event.safeParse(JSON.parse(line));
-        if (!parsed.success) throw new Error("invalid");
-        const message = parsed.data;
-        if (message.type === "error") throw new Error(message.code);
-        if (message.type === "clarify") return message;
-        if (message.type === "result") return review(request, message.draft, (reply?.round ?? 0) + 1);
-        onProgress(message);
-      }
-    }
-  } finally {
-    await reader.cancel().catch(() => {});
+  for await (const line of events(response.body)) {
+    const parsed = event.safeParse(line);
+    if (!parsed.success) throw new Error("invalid");
+    const message = parsed.data;
+    if (message.type === "error") throw new Error(message.code);
+    if (message.type === "clarify") return message;
+    if (message.type === "result") return review(request, message.draft, (reply?.round ?? 0) + 1);
+    onProgress(message);
   }
+  throw new Error("interrupted");
 }

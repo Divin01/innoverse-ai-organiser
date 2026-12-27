@@ -1,8 +1,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowUpRight, Bell, Database, Moon, Plus, CheckCircle2, ChevronRight, FileText, Folder, Search, X } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
-import { addExamples, clearWorkspace, compareDue, initialiseWorkspace, isBlank, isOverdue, relative, withTime, type Editor } from "@/lib/organiser";
+import { compareDue, isBlank, isOverdue, relative, withTime, type Editor } from "@/lib/organiser";
 import { useWorkspace } from "./context";
 import { Composer } from "./composer";
 import { BackupSettings } from "./backup";
@@ -39,7 +38,7 @@ function Credit() {
 }
 
 function Settings() {
-  const { data, profiles, update, open, backup, navigate, today, setAnchor, setDraft } = useWorkspace();
+  const { data, profiles, update, open, backup, clear, addStarter } = useWorkspace();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
   const [remove, setRemove] = useState(false);
@@ -91,30 +90,14 @@ function Settings() {
       <div className="data-controls">
       <BackupSettings backup={backup}/>
     {!isBlank(data) && data.starter !== "added" && !data.notes.some(n => ["sync", "sprint", "week"].includes(n.id)) &&
-      <button type="button" className="secondary" disabled={backup.pending} onClick={() => {
-        update(d => addExamples(d, today));
-        navigate("Home");
-        toast.success("Added example projects, notes and tasks");
-      }}>Add example workspace</button>}
-    {isBlank(data) ? <button type="button" className="secondary" disabled={backup.pending} onClick={() => {
-      update(d => initialiseWorkspace({ ...d, starter: undefined }, today));
-      navigate("Home");
-      toast.success("Example workspace restored");
-    }}>Restore example workspace</button> :
+      <button type="button" className="secondary" disabled={backup.pending} onClick={addStarter}>Add example workspace</button>}
+    {isBlank(data) ? <button type="button" className="secondary" disabled={backup.pending} onClick={addStarter}>Restore example workspace</button> :
       <div className="notice workspace-clear">
         {remove ? <>
           <strong>Clear {profiles.current.name}’s workspace?</strong>
           <p>Remove {data.notes.length} notes, {data.tasks.length} tasks and {data.projects.length} projects, including your own work. {backup.state.mode === "saved" && "This also clears the synced copy. "}Your settings will stay. This cannot be undone.</p>
           <div><button type="button" onClick={() => setRemove(false)}>Cancel</button>
-            <button type="button" className="danger" disabled={backup.pending || ["error","conflict"].includes(backup.state.mode)}
-              onClick={() => {
-                toast.dismiss();
-                update(clearWorkspace);
-                setAnchor();
-                setDraft("");
-                navigate("Home");
-                toast.success("Workspace cleared");
-              }}>Confirm clear</button>
+            <button type="button" className="danger" disabled={backup.pending || ["error","conflict"].includes(backup.state.mode)} onClick={clear}>Confirm clear</button>
           </div>
         </> : <button className="danger" type="button" onClick={() => setRemove(true)}>Clear workspace</button>}
         {["error","conflict"].includes(backup.state.mode) && <p>Resolve the backup issue before clearing.</p>}

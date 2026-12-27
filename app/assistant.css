@@ -20,13 +20,15 @@
 .ask-panel:focus { outline: none }
 @keyframes ask-slide { from { opacity: .3; transform: translateX(36px) } }
 .ask-panel.dock { position: absolute; inset: 0 0 0 auto; width: var(--chat); border-left: 1px solid var(--line); z-index: 4 }
-.library:has(.dock) { --chat: clamp(368px,29vw,435px); --gutter: clamp(24px,2.4vw,45px); padding-right: var(--chat) }
-.library:has(.dock) .notes-grid:not(.as-list) { grid-template-columns: repeat(auto-fit,minmax(min(225px,100%),1fr)) }
+.workspace-page { position: relative }
+.workspace-page:has(.dock) { --chat: clamp(368px,29vw,435px); --gutter: clamp(24px,2.4vw,45px) }
+.workspace-page:has(.dock) > :is(.library,.home) { padding-right: var(--chat) }
+.workspace-page:has(.dock) .notes-grid:not(.as-list) { grid-template-columns: repeat(auto-fit,minmax(min(225px,100%),1fr)) }
 @media(max-width:1460px) {
-  .library:has(.dock) .task-row { grid-template-columns: 24px minmax(0,1fr) minmax(78px,17%) 126px 30px 27px; gap: 4px }
-  .library:has(.dock) .task-list:not(:empty) { padding-inline: 13px }
-  .library:has(.dock) .due { font-size: 12px; white-space: normal; gap: 5px }
-  .library:has(.dock) .task-schedule .tag { max-width: 100% }
+  .workspace-page:has(.dock) .task-row { grid-template-columns: 24px minmax(0,1fr) minmax(78px,17%) 126px 30px 27px; gap: 4px }
+  .workspace-page:has(.dock) .task-list:not(:empty) { padding-inline: 13px }
+  .workspace-page:has(.dock) .due { font-size: 12px; white-space: normal; gap: 5px }
+  .workspace-page:has(.dock) .task-schedule .tag { max-width: 100% }
 }
 .ask-overlay { background: #18113538; backdrop-filter: blur(2px) }
 .drawer-chat { position: fixed; inset: 0 0 0 auto; width: min(425px,100vw); height: 100dvh; padding-top: env(safe-area-inset-top); z-index: 20; box-shadow: -12px 0 48px #1f174526 }
@@ -61,6 +63,25 @@
 .ask-sources small { display: block; color: var(--muted); font-size: 13px; font-weight: 450; margin-top: 3px }
 .ask-actions,.ask-turn .small-link { margin-top: 12px }
 .ask-actions button { height: 36px; font-size: 13.5px }
+.ask-plan { margin-top: 13px; border: 1px solid var(--line); border-radius: 14px; padding: 4px 14px 13px; background: var(--paper) }
+.ask-plan ul { list-style: none; margin: 0; padding: 0 }
+.ask-plan li { display: flex; gap: 11px; padding: 11px 0; border-bottom: 1px solid var(--line); line-height: 1.4 }
+.ask-plan li > div { min-width: 0; flex: 1 }
+.ask-plan li small { display: block; color: var(--muted); font-size: 12px; font-weight: 550 }
+.ask-plan li strong { display: block; font-size: 14px; font-weight: 610 }
+.ask-plan li p { color: var(--body); font-size: 13px; margin-top: 2px }
+.plan-icon { flex: none; display: grid; place-items: center; width: 26px; height: 26px; margin-top: 2px; border-radius: 9px; color: var(--accent-ink); background: var(--active) }
+.ask-plan li[data-kind="delete"] .plan-icon { color: var(--danger); background: color-mix(in srgb, var(--danger) 13%, transparent) }
+.ask-plan:is([data-status="dismissed"],[data-status="undone"],[data-status="replaced"],[data-status="stale"]) ul { opacity: .55 }
+.ask-plan .ask-actions { flex-wrap: wrap }
+.ask-plan .ask-actions span { display: flex; align-items: center; gap: 6px; font-size: 13.5px; font-weight: 560; color: var(--body) }
+.ask-plan .ask-actions span svg { color: var(--accent-ink) }
+.ask-plan .ask-actions .small-link { margin: 0 }
+.ask-plan .risky { background: #c23a40; box-shadow: none }
+.ask-turn .ask-problem { margin-top: 10px; font-size: 13px; color: var(--danger) }
+.ask-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 13px }
+.ask-choices button { padding: 8px 13px; border: 1px solid var(--line); border-radius: 12px; text-align: left; font-size: 14px; font-weight: 560; line-height: 1.35; color: var(--accent-ink) }
+.ask-choices button:hover { background: var(--subtle) }
 .ask-wait { animation: ask-wait .9s infinite alternate; color: var(--accent-ink); letter-spacing: .2em }
 @keyframes ask-wait { to { opacity: .25 } }
 .ask-footer { flex: none; padding: 8px var(--pad) calc(15px + env(safe-area-inset-bottom)) }

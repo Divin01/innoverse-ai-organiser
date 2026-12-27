@@ -22,22 +22,29 @@ To file an older note, open **Edit note** and choose or create a project. Its un
 
 ## Ask Mira
 
-[Preview an answer and task proposal](docs/mira-assistant.png)
+Open the smiling button on **My tasks**, **Notes**, **Calendar** or a project. Home keeps the composer in focus, but an open chat follows you there. The assistant sits beside the page on wide screens and opens as a drawer on smaller ones. The conversation stays when you change page, filter or day.
 
-Open the smiling button on **My tasks**, **Notes**, **Calendar** or a project. Home keeps the composer in focus. The assistant sits beside the page on wide screens and opens as a drawer on smaller ones. Select a source in an answer to read the underlying task or note.
+Mira is an agent, not a lookup. It can do what you can do in the app, in any language, and combine several steps in one request. You see the whole plan and confirm it before anything is saved.
 
 | Try this | What to check |
 | --- | --- |
-| On a project, ask “What’s still open and who owns it?” | The answer uses the current project and task filter. |
-| In Notes, ask “What did we decide about onboarding?” | Mira can cite the note and use its linked actions. |
-| In Calendar, select a date and ask “What’s scheduled?” | The date in the panel matches the selected day. Changing day or filter starts a fresh conversation. |
-| In My tasks, ask “Pin the dentist appointment to Today.” | Check the title and deadline. Choose **Apply** or **Dismiss**. **Undo** reverses the change while the preview is still available and the tasks are unchanged. |
+| “Create a project called Hiking club, move the weekend hike into it and add a task to choose a trail tomorrow at 9:30.” | One plan lists the project, the move and the new task. **Confirm** saves all three together. **Undo** restores the workspace exactly. |
+| “Push everything overdue to Monday and give it to Nia.” | Each task shows its old and new deadline and owner. Due times stay. |
+| “What did we decide about onboarding?” | The answer cites the note. Select it to read the source. Nothing is planned. |
+| “Move it to Friday instead.” | Mira understands the follow-up. A new plan replaces the one that was waiting. |
+| “Delete the weekly reset note.” | The button turns red and says **Delete**. The note’s tasks are kept. |
+| “Organise this: …” followed by rough notes | Your exact words go to the usual reading screen and review. |
 
-Mira can pin, unpin, complete or reopen up to five tasks. It can also move deadlines to tomorrow while preserving due times. Action requests use English. The API returns a preview. Only **Apply** updates the active profile. A stale preview requires a new request.
+| Mira can | With your confirmation | At once |
+| --- | --- | --- |
+| Tasks | Add, rename, describe, assign, schedule, file, pin, complete, reopen, delete | Open, filter, sort |
+| Notes | Rename, edit the summary, date or project, delete | Read, open, organise pasted text, offer a PDF or copy button |
+| Projects | Create, rename, recolour, remove | Open |
+| Workspace | Dark mode, profiles, sync, example workspace, clear | Go to any page, search, settings, help |
 
-Try “Move it to tomorrow” after pinning one task. The Python service checks that the last answer cited exactly one task still in view. With several possible targets it asks for a title. **Quick lookup** identifies these direct responses and limited results available when cloud analysis fails.
+You can also type “yes” to confirm a plan that **Undo** can reverse. Deletions and workspace actions always need the button. Clearing a workspace, replacing a synced copy or switching profile cannot be undone from the chat. A plan is refused if one of its items changed in the meantime. **Quick lookup** marks the simpler answers available when the model can’t be reached.
 
-Each question sends the current view’s totals and up to 48 relevant task or note records to the configured service. These can include names, deadlines, task descriptions or excerpts, note summaries and key points. A follow-up can include the preceding exchange and cited titles. The app keeps the conversation in memory. For a large list, narrow the view to inspect individual items.
+Each message sends the workspace to Mira’s own Python service, which keeps nothing. The AI service receives the question, up to 60 tasks and 20 note summaries, the last six exchanges and whatever Mira looks up, including the full text of a note it opens. The app keeps the conversation in memory only.
 
 ## Run locally
 
@@ -79,7 +86,7 @@ Edit the root `.env.local` using the [environment template](.env.example). Keep 
 | Variable | Purpose |
 | --- | --- |
 | `GEMINI_API_KEY` | [Create a key in AI Studio](https://aistudio.google.com/apikey) for structured cloud analysis. Leave blank to test the Python extractive fallback. |
-| `GEMINI_MODEL` | Optional model override for every request. By default Gemini 3.8 Flash reads each note, Gemini Helium rereads it and Gemini 3.5 Flash-Lite answers Ask Mira. |
+| `GEMINI_MODEL` | Optional model override for every request. By default Gemini 3.8 Flash reads each note and runs Ask Mira, and Gemini Helium rereads each note. |
 | `MIRA_SERVER_URL` | The Next.js server forwards requests to this origin. The local default is `http://127.0.0.1:8010`. |
 | `MIRA_INTERNAL_KEY` | Required on both hosted projects. Use the same private value for web and API. |
 | `FIRESTORE_PROJECT_ID` | Optional backup project. Use [Application Default Credentials](https://cloud.google.com/docs/authentication/provide-credentials-adc) locally, or use an emulator. |
@@ -112,10 +119,11 @@ flowchart LR
     G -->|GET and PUT /api/workspace| H[Encrypted Firestore snapshot]
     F -->|POST /api/export| I[PDF renderer]
     G --> I
-    G -->|Current view and question| J[POST /api/assistant]
-    J --> D
-    J --> K[Citations or task preview]
-    K -->|Apply| G
+    G -->|Request and workspace| J[POST /api/assistant]
+    J <-->|Function calls| M[Tools on a draft copy]
+    J <--> D
+    J --> K[Answer or full plan]
+    K -->|You confirm| G
 ```
 
 | Layer | Responsibility |
@@ -124,7 +132,7 @@ flowchart LR
 | [Next.js routes](app/api/forward.ts) | Check the request origin and body size, forward only known routes, keep service credentials on the server and stream results. |
 | [Agent](server/mira/agent.py), [review step](server/mira/review.py) and [schemas](server/mira/extraction.py) | Reason about the note, reread until the draft settles and resume from your answers. Every quote is matched to the source. [Client validation](lib/analysis.ts) checks the response before opening review. |
 | [Workspace](lib/organiser.ts) | A task carries its source note ID, optional evidence, owner, deadline, pin and completion state. Project IDs link notes and tasks. Home, Calendar and My tasks read the same records. |
-| [Assistant panel](components/assistant.tsx) and [API](server/mira/assistant.py) | The [view selector](lib/assistant.ts) counts the full view and ranks large lists. The API checks proposed operations and record references. The browser validates the targets again before applying or undoing a change. |
+| [Assistant panel](components/assistant.tsx), [agent loop](server/mira/assistant.py) and [tools](server/mira/desk.py) | The model calls functions on a draft copy of the workspace, sees what each step would change, reads its plan back and answers. No tool can save. The browser [applies the plan](lib/assistant.ts) after you confirm, if every record is still the one it was made for. |
 | [Backup](components/backup.tsx) and [storage](server/mira/storage.py) | Save one versioned snapshot per profile. A Firestore transaction rejects stale revisions and recognises a retry after a lost acknowledgement. |
 | [PDF renderer](server/mira/documents.py) | Generate an A4 document in memory with a summary, key points, task status, owner, due date, original text and page numbers. Export performs no model calls or database writes. |
 
@@ -173,7 +181,7 @@ npm run build
 
 The [storage test](server/test_storage.py) requires a loopback Firestore emulator. Without it, that integration test skips. [Reflection tests](server/test_reflection.py) use a scripted model and fail if anything except the model or your answer changes a decision. [Chat tests](server/test_chat.py) cover two commitments in one reply, a declined assignment, an open vacancy, clipped evidence and unsupported corrections. [PDF tests](server/test_documents.py) check multiple pages, literal text, task details and bounds.
 
-[Assistant API tests](server/test_assistant.py) cover unsupported actions, ambiguous titles, incomplete selections and invalid references. [Browser logic tests](tests/assistant.test.mjs) check filtering, larger lists, project reuse, reversible actions and edits that invalidate a preview.
+[Assistant tests](server/test_assistant.py) play a scripted model through the real tools. They cover the read-back before every plan, refused steps, typed confirmation, workspace actions and offline requests. [Browser logic tests](tests/assistant.test.mjs) check that a plan applies in one go, reverses exactly, refuses stale records and reads in plain words.
 
 With both services running and a cloud key configured, these optional checks consume model quota. They use synthetic inputs.
 
@@ -183,6 +191,7 @@ node tests/oryx.mjs
 node tests/khanya.mjs
 node tests/rollout.mjs
 node tests/long-meeting.mjs
+node --experimental-strip-types tests/agent.mjs
 ```
 
 | Example | What to check |

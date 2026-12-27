@@ -1,70 +1,118 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { applyChanges, prepareView, proposeChanges, responseSchema, sourcesFor } from "../lib/assistant.ts";
-import { exampleData, newTask, projectSuggestion, saveReview, visibleTasks } from "../lib/organiser.ts";
+import { applyPlan, askMira, describe, isDestructive, isEmpty, makePlan, snapshot, stamp } from "../lib/assistant.ts";
+import { exampleData, newTask, onScreen, plainView, projectSuggestion, saveReview } from "../lib/organiser.ts";
 
 const today = "2026-12-25";
-const now = today + " 15:12";
+const edit = (list, id, fields) => ({ list, id, kind: "edit", fields });
+const remove = (list, id) => ({ list, id, kind: "delete", fields: {} });
 
-test("the selected view determines totals and sources, without raw notes or unrelated projects", () => {
+test("the page and the assistant read the same records", () => {
   const data = exampleData(today);
-  const design = data.tasks.filter(t => t.projectId === "design");
-  const tasks = visibleTasks(design, "Open", "Due date", today);
-  const { counts, records, sources } = prepareView(data, tasks, data.notes.slice(0, 1), now, "Status?", []);
-  assert.deepEqual(counts, { tasks: 2, notes: 1, open: 2, done: 0, overdue: 1, pinned: 1, unassigned: 0, undated: 0 });
-  assert.equal(records[0].sourceNote, "Design team sync");
-  assert.ok(records.every(row => row.project === "Design" && !("id" in row)));
-  assert.ok(!JSON.stringify(records).includes(data.notes[0].text));
-  assert.equal(sources[2].item, data.notes[0]);
-  const done = visibleTasks(data.tasks, "Done", "Default order", today);
-  assert.equal(done.length, 1);
-  const completed = prepareView(data, done, [], now, "", []);
-  assert.equal(completed.counts.open, 0);
-  assert.equal(completed.records[0].sourceNote, "Design team sync");
-  assert.equal(completed.counts.notes, 0);
-  assert.ok(!JSON.stringify(completed.records).includes(data.notes[0].summary));
+  const titles = (...place) => onScreen(data, ...place, today).tasks.map(t => t.id);
+  assert.deepEqual(titles("Project", "design", { ...plainView, filter: "Open", sort: "Due date" }), ["a", "g"]);
+  assert.deepEqual(titles("Calendar", "", { ...plainView, day: "2026-12-27" }), ["g"]);
+  assert.deepEqual(titles("Calendar", "", plainView), ["b", "c", "d"]);
+  assert.equal(titles("Notes", "", plainView).length, 7);
+  assert.deepEqual(onScreen(data, "Notes", "", { ...plainView, noteSort: "Title" }, today).notes.map(n => n.id), ["sync", "sprint", "week"]);
+  assert.equal(data.notes[0].id, "sync");
 });
 
-test("large views count all tasks and retain the best matching records and previous source", () => {
+test("a plan applies in one go, undo restores the exact workspace and a later edit is never overwritten", () => {
   const data = exampleData(today);
-  const tasks = Array.from({ length: 90 }, (_, i) => ({
-    ...newTask("", today), title: i === 89 ? "Reconcile payments" : "Task " + i,
-    time: i === 10 ? "13:00" : undefined, description: "x".repeat(1100),
-  }));
-  const view = prepareView(data, tasks, [], now, "Check payments", [tasks[82].id]);
-  assert.equal(view.counts.tasks, 90);
-  assert.equal(view.counts.overdue, 1);
-  assert.equal(view.records.length, 48);
-  assert.ok(view.records.every(r => r.detail.length === 1000));
-  for (const i of [82,89,10]) assert.ok(view.sources.some(s => s.item === tasks[i]));
+  const plan = makePlan(data, [
+    { list: "projects", id: "club", kind: "add", fields: { id: "club", name: "Hiking club", colour: "mint" } },
+    remove("notes", "sprint"),
+    { list: "tasks", id: "new", kind: "add", fields: { id: "new", title: "Choose a trail", owner: "Nia", date: "2026-12-26", time: "09:30", projectId: "club", pinned: false, completed: "" } },
+    edit("tasks", "f", { projectId: "club", pinned: true }),
+    edit("tasks", "b", { noteId: null, excerpt: null }),
+    remove("tasks", "c"),
+    { list: "settings", id: "dark", kind: "edit", fields: { dark: true } },
+  ]);
+  const next = applyPlan(data, plan);
+  assert.deepEqual(next.tasks.map(t => t.id), ["new", "a", "b", "d", "e", "f", "g"]);
+  assert.equal(next.projects.at(-1).name, "Hiking club");
+  assert.equal(next.tasks[2].noteId, undefined);
+  assert.ok(next.dark && next.notes.length === 2);
+  assert.deepEqual(applyPlan(next, plan, true), data);
+  assert.equal(applyPlan(next, plan), next);
+  const edited = { ...next, tasks: next.tasks.map(t => t.id === "f" ? { ...t, title: "Edited" } : t) };
+  assert.equal(applyPlan(edited, plan, true), edited);
+  const before = { ...data, tasks: data.tasks.map(t => t.id === "f" ? { ...t } : t) };
+  assert.equal(applyPlan(before, plan), before);
 });
 
-test("unsupported references and operations cannot become action targets", () => {
+test("a plan is refused when its project or note is gone, or the name was taken meanwhile", () => {
   const data = exampleData(today);
-  const { sources } = prepareView(data, data.tasks.slice(0, 1), data.notes, now, "", []);
-  const reply = { answer: "Preview", operation: "pin", references: [0,0], local: false };
-  assert.equal(sourcesFor(reply, sources).length, 1);
-  for (const references of [[-1], [1], [75], []]) assert.throws(() => sourcesFor({ ...reply, references }, sources));
-  assert.throws(() => responseSchema.parse({ ...reply, operation: "delete" }));
-  assert.throws(() => responseSchema.parse({ ...reply, references: [0,1,2,3,4,5] }));
+  const file = makePlan(data, [edit("tasks", "f", { projectId: "dev" })]);
+  const gone = { ...data, projects: data.projects.filter(p => p.id !== "dev") };
+  assert.equal(applyPlan(gone, file), gone);
+  const add = makePlan(data, [{ list: "projects", id: "x", kind: "add", fields: { name: "Garden", colour: "rose" } }]);
+  const taken = { ...data, projects: [...data.projects, { id: "y", name: "project garden", colour: "blue" }] };
+  assert.equal(applyPlan(taken, add), taken);
+  assert.throws(() => makePlan(data, [edit("tasks", "missing", { pinned: true })]));
+  assert.throws(() => makePlan(data, [{ list: "tasks", id: "a", kind: "add", fields: { title: "Again" } }]));
 });
 
-test("a preview is reversible, preserves due times and cannot overwrite a subsequent edit", () => {
+test("completion is stamped when the person confirms", () => {
   const data = exampleData(today);
-  const changes = proposeChanges(data.tasks.slice(0, 2), "tomorrow", today, "15:12", "2026-12-26");
-  const updated = applyChanges(data, changes);
-  assert.equal(updated.tasks[0].date, "2026-12-26");
-  assert.equal(updated.tasks[0].time, "15:00");
-  assert.equal(updated.tasks[2], data.tasks[2]);
-  assert.deepEqual(applyChanges(updated, changes, true), data);
-  assert.equal(applyChanges(updated, changes), updated);
-  const edited = { ...updated, tasks: updated.tasks.map((t, i) => i ? t : { ...t, title: "Edited" }) };
-  assert.equal(applyChanges(edited, changes, true), edited);
-  assert.equal(applyChanges(data, proposeChanges(data.tasks, "complete", today, "15:12", "")), data);
-  const done = applyChanges(data, proposeChanges([data.tasks[0]], "complete", today, "15:12", ""));
-  assert.equal(done.tasks[0].completedTime, "15:12");
-  const reopened = applyChanges(done, proposeChanges([done.tasks[0]], "reopen", today, "15:12", ""));
-  assert.equal(reopened.tasks[0].completedTime, undefined);
+  const plan = stamp(makePlan(data, [edit("tasks", "a", { completed: today, completedTime: "10:00" }), edit("tasks", "d", { completed: "", completedTime: null })]), "2026-12-26", "08:15");
+  const { tasks } = applyPlan(data, plan);
+  assert.deepEqual([tasks[0].completed, tasks[0].completedTime], ["2026-12-26", "08:15"]);
+  assert.deepEqual([tasks[3].completed, tasks[3].completedTime], ["", undefined]);
+});
+
+test("the plan reads in plain words and folds what merely follows", () => {
+  const data = exampleData(today);
+  const plan = makePlan(data, [
+    remove("projects", "dev"), edit("notes", "sprint", { projectId: "" }), edit("tasks", "b", { projectId: "" }), edit("tasks", "e", { projectId: "", owner: "" }),
+    remove("notes", "sync"), edit("tasks", "g", { noteId: null, excerpt: null }),
+    edit("notes", "week", { projectId: "design" }), edit("tasks", "c", { projectId: "design" }), edit("tasks", "f", { projectId: "design", date: "2027-01-08" }),
+  ]);
+  const rows = describe(plan, data, today);
+  assert.deepEqual(rows.map(r => [r.label, r.title, r.lines]), [
+    ["Remove project", "Development", ["Keeps 1 note and 2 tasks without a project"]],
+    ["Delete note", "Design team sync", ["1 linked task will be kept"]],
+    ["Edit note", "Weekly reset", ["Project: Personal → Design, with 2 tasks"]],
+    ["Edit task", "Test the new authentication flow", ["Owner: Divin → Unassigned"]],
+    ["Edit task", "Plan a weekend hike", ["Due: No date → Fri, 8 Jan 2027"]],
+  ]);
+  assert.ok(isDestructive(plan) && !isEmpty(plan));
+  const small = makePlan(data, [edit("tasks", "a", { date: "2026-12-26" })]);
+  assert.deepEqual(describe(small, data, today)[0].lines, ["Due: Yesterday · 15:00 → Tomorrow · 15:00"]);
+  assert.ok(!isDestructive(small));
+  const clear = makePlan(data, [], { action: "clear_workspace" });
+  assert.match(describe(clear, data, today, "Aya")[0].lines[0], /3 notes, 7 tasks and 3 projects.*cannot be undone/);
+  assert.ok(isDestructive(clear) && isEmpty(makePlan(data, [])));
+});
+
+test("a very large workspace is shortened instead of refused", () => {
+  const data = exampleData(today);
+  assert.equal(snapshot(data).notes[0].text, data.notes[0].text);
+  const notes = Array.from({ length: 30 }, (_, i) => ({ ...data.notes[0], id: "n" + i, text: "é".repeat(40000) }));
+  const copy = snapshot({ ...data, notes, tasks: [newTask()] });
+  assert.ok(new TextEncoder().encode(JSON.stringify(copy)).length <= 500000);
+  assert.ok(copy.notes.every(n => n.cut && n.text.length > 5000) && copy.tasks.length === 1);
+});
+
+test("replies are checked before anything is shown", async t => {
+  const reply = { type: "result", answer: "Ready.", items: [], choices: [], changes: [], command: null, show: null, files: [], organise: null, confirm: false, local: false };
+  let lines = [];
+  t.mock.method(globalThis, "fetch", async () => new Response(lines.map(l => JSON.stringify(l) + "\n").join("")));
+  const ask = () => askMira({}, new AbortController().signal, step => steps.push(step));
+  const steps = [];
+  lines = [{ type: "step", text: "Looking through your tasks" }, reply];
+  assert.equal((await ask()).answer, "Ready.");
+  assert.deepEqual(steps, ["Looking through your tasks"]);
+  for (const change of [
+    edit("tasks", "a", { date: "Friday" }), edit("tasks", "a", { title: "" }), edit("tasks", "a", { colour: "red" }),
+    { list: "notes", id: "n", kind: "add", fields: {} }, edit("settings", "dark", { dark: "yes" }), edit("profiles", "x", {}),
+  ]) {
+    lines = [{ ...reply, changes: [change] }];
+    await assert.rejects(ask, JSON.stringify(change));
+  }
+  lines = [{ type: "step", text: "Working on it" }];
+  await assert.rejects(ask, /interrupted/);
 });
 
 test("project headers create one folder on save, including all tasks, and aliases reuse it", () => {

@@ -100,7 +100,7 @@ export function ProjectEditor({ project }: { project: Project }) {
 
 type Review = Extract<Editor, { kind: "review" }>;
 export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
-  const { data, update, open, setDraft, setAnchor, editTask, viewNote } = useWorkspace();
+  const { data, update, open, draft, setDraft, setAnchor, editTask, viewNote } = useWorkspace();
   const [match] = useState(() => !note.projectId ? projectSuggestion(note.text, review?.suggestedProject, data.projects) : undefined);
   const [form, set] = useState(() => review && match?.identified && match.existing ? { ...note, projectId: match.existing.id } : note);
   const [tasks, setTasks] = useState(review?.tasks || []);
@@ -141,7 +141,7 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     if (review) {
       const actions = tasks.map(t => ({ ...t, title: t.title.trim(), owner: t.owner.trim(), projectId: form.projectId }));
       update(d => saveReview(d, value, actions, folder));
-      setDraft("");
+      if (draft.trim() === note.text) setDraft("");
       setAnchor();
       toast.success("Note saved" + (actions.length ? " with " + actions.length + (actions.length === 1 ? " task" : " tasks") : ""), {
         action: { label: "View note", onClick: () => viewNote(value) },

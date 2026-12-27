@@ -140,11 +140,11 @@ def limit_analysis():
 
 
 @app.post("/assistant")
-async def assistant(question: Question):
+async def assistant(question: Question, request: Request):
     limit_analysis()
-    async with app.state.limiter:
-        result = await respond(app.state.client, app.state.model, question)
-        return JSONResponse(result, headers=private)
+    if app.state.db is None:
+        question.sync = "unavailable"
+    return stream(request, respond(app.state.client, app.state.model, question))
 
 
 def stream(request: Request, steps):

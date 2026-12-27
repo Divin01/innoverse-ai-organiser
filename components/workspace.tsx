@@ -3,8 +3,9 @@
 import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
 import { MotionConfig } from "motion/react";
 import { Toaster, toast } from "sonner";
-import { colours, dateKey, timeKey, initialiseWorkspace, isBlank, newTask, recordId, type Data, type Editor, type Project, type Screen, type Task } from "@/lib/organiser";
+import { addExamples, clearWorkspace, colours, dateKey, timeKey, initialiseWorkspace, isBlank, newTask, plainView, recordId, type Data, type Editor, type Project, type Screen, type Task, type View } from "@/lib/organiser";
 import { AgentScreen } from "./agent";
+import { Assistant } from "./assistant";
 import { LoadingWorkspace } from "./loading";
 import { Sidebar, MobileNav } from "./navigation";
 import { WorkspaceDialog } from "./dialogs";
@@ -44,8 +45,7 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
   }, start.error, id, profiles.discover);
   const [now, setNow] = useState(() => new Date());
   const today = dateKey(now);
-  const [screen, setScreen] = useState<Screen>("Home");
-  const [projectId, setProjectId] = useState("");
+  const [{ screen, projectId, view }, setPlace] = useState<{ screen: Screen; projectId: string; view: View }>({ screen: "Home", projectId: "", view: plainView });
   const [draft, writeDraft] = useState("");
   const [attachment, attach] = useState("");
   function setDraft(value: string) {
@@ -84,9 +84,10 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
     }
   }, [data, start.error, key]);
 
-  const navigate = useCallback((next: Screen, id = "") => {
-    setScreen(next);
-    setProjectId(id);
+  // A new page starts with its usual filters. Staying on one keeps them.
+  const navigate = useCallback((next: Screen, id = "", change?: Partial<View>) => {
+    setPlace(place => ({ screen: next, projectId: id,
+      view: { ...(place.screen === next && place.projectId === id ? place.view : plainView), ...change } }));
     open(null);
   }, []);
   const createTask = useCallback((date?: string) => {
@@ -117,10 +118,24 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
     setData(d => ({ ...d, tasks: d.tasks.filter(t => t.id !== task.id) }));
     toast("Task deleted", { action: { label: "Undo", onClick: () => setData(d => ({ ...d, tasks: [task, ...d.tasks] })) } });
   }
+  function clear() {
+    toast.dismiss();
+    setData(clearWorkspace);
+    setAnchor(undefined);
+    setDraft("");
+    navigate("Home");
+    toast.success("Workspace cleared");
+  }
+  function addStarter() {
+    const blank = isBlank(data);
+    setData(d => blank ? initialiseWorkspace({ ...d, starter: undefined }, today) : addExamples(d, today));
+    navigate("Home");
+    toast.success(blank ? "Example workspace restored" : "Added example projects, notes and tasks");
+  }
   if (backup.state.mode === "checking" && isBlank(data) && !data.starter) return <LoadingWorkspace/>;
 
   return <Context.Provider value={{
-    data, update: setData, today, clock, screen, project, open, navigate, editProject, deleteTask,
+    data, update: setData, today, clock, screen, project, view, editor, open, navigate, editProject, deleteTask, clear, addStarter,
     editTask: (task, editing) => open({ kind: "task", task, editing }), createTask, viewNote: note => open({ kind: "note", note }),
     profiles, attachment, attach, draft, setDraft, reference, setAnchor, compact, setCompact, backup,
   }}>
@@ -130,6 +145,7 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
         <main>
           <div className="workspace-page" hidden={editor?.kind === "organise"}>
             <Content key={screen + projectId} hour={now.getHours()}/>
+            <Assistant/>
           </div>
           {editor?.kind === "organise" && <AgentScreen request={editor}/>}
         </main>

@@ -1,9 +1,7 @@
-import { useState } from "react";
 import { motion } from "motion/react";
 import { ArrowRight, Bell, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Menu, Moon, Pencil, Plus, Search, Sun } from "lucide-react";
-import { compareDue, dateKey, dateOf, focusTasks, localDateTime, pretty, shift, visibleTasks, type Task } from "@/lib/organiser";
+import { dateKey, dateOf, focusTasks, localDateTime, onScreen, pretty, shift, type Task } from "@/lib/organiser";
 import { useWorkspace } from "./context";
-import { Assistant } from "./assistant";
 import Landscape from "./landscape";
 import { Composer } from "./composer";
 import { AllTasks, Notes, TaskList } from "./lists";
@@ -110,20 +108,12 @@ function LibraryHeading() {
 }
 
 export function Content({ hour }: { hour: number }) {
-  const { screen, today, clock, open, data, update, navigate, backup, project } = useWorkspace();
+  const { screen, today, clock, open, data, update, navigate, backup, project, view } = useWorkspace();
   const home = screen === "Home";
-  const [filter, setFilter] = useState("All");
-  const [sort, setSort] = useState("Default order");
-  const [noteSort, setNoteSort] = useState("Recently added");
-  const [chosenDay, setSelected] = useState("");
-  const selected = chosenDay || today;
-  const notes = screen === "Notes" ? [...data.notes] : project ? data.notes.filter(n => n.projectId === project.id) : [];
-  if (noteSort === "Note date") notes.sort((a,b) => localDateTime(b.date, b.time).localeCompare(localDateTime(a.date, a.time)));
-  if (noteSort === "Title") notes.sort((a,b) => a.title.localeCompare(b.title));
-  const noteIds = screen === "Notes" ? new Set(notes.map(n => n.id)) : undefined;
-  const visible = screen === "Calendar" ? data.tasks.filter(t => t.date === selected).sort(compareDue)
-    : noteIds ? data.tasks.filter(t => t.noteId && noteIds.has(t.noteId))
-    : home ? [] : visibleTasks(project ? data.tasks.filter(t => t.projectId === project.id) : data.tasks, filter, sort, today);
+  const { filter, sort, noteSort, list } = view;
+  const selected = view.day || today;
+  const { tasks: visible, notes } = onScreen(data, screen, project?.id ?? "", view, today);
+  const change = (patch: Partial<typeof view>) => navigate(screen, project?.id, patch);
   return <div className={home ? "home" : "library"}>
     {home && <Landscape/>}
     <header className="workspace-header">
@@ -153,16 +143,13 @@ export function Content({ hour }: { hour: number }) {
       <div className="container">
         <motion.div initial={{ opacity: .4, y: 3 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: .18 }}>
           {home && <Home hour={hour}/>}
-          {screen === "Calendar" && <Calendar {...{ selected, setSelected, list: visible }}/> }
-          {screen === "Notes" && <Notes notes={notes} sort={noteSort} setSort={setNoteSort}/>}
+          {screen === "Calendar" && <Calendar selected={selected} setSelected={day => change({ day })} list={visible}/>}
+          {screen === "Notes" && <Notes notes={notes} sort={noteSort} setSort={noteSort => change({ noteSort })} list={list} setList={list => change({ list })}/>}
           {project && <h2>Tasks</h2>}
-          {(screen === "My tasks" || project) && <AllTasks {...{ visible, filter, setFilter, sort, setSort }}/>}
+          {(screen === "My tasks" || project) && <AllTasks visible={visible} filter={filter} setFilter={filter => change({ filter })} sort={sort} setSort={sort => change({ sort })}/>}
           {project && <section><div className="section-heading"><h2>Notes</h2></div><Notes notes={notes}/></section>}
         </motion.div>
       </div>
     </div>
-    {!home && <Assistant tasks={visible} notes={notes}
-      scope={project?.name ?? screen} detail={screen === "Calendar" ? pretty(selected, { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : screen === "Notes" ? noteSort : filter + " tasks"}
-      day={screen === "Calendar" ? selected : undefined}/>}
   </div>;
 }

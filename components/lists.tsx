@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { motion } from "motion/react";
 import { CalendarDays, Check, CheckCircle2, ChevronDown, Copy, Ellipsis, FileText, LayoutGrid, List, ListChecks, Pencil, Pin, PinOff, Trash2 } from "lucide-react";
 import { toast } from "sonner";
@@ -103,18 +102,17 @@ function NoteCard({ note }: { note: Note }) {
   </article>;
 }
 
-export function Notes({ notes: visible, sort = "Recently added", setSort }: {
-  notes: Note[]; sort?: string; setSort?: (value: string) => void;
+export function Notes({ notes: visible, sort = "Recently added", setSort, list = false, setList }: {
+  notes: Note[]; sort?: string; setSort?: (value: string) => void; list?: boolean; setList?: (value: boolean) => void;
 }) {
   const { screen, open } = useWorkspace();
-  const [list, setList] = useState(false);
   return <>
     {setSort && <div className="list-tools">
       <Options label="Sort notes" className="sort" align="start" trigger={<>{sort}<ChevronDown size={15}/></>}
         items={["Recently added", "Note date", "Title"].map(order => ({ label: order, selected: order === sort, action: () => setSort(order) }))}/>
       <div className="segmented layout-toggle">
-        <IconButton label="Grid view" aria-pressed={!list} icon={LayoutGrid} onClick={() => setList(false)} />
-        <IconButton label="List view" aria-pressed={list} icon={List} onClick={() => setList(true)} />
+        <IconButton label="Grid view" aria-pressed={!list} icon={LayoutGrid} onClick={() => setList?.(false)} />
+        <IconButton label="List view" aria-pressed={list} icon={List} onClick={() => setList?.(true)} />
       </div>
     </div>}
     {visible.length ? <div className={"notes-grid" + (list ? " as-list" : "")}>
