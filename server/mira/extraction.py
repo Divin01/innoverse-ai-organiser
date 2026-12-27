@@ -1,8 +1,10 @@
-"""Validate generated content and derive deadlines from quoted evidence."""
+"""What the model fills in, and the rule-based checks used only when it is unreachable.
+
+With the model available, agent.py and review.py leave every decision to it.
+"""
 
 import re
-from dataclasses import dataclass, field
-from datetime import date, timedelta
+from datetime import date
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
@@ -15,8 +17,6 @@ from .meeting import (
     actor_in,
     attribute,
     candidates,
-    canonical,
-    exact,
     get_turns,
     later_change,
 )
@@ -24,9 +24,7 @@ from .timing import (
     DATED,
     ENDING,
     TIMING,
-    VAGUE,
     action_title,
-    deadline,
     resolve_due,
     weekday_clash,
 )
@@ -80,29 +78,27 @@ class Question(Schema):
 class Action(Schema):
     why: Annotated[str, clip(400)] | None = Field(
         default=None,
-        description="Work this out first: who finally agreed, what changed later and how the date follows from the calendar.",
+        description="Understand this one first: who asked, who finally agreed, what changed later and how the day follows from the meeting day.",
     )
     title: str = Field(min_length=1, max_length=300)
     excerpt: str = Field(
         min_length=1,
         max_length=900,
-        description="Verbatim contiguous passage containing the commitment, person and timing.",
-    )
-    support: Annotated[list[str], clip(3)] = Field(
-        default=[],
-        description="Other verbatim passages needed to prove the owner or the final deadline, e.g. the turn where that person accepted.",
+        description="The one verbatim passage that best shows this task as finally agreed.",
     )
     owner: str | None = Field(
-        max_length=80, description="Explicit assignee as written, otherwise null."
+        max_length=80,
+        description="Who finally took it on, by the fullest name in the note, or null.",
     )
     due: str | None = Field(
         max_length=100,
-        description="Exact timing words including BOTH date and clock time as quoted, or vague timing, otherwise null.",
+        description="The final timing words exactly as written, including clock time, or null.",
     )
     date: str | None = Field(
         default=None,
-        description="The day those words mean as YYYY-MM-DD, or null when they name no single day.",
+        description="The day you decided they mean as YYYY-MM-DD, or null when they name no single day.",
     )
+    time: str | None = Field(default=None, description="24-hour HH:MM, or null.")
     ask: Question | None = Field(
         default=None,
         description="Only when the whole note cannot settle a detail of this task.",
@@ -112,16 +108,24 @@ class Action(Schema):
 
 
 class MeetingDay(Schema):
-    date: str
-    quote: str
+    """When the conversation happened, which every relative deadline counts from."""
+
+    why: Annotated[str, clip(400)] = Field(
+        description="One or two plain sentences for the reader: which clues you used and what they rule out."
+    )
+    date: str = Field(description="The day that fits best as YYYY-MM-DD")
+    options: Annotated[list[str], clip(3)] = Field(
+        description="Any other days that fit every clue equally well, otherwise empty."
+    )
+    quote: str | None = Field(description="The exact words that prove it, or null.")
+    known: bool = Field(
+        description="False only when deadlines depend on the day and nothing reveals it."
+    )
 
 
 class Extraction(Schema):
     reflection: Annotated[list[Thought], clip(8)] = []
-    meeting_day: MeetingDay | None = Field(
-        default=None,
-        description="Only when quoted words prove that the supplied meeting date is wrong.",
-    )
+    meeting_day: MeetingDay | None = None
     title: str = Field(min_length=1, max_length=120)
     summary: str = Field(min_length=1, max_length=900)
     tasks: list[Action] = Field(max_length=60)
@@ -144,6 +148,9 @@ class Audit(Schema):
     """The second look: self-questioning first, then corrections."""
 
     reflection: Annotated[list[Thought], clip(8)] = []
+    meeting_day: MeetingDay | None = Field(
+        default=None, description="Only if you now conclude a different day."
+    )
     summary: Annotated[str, clip(900)] | None = Field(
         default=None, description="Corrected summary only if the current one is wrong."
     )
@@ -161,7 +168,8 @@ class State(Schema):
 
     draft: Extraction
     audit: Audit
-    said: list[Annotated[str, clip(500)]] = Field(default=[], max_length=8)
+    said: list[Annotated[str, clip(500)]] = Field(default=[], max_length=16)
+    mode: Literal["extractive"] | None = None
 
 
 class Answer(Schema):
@@ -408,6 +416,8 @@ def revise(draft: Extraction, audit: Audit) -> Extraction:
     for i, task in enumerate(draft.tasks):
         changed = changes.get(i, task)
         # The human's answers outlive every later pass.
+        if changed is None and any(task.settled.values()):
+            changed = task
         if changed and changed is not task:
             changed = changed.model_copy(update={"settled": task.settled})
         if changed:
@@ -444,34 +454,26 @@ def project_name(text: str, proposed: str | None) -> str:
     return proposed if proposed and proposed in text else ""
 
 
-def unclaimed(note: NoteInput, tasks: list[Action]) -> list[Action]:
-    """Passages that read like commitments but have no task."""
-    if get_turns(note.text):
-        found = uncovered_promises(note.text, tasks)
-    else:
-        found = uncovered_requests(note.text, tasks)
-    return found + open_requests(note.text, tasks + found)
-
-
 def apply_audit(
     draft: Extraction,
     audit: Audit,
     note: NoteInput,
     *,
     recover: bool = True,
-    said: tuple[str, ...] = (),
 ) -> dict:
     corrected = revise(draft, audit)
     tasks = corrected.tasks
-    recovered = unclaimed(note, tasks) if recover else open_requests(note.text, tasks)
-    tasks = sorted(
-        tasks + recovered,
-        key=lambda t: note.text.find(exact(note.text, t.excerpt) or t.excerpt),
-    )[:60]
+    recovered = []
+    if recover:
+        if get_turns(note.text):
+            recovered = uncovered_promises(note.text, tasks)
+        else:
+            recovered = uncovered_requests(note.text, tasks)
+    recovered.extend(open_requests(note.text, tasks + recovered))
+    tasks.extend(recovered)
+    tasks.sort(key=lambda t: note.text.find(t.excerpt))
     result = verified(
-        Extraction(title=draft.title, summary=corrected.summary, tasks=tasks),
-        note,
-        said,
+        Extraction(title=draft.title, summary=draft.summary, tasks=tasks), note
     )
     for task in result["tasks"]:
         if any(
@@ -504,36 +506,6 @@ def apply_audit(
         for i, q in enumerate(result["highlights"])
         if not any(q in earlier or earlier in q for earlier in result["highlights"][:i])
     ][:3]
-    return result
-
-
-def publish(
-    result: dict, audit: Audit, said: tuple[str, ...] = (), final=False
-) -> dict:
-    """Separate what the reviewer sees from what a resumed analysis needs."""
-    actions = [task.pop("source") for task in result["tasks"]]
-    asked = 0
-    for task in result["tasks"]:
-        # Four questions is a conversation. More is a form, and review covers the rest.
-        questions = [] if final else task.pop("ask", [])[: 4 - asked]
-        task.pop("ask", None)
-        asked += len(questions)
-        if questions:
-            task["ask"] = questions
-    if asked:
-        result["state"] = State(
-            draft=Extraction(
-                title=result["title"], summary=result["summary"], tasks=actions
-            ),
-            audit=Audit(
-                project=audit.project,
-                revisions=[],
-                missed=[],
-                highlights=audit.highlights,
-                insights=audit.insights,
-            ),
-            said=list(said),
-        ).model_dump(mode="json")
     return result
 
 
@@ -606,133 +578,41 @@ def contextual_evidence(task: Action, text: str) -> tuple[str, str]:
     return (extended, antecedent["actor"]) if len(extended) <= 900 else (quote, owner)
 
 
-def calendar_day(value: str | None) -> str:
-    try:
-        return date.fromisoformat(value).isoformat() if value else ""
-    except ValueError:
-        return ""
+def question(field: str, text: str, why: str, *options: str) -> dict:
+    choices = [option for option in options if option]
+    return {"field": field, "question": text, "why": why, "options": choices}
 
 
-@dataclass
-class Findings:
-    """Verified tasks, plus what the evidence does not support."""
-
-    tasks: list[dict] = field(default_factory=list)
-    problems: list[dict] = field(default_factory=list)
-
-
-def examine(
-    draft: Extraction,
-    note: NoteInput,
-    said: tuple[str, ...] = (),
-    *,
-    strict: bool = True,
-) -> Findings:
-    """Check a draft against the source without quietly discarding what it claims.
-
-    A claim the evidence cannot support is a problem for the model to reconsider.
-    If it survives that, it becomes a question for the human.
-    """
-    found = Findings()
-    tasks = found.tasks
+def verified(draft: Extraction, note: NoteInput) -> dict:
+    tasks = []
     seen = set()
     turns = get_turns(note.text)
     titles = [task.title for task in draft.tasks]
     for index, task in enumerate(draft.tasks):
-        problems: list[tuple[str, bool]] = []
-        source = exact(note.text, task.excerpt)
-        if not source:
-            if strict:
-                raise InvalidDraft()
-            found.problems.append(
-                {"index": index, "problem": "The excerpt is not an exact quote."}
-            )
-            continue
-        support = [q for raw in task.support if (q := exact(note.text, raw))]
-        task = task.model_copy(update={"excerpt": source, "support": support})
+        if task.excerpt not in note.text:
+            raise InvalidDraft()
         checks = []
-        ask: dict[str, dict] = {}
-
-        def question(name, text, why, options=(), asked=ask):
-            choices = list(dict.fromkeys(option for option in options if option))
-            asked[name] = {
-                "field": name,
-                "question": text,
-                "why": why,
-                "options": choices[:4],
-            }
-
         excerpt, owner = contextual_evidence(task, note.text)
         if len(excerpt) > 900:
             raise InvalidDraft()
         owner, turn, unclear = attribute(note.text, excerpt, owner, turns)
         body = HEADER.sub("", excerpt).strip()
-
-        # Owner. The acceptance is often in a different turn from the deadline.
-        named = canonical(task.owner or "", turns)
-        backed = False
-        if named and (unclear or owner != named):
-            backed = any(
-                attribute(note.text, quote, task.owner, turns)[::2] == (named, False)
-                for quote in support
-            ) or any(
-                re.search(rf"(?i)(?<!\w){re.escape(named.split()[0])}(?!\w)", words)
-                for words in said
-            )
-            if backed:
-                owner, unclear = named, False
-        # A change the model already cites in support has been taken into account.
-        moved = later_change(note.text, [excerpt], titles, index)
-        changed = moved and later_change(note.text, [excerpt, *support], titles, index)
+        changed = turn and later_change(note.text, excerpt, titles, index)
         direct = (
             owner
             and not unclear
             and (
-                backed
-                or (turn and turn.speaker == owner and SPEECH.search(body))
+                (turn and turn.speaker == owner and SPEECH.search(body))
                 or actor_in(body) == owner
             )
         )
-        open_assignment = (
-            OPEN_REQUEST.search(excerpt) and not SPEECH.search(body) and not backed
-        )
+        open_assignment = OPEN_REQUEST.search(excerpt) and not SPEECH.search(body)
         if open_assignment:
             owner, unclear = "", False
         if unclear:
             checks.append("Confirm who owns this task.")
-            claim = f"{task.owner} as owner" if task.owner else "who owns this"
-            problems.append(
-                (
-                    f"The quotes do not prove {claim}. Add the turn where that person accepted it to support, or correct the owner.",
-                    not task.owner,
-                )
-            )
-        vacant = re.search(
-            r"(?i)\b(?:unassigned|no owner|whenever|no hard date|leave (?:it|that) open)\b",
-            excerpt,
-        )
-        if (
-            not owner
-            and not open_assignment
-            and not vacant
-            and (
-                unclear
-                or (turn and not turn.speaker and SPEECH.search(excerpt))
-                or re.search(r"(?i)\b(?:urgent|critical|asap|blocker)\b", excerpt)
-            )
-        ):
-            question(
-                "owner",
-                "Who will handle this?",
-                f"The note doesn’t clearly show that {task.owner} accepted this."
-                if named
-                else "The person who offered to do this isn’t identified."
-                if turn and not turn.speaker
-                else "The note doesn’t name one person for this.",
-                [named],
-            )
-
-        # Deadline. The calendar and the model each work it out, then compare.
+        due = ""
+        clock = None
         timings = [m[0] for m in TIMING.finditer(body)]
         # Re-read the literal clause before asking. Never choose between two
         # dates by proximity, or silently replace a fabricated timing string.
@@ -740,165 +620,77 @@ def examine(
             r"(?i)\b(?:maybe|instead of|tentative|either|might|unsure|no rush|not confirmed|last|since|originally|yesterday)\b",
             body,
         )
-        phrase = task.due or (timings[0] if single and turn and not moved else None)
-        quotes = [excerpt, *support, *said]
-        due, clock = "", None
-        for quote in quotes if phrase else []:
-            due, clock = resolve_due(phrase, quote, note.date, note.time)
-            if due or clock:
-                break
-        quoted = phrase and any(
-            phrase.casefold().strip(" .,") in quote.casefold() for quote in quotes
-        )
-        worked = calendar_day(task.date)
-        vague = phrase and VAGUE.search(phrase) and not due
-        flexible = re.search(
-            r"(?i)\b(?:no rush|no (?:hard )?date|whenever|not confirmed)\b", excerpt
-        )
-        if phrase and not task.due:
-            problems.append(
-                (f'Your quote says "{phrase}" but due is null. Is that right?', True)
-            )
-        if moved and not phrase:
-            checks.append("A later message changed this deadline.")
-        elif changed:
-            checks.append("The timing is unclear or changed. Confirm the deadline.")
-            problems.append(
-                (
-                    f'A later passage changes this: "{changed}". Follow the final agreement and quote it in excerpt or support.',
-                    False,
-                )
-            )
-            question(
-                "deadline",
-                "When is this due?",
-                f"Later in the note: “{changed[:220]}”",
-                [due, worked],
-            )
+        phrase = task.due or (timings[0] if single and turn else None)
+        if phrase:
+            due, clock = resolve_due(phrase, excerpt, note.date, note.time)
+        found = due
+        if changed and phrase:
             due, clock = "", None
-        elif phrase and due:
-            # "Before Friday" is stored as Thursday, so either day is right.
-            agreed = {due} | (
-                {(date.fromisoformat(due) + timedelta(days=1)).isoformat()}
-                if "before" in phrase.casefold()
-                else set()
-            )
-            if worked and worked not in agreed:
-                checks.append("Two readings of this deadline differ. Confirm the date.")
-                problems.append(
-                    (
-                        f'"{phrase}" is {due} on the calendar, but you answered {worked}. Work it out again, then correct the date or the quoted words.',
-                        False,
-                    )
-                )
-                question(
-                    "deadline",
-                    "Which date is right?",
-                    f"“{phrase}” can be read two ways.",
-                    [due, worked],
-                )
-        elif phrase and (clash := weekday_clash(phrase, note.date)):
-            checks.append("The weekday and the date don’t match. Confirm the deadline.")
-            problems.append(
-                (
-                    f'"{phrase}" names a weekday that does not fall on that date. Look for other evidence in the note.',
-                    False,
-                )
-            )
-            question(
-                "deadline",
-                "Which day did they mean?",
-                f"The weekday and date in “{phrase}” don’t match the calendar.",
-                clash,
-            )
-        elif phrase and quoted and worked and not vague:
-            due = worked
-            checks.append(f"Mira worked out this date from “{phrase}”. Confirm it.")
-            problems.append(
-                (
-                    f'The calendar cannot confirm that "{phrase}" means {worked}. Check it once more.',
-                    True,
-                )
-            )
+            checks.append("The timing is unclear or changed. Confirm the deadline.")
         elif phrase:
-            if clock:
+            if clock and not due:
                 checks.append("Choose a date for this time or clear the time.")
-            elif vague and quoted:
-                checks.append(f"“{phrase}” has no exact date.")
-            else:
+            elif not due:
                 checks.append("Check the deadline in the original note.")
-                problems.append(
-                    (
-                        f'"{phrase}" is not in your quotes for this task. Quote the sentence that contains it, or correct due.',
-                        False,
-                    )
-                )
-            if (
-                clock
-                or re.search(r"(?i)\b(?:tomorrow|today|\w+day|\d{1,2}:\d\d)\b", phrase)
-            ) and not flexible:
-                question(
-                    "deadline",
-                    "When is this due?",
-                    f"“{phrase}” doesn’t give a day I can confirm.",
-                    [worked],
-                )
-        elif worked:
-            checks.append("Check the deadline in the original note.")
-            problems.append(
-                (
-                    f"You answered {worked} but gave no words from the note for it. Copy the exact timing words into due.",
-                    False,
-                )
-            )
-            question(
-                "deadline",
-                "When is this due?",
-                "I couldn’t find the words that set this deadline.",
-                [worked],
-            )
-
-        # The model's own question is more specific than a generic one. Drop it
-        # when the evidence already settles that field.
-        if task.ask:
-            name = task.ask.field
-            options = task.ask.options
-            if name == "deadline":
-                options = [calendar_day(o) or deadline(o, note.date) for o in options]
-            already = ask.get(name)
-            redundant = (name == "deadline" and due) or (
-                name == "owner" and (owner or open_assignment or vacant)
-            )
-            if already or not redundant:
-                question(
-                    name,
-                    task.ask.question,
-                    task.ask.why or (already["why"] if already else ""),
-                    [*options, *(already["options"] if already else [])],
-                )
-        # Once the human has answered, neither the model nor a rule overrules it.
-        if "owner" in task.settled:
-            owner = task.settled["owner"] or owner
-            ask.pop("owner", None)
-            if task.settled["owner"]:
-                checks = [c for c in checks if "owns" not in c]
-        if "deadline" in task.settled:
-            answer = calendar_day(task.settled["deadline"])
-            ask.pop("deadline", None)
-            if answer:
-                due = answer
-                checks = [c for c in checks if "owns" in c]
-        found.problems.extend(
-            {"index": index, "problem": problem, **({"soft": True} if soft else {})}
-            for problem, soft in problems
-        )
-
         title = action_title(task.title, due, clock, note.date, note.time)
         if owner:
             title = re.sub(
                 rf"(?i)^{re.escape(owner)}\s+(?:to|will|must)\s+(?=\w)", "", title
             )
             title = title[0].upper() + title[1:]
+        ask = []
+        if (
+            not owner
+            and not open_assignment
+            and (
+                unclear
+                or (turn and not turn.speaker and SPEECH.search(excerpt))
+                or re.search(r"(?i)\b(?:urgent|critical|asap|blocker)\b", excerpt)
+            )
+            and not re.search(
+                r"(?i)\b(?:unassigned|no owner|whenever|no hard date|leave (?:it|that) open)\b",
+                excerpt,
+            )
+        ):
+            ask.append(
+                question(
+                    "owner",
+                    "Who will handle this?",
+                    "The note doesn’t clearly name one person.",
+                )
+            )
+        if changed and phrase:
+            ask.append(
+                question(
+                    "deadline",
+                    "When is this due?",
+                    f"Later in the note: “{changed[:220]}”",
+                    found,
+                )
+            )
+        elif (
+            not due
+            and (
+                clock
+                or (
+                    task.due
+                    and re.search(
+                        r"(?i)\b(?:tomorrow|today|\w+day|\d{1,2}:\d\d)\b", task.due
+                    )
+                )
+            )
+            and not re.search(
+                r"(?i)\b(?:no rush|no (?:hard )?date|whenever|not confirmed)\b", excerpt
+            )
+        ):
+            ask.append(
+                question(
+                    "deadline",
+                    "When is this due?",
+                    "The note doesn’t give one clear day.",
+                    *weekday_clash(phrase or "", note.date),
+                )
+            )
         # An accepted handoff can include a more precise time than the earlier
         # request. Match the same outcome and day, never two independent promises.
         if direct and turn and owner == turn.speaker:
@@ -942,20 +734,14 @@ def examine(
                 "owner": owner,
                 "date": due,
                 **({"time": clock} if clock else {}),
-                "check": " ".join(checks)[:240],
-                **({"why": task.why} if task.why else {}),
-                **({"ask": list(ask.values())} if ask else {}),
-                "source": task,
+                "check": " ".join(checks),
+                **({"ask": ask} if ask else {}),
             }
         )
-    return found
-
-
-def verified(draft: Extraction, note: NoteInput, said: tuple[str, ...] = ()) -> dict:
     return {
         "title": draft.title,
         "summary": draft.summary,
-        "tasks": examine(draft, note, said).tasks,
+        "tasks": tasks,
         "referenceDate": note.date.isoformat(),
         "referenceTime": note.time or "",
     }

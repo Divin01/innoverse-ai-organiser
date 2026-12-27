@@ -1,10 +1,10 @@
-"""Resolve the meeting date before inference, without retaining a server session."""
+"""Find the meeting date by rule, for when the model is not there to read the note."""
 
 import re
 from datetime import date, timedelta
 
-from .extraction import MeetingDay, NoteInput, calendar_day
-from .meeting import exact, get_turns
+from .extraction import NoteInput
+from .meeting import get_turns
 from .timing import DATED, NAMED, WEEKDAY, WEEKDAYS, deadline
 
 HEADING = re.compile(
@@ -116,22 +116,6 @@ def snippet(text: str, start: int, end: int) -> str:
     if last < len(text) and not text[last].isspace():
         quote = quote.rpartition(" ")[0] + "…"
     return quote.strip()
-
-
-def disputed_day(note: NoteInput, proposed: MeetingDay | None) -> dict | None:
-    """Pause when the model finds quoted proof that the meeting was on another day."""
-    if note.reference not in {"auto", "selected"} or not proposed:
-        return None
-    day, quote = calendar_day(proposed.date), exact(note.text, proposed.quote)
-    if not day or not quote or day == note.date.isoformat():
-        return None
-    start = note.text.index(quote)
-    return {
-        "type": "clarify",
-        "dates": [day],
-        "excerpt": snippet(note.text, start, min(start + len(quote), start + 36)),
-        "reason": f"You chose {long_day(note.date)}, but the note reads as if the meeting was on {long_day(date.fromisoformat(day))}.",
-    }
 
 
 def anchor(note: NoteInput) -> tuple[NoteInput, dict | None]:

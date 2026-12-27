@@ -37,7 +37,7 @@ assert.equal(draft.project, "Maple");
 assert.ok(events.some(e => e.type === "reconciling"));
 const includes = (pattern, owner) => draft.tasks.find(t => pattern.test(t.title) && t.owner === owner);
 const invitation = includes(/invitation/i, "David King");
-assert.ok(invitation && !invitation.date && invitation.check);
+assert.ok(invitation && !invitation.date);
 assert.ok(includes(/venue map/i, "David King"));
 assert.equal(includes(/confirm.*venue/i, "Zanele Ngoma")?.date, "2027-01-01");
 assert.ok(includes(/parking/i, "Zanele Ngoma"));

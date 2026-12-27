@@ -22,7 +22,7 @@ from google.cloud import firestore
 from .agent import DEFAULT_MODEL, analyse, encode, resume
 from .assistant import Question, respond
 from .documents import Document, render
-from .extraction import InvalidDraft, NoteInput, Reply, examine
+from .extraction import NoteInput, Reply
 from .storage import GuestStorage, Write
 
 if not os.getenv("VERCEL"):
@@ -169,13 +169,8 @@ async def organise(note: NoteInput, request: Request):
 @app.post("/organise/resume")
 async def resume_organise(reply: Reply, request: Request):
     """Continue a paused analysis with the human's answers."""
-    # The browser returns the paused draft, so check it before the headers are sent.
     if any(answer.task >= len(reply.state.draft.tasks) for answer in reply.answers):
         raise HTTPException(422)
-    try:
-        examine(reply.state.draft, reply.note)
-    except InvalidDraft:
-        raise HTTPException(422) from None
     limit_analysis()
     return stream(request, resume(app.state.client, app.state.model, reply))
 

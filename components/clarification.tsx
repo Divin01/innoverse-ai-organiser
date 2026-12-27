@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowRight, CalendarDays, Check, MessageCircleQuestion, UserRound } from "lucide-react";
 import { DatePicker } from "./date-picker";
 import { pretty, shift } from "@/lib/organiser";
-import { answerQuestions, type Questions, type Reply, type RequestDraft, type Review } from "@/lib/analysis";
+import { answerQuestions } from "@/lib/answers";
+import type { Questions, Reply, RequestDraft, Review } from "@/lib/analysis";
 
 const fullDay = (date: string) => pretty(date, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 
@@ -52,7 +53,7 @@ export function Clarification({ prompt, request, resume, reply, finish }: {
           <label htmlFor={"answer-" + i}><span><Icon size={16}/>{question}</span></label>
           <strong>{task.title}</strong>
           {why && <p className="question-why">{why}</p>}
-          <blockquote>{task.excerpt}</blockquote>
+          {task.excerpt && <blockquote>{task.excerpt}</blockquote>}
           {field === "deadline" ?
             <DatePicker id={"answer-" + i} label="Due date" optional hideLabel value={answers[i] || ""} onChange={change}/> :
             <input id={"answer-" + i} type="text" value={answers[i] || ""} placeholder={field === "owner" ? "Leave unassigned" : "Tell Mira what was agreed"}

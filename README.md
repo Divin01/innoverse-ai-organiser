@@ -79,7 +79,7 @@ Edit the root `.env.local` using the [environment template](.env.example). Keep 
 | Variable | Purpose |
 | --- | --- |
 | `GEMINI_API_KEY` | [Create a key in AI Studio](https://aistudio.google.com/apikey) for structured cloud analysis. Leave blank to test the Python extractive fallback. |
-| `GEMINI_MODEL` | Optional model override. The default selects separate extraction and review models for meetings. |
+| `GEMINI_MODEL` | Optional model override for every request. By default Gemini 3.8 Flash reads each note, Gemini Helium rereads it and Gemini 3.5 Flash-Lite answers Ask Mira. |
 | `MIRA_SERVER_URL` | The Next.js server forwards requests to this origin. The local default is `http://127.0.0.1:8010`. |
 | `MIRA_INTERNAL_KEY` | Required on both hosted projects. Use the same private value for web and API. |
 | `FIRESTORE_PROJECT_ID` | Optional backup project. Use [Application Default Credentials](https://cloud.google.com/docs/authentication/provide-credentials-adc) locally, or use an emulator. |
@@ -104,8 +104,10 @@ flowchart LR
     A[Paste or attach] --> B[Next.js workspace]
     B -->|POST /api/organise| C[FastAPI agent]
     C <--> D[Structured model calls]
-    C --> E[Source and calendar checks]
-    E -->|NDJSON events| F[Review draft]
+    C <--> E[Calendar and facts]
+    C -->|NDJSON events| F[Review draft]
+    C -->|Only what the note leaves open| L[Question for you]
+    L -->|POST /api/organise/resume| C
     F -->|Save| G[Browser profile]
     G -->|GET and PUT /api/workspace| H[Encrypted Firestore snapshot]
     F -->|POST /api/export| I[PDF renderer]
@@ -120,7 +122,7 @@ flowchart LR
 | --- | --- |
 | [Composer](components/composer.tsx) and [file reader](lib/attachments.ts) | Extract text in the browser. Long pastes collapse into an editable attachment. The original binary stays on the device. |
 | [Next.js routes](app/api/forward.ts) | Check the request origin and body size, forward only known routes, keep service credentials on the server and stream results. |
-| [Agent](server/mira/agent.py) and [schemas](server/mira/extraction.py) | Generate typed actions and verify every proposed source passage. [Client validation](lib/analysis.ts) checks the response before opening review. |
+| [Agent](server/mira/agent.py), [review step](server/mira/review.py) and [schemas](server/mira/extraction.py) | Reason about the note, reread until the draft settles and resume from your answers. Every quote is matched to the source. [Client validation](lib/analysis.ts) checks the response before opening review. |
 | [Workspace](lib/organiser.ts) | A task carries its source note ID, optional evidence, owner, deadline, pin and completion state. Project IDs link notes and tasks. Home, Calendar and My tasks read the same records. |
 | [Assistant panel](components/assistant.tsx) and [API](server/mira/assistant.py) | The [view selector](lib/assistant.ts) counts the full view and ranks large lists. The API checks proposed operations and record references. The browser validates the targets again before applying or undoing a change. |
 | [Backup](components/backup.tsx) and [storage](server/mira/storage.py) | Save one versioned snapshot per profile. A Firestore transaction rejects stale revisions and recognises a retry after a lost acknowledgement. |
@@ -128,14 +130,16 @@ flowchart LR
 
 ### How a draft is checked
 
-1. **Establish the date.** The [date parser](server/mira/reference.py) looks for meeting metadata separately from milestones. Conflicting dates or an undated meeting with relative deadlines can trigger one date question. The request closes while the user decides.
-2. **Extract commitments.** A [small English classifier](server/mira/intent.py) trained on synthetic sentences identifies likely commitments. The cloud path uses the Google Gen AI SDK with structured JSON and `store=False`. The default routing uses Gemini 3.5 Flash-Lite for short notes and Gemini 3.8 Flash with Helium review for meetings.
-3. **Audit the whole text.** A second pass compares the draft with the input and classifier candidates. Two or more speaker turns or at least 3,500 characters trigger a meeting review for refusals, transfers, late corrections and decisions. Invalid structured output can trigger one retry.
-4. **Verify evidence.** The [speaker parser](server/mira/meeting.py) connects a first-person quote to its speaker. The [calendar parser](server/mira/timing.py) checks the exact timing in that clause. An explicit vacancy stays unassigned. Completed work and rejected ideas should stay out of open tasks.
-5. **Recheck uncertainty.** If a field is still flagged and the time budget permits, one additional request searches the original for evidence. The eight-second limit fits within the overall 55-second analysis budget. A correction must preserve verified fields and provide a matching quote. The browser offers up to two remaining field questions with a skip option. Manual answers change the draft while preserving the source.
-6. **Confirm and save.** Review the summary, actions and project. A saved note and its tasks share one update. The app accepts notes with no action items.
+The model makes the decisions. Python supplies a calendar, points out facts that do not add up and applies your answers. It never replaces an owner or a date that the model chose.
 
-If the model is unavailable, the [Python fallback](server/mira/extractive.py) selects sentences and applies the same deterministic checks. The browser can also prepare a simpler draft when the Python service is unreachable. Indirect assignments and multilingual deadlines need extra care in these modes.
+1. **Understand.** [The agent](server/mira/agent.py) reads the whole note and writes down questions to itself before listing a task. Which day did this happen? Who finally said yes? Was the deadline moved later? You can watch these on the progress screen. The day of the meeting comes from this step, so “tomorrow” counts from the conversation and not from the day you pasted it.
+2. **Reconsider.** A second model rereads the original against the draft and doubts each answer. If an owner, date or question changes, it reads again. This stops when a full pass changes nothing, after three passes or when the 55-second budget runs out.
+3. **Point out facts.** [The review step](server/mira/review.py) tells the model about a quote that is not word for word, or a date that a plain calendar count reads differently. The model can correct itself or stand by its reading. If it stands by it, you see a short hint on that task.
+4. **Ask last.** A question reaches you only when the note does not settle it and it survived a reread. “Tuesday, 14 January” is an example when the 14th is a Thursday. The question explains the conflict and offers the likely answers. You can skip it. Mira also asks if you picked a meeting date that the note contradicts.
+5. **Rethink with your answer.** `POST /api/organise/resume` sends your reply back to the model, which updates that task and any others that depend on it. Your answer always wins. The browser holds the draft in between. Requests use `store=False` and the Python service keeps nothing between them.
+6. **Confirm and save.** Review the summary, actions and project. **How Mira worked this out** shows the reasoning behind each task. A saved note and its tasks share one update. The app accepts notes with no action items.
+
+A brief model outage or a malformed answer gets one retry. If the model stays unavailable, the [Python fallback](server/mira/extractive.py) selects sentences with fixed rules and a [small English classifier](server/mira/intent.py) trained on synthetic sentences. Review labels this an extractive draft. The browser can also prepare a simpler draft when the Python service is unreachable. Indirect assignments and multilingual deadlines need extra care in these modes.
 
 ### Calendar and import conventions
 
@@ -166,7 +170,7 @@ ruff check server
 npm run build
 ```
 
-The [storage test](server/test_storage.py) requires a loopback Firestore emulator. Without it, that integration test skips. [Chat tests](server/test_chat.py) cover two commitments in one reply, a declined assignment, an open vacancy, clipped evidence and unsupported corrections. [PDF tests](server/test_documents.py) check multiple pages, literal text, task details and bounds.
+The [storage test](server/test_storage.py) requires a loopback Firestore emulator. Without it, that integration test skips. [Reflection tests](server/test_reflection.py) use a scripted model and fail if anything except the model or your answer changes a decision. [Chat tests](server/test_chat.py) cover two commitments in one reply, a declined assignment, an open vacancy, clipped evidence and unsupported corrections. [PDF tests](server/test_documents.py) check multiple pages, literal text, task details and bounds.
 
 [Assistant API tests](server/test_assistant.py) cover unsupported actions, ambiguous titles, incomplete selections and invalid references. [Browser logic tests](tests/assistant.test.mjs) check filtering, larger lists, project reuse, reversible actions and edits that invalidate a preview.
 
@@ -174,6 +178,7 @@ With both services running and a cloud key configured, these optional checks con
 
 ```sh
 npm run test:live
+node tests/oryx.mjs
 node tests/rollout.mjs
 node tests/long-meeting.mjs
 ```
@@ -185,6 +190,7 @@ node tests/long-meeting.mjs
 | Project catch-up | The tentative colour change is excluded. “Next week” stays imprecise. |
 | Launch handover | Two named actions cross the year boundary. The venue request has no exact date. |
 | Team transcript | A later message relaxes the poster deadline. The unidentified volunteer stays unnamed. |
+| [Project Oryx](tests/oryx.txt) | Six open actions with no date supplied. Mira works out the week of 4 January 2027, moves the runbook to Friday and leaves the CyberShield request without an owner. |
 | [Client rollout](tests/rollout.txt) | Five open actions, a revised deadline and no completed migration, rejected colour change or paused room booking. |
 | [Long meeting](tests/long-meeting.mjs) | The 132-turn fixture tests a changed deadline, a budget decision and late requests. A local live run recovered eight tasks from 36,561 characters. |
 
@@ -192,11 +198,13 @@ Generated wording and grouping can vary. Check the quotes and dates when reviewi
 
 ## AI assistance and a correction
 
-Codex assisted with interpreting the brief, implementing the interface and service, writing tests and diagnosing model errors. The application uses a generative model alongside a classifier and deterministic validators.
+Codex assisted with interpreting the brief, implementing the interface and service, writing tests and diagnosing model errors. The application uses a generative model for its decisions. Fixed rules and a classifier cover outages.
 
-In one test the model returned only Amina’s task from **Design review**. It mentioned the prototype and testing schedule in the summary while omitting both commands from the task list. The audit now compares the draft with candidate passages. A live rerun recovered all three actions.
+In one test the model returned only Amina’s task from **Design review**. It mentioned the prototype and testing schedule in the summary while omitting both commands from the task list. The reread now looks for open work that no task covers. A live rerun recovered all three actions.
 
 A chat test exposed a second issue. One reply accepted the test environment for “tomorrow morning before 11:00” and confirmed a report for “Thursday afternoon”. The old validator dropped both dates. Splitting the evidence by deliverable and checking the complete time phrase recovered both. With Monday 4 January 2027 as the reference, the setup is due Tuesday at 10:59 and the report on Thursday with no invented clock time. The [regression fixture](server/test_chat.py) also checks that the person who declined the work does not receive a duplicate task.
+
+The Project Oryx transcript exposed the largest mistake. Its export lost three deadlines and one owner. The model had found them. The validators then erased them. One rule treated “by Friday afternoon instead of Wednesday” as a change to every task that shared a word with it, and another split “Thursday, 7 January” into two conflicting dates. Feeding the old validators a perfect draft still damaged four of six tasks. Claude Code helped trace this and move those decisions to the model. The meeting had also been filed under 26 December, although the note places it in the first full week of January. Monday and Tuesday of that week both fit the calendar. “We agreed yesterday” points to Tuesday, so check a relative date such as “tomorrow” when a transcript has no header.
 
 ## Deployment
 

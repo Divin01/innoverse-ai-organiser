@@ -31,6 +31,8 @@ The brief leaves the framework, model and storage choice open. It suggests six t
 | Profile switcher | Create a profile, confirm its initials and save a task. Switch back and verify that the first dashboard is unchanged. |
 | Group chat | Keep two deliverables from the same reply separate. An accepted handoff replaces an earlier request. |
 | Attachments and PDF | Inspect a long paste or file in the note editor. Export a printable draft or saved note with task status and original text. |
+| Undated transcript | Paste [Project Oryx](../tests/oryx.txt) without choosing a date. Mira works out the meeting week, keeps all six actions and asks nothing. |
+| Conflicting date | Say “Tuesday, 14 January” in a note from January 2027. Mira asks which day was meant, then updates every task that depends on it. |
 | Launch handover | Preserve Thabo and Sarah as owners, flag the vague venue deadline and highlight the launch hold. |
 | Design review | Capture the named action and both ownerless commands. Resolve “today” and “tomorrow” from the selected date. |
 | Voice-note transcript | Preserve the first-person commitment without guessing the speaker’s name. Keep Leo as a recipient. |

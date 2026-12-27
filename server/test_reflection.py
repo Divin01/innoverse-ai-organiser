@@ -1,7 +1,8 @@
-"""Self-questioning and the pause for a human, with a scripted model and no credentials.
+"""The model decides, doubts itself and asks last. Scripted model, no credentials.
 
-The Oryx transcript is the meeting whose export lost three deadlines and one owner even
-though the model had found them. These tests keep the rules from doing that again.
+The Oryx transcript is the meeting whose export lost three deadlines and one owner. The
+model had found them all. Python rules erased them afterwards, so these tests fail if
+anything but the model or the human changes a decision again.
 """
 
 import asyncio
@@ -13,8 +14,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from .main import app
+from .mira import agent
 from .mira.agent import DEFAULT_MODEL, analyse, resume
-from .mira.extraction import Action, Extraction, NoteInput, Reply, examine, verified
+from .mira.extraction import Extraction, NoteInput, Reply, verified
 from .mira.reference import anchor
 from .test_agent import Stream
 
@@ -25,63 +27,112 @@ ORYX = (
 )
 AGREED = "Let's relax that deadline: finish the production schema migration runbook by Friday afternoon instead of Wednesday."
 VOLUNTEERED = "Yeah, put me down to finish the production schema migration runbook by Wednesday afternoon."
-RUNBOOK = {
-    "title": "Finish the production schema migration runbook",
-    "owner": "Devin",
-    "due": "by Friday afternoon",
-    "date": "2027-01-08",
-    "excerpt": AGREED,
-    "support": [VOLUNTEERED],
-}
+
+
+def task(title, owner, due, date, excerpt, **extra):
+    return {
+        "title": title,
+        "owner": owner,
+        "due": due,
+        "date": date,
+        "excerpt": excerpt,
+        **extra,
+    }
+
+
+RUNBOOK = task(
+    "Finish the production schema migration runbook",
+    "Devin",
+    "by Friday afternoon",
+    "2027-01-08",
+    AGREED,
+)
+STALE = task(
+    RUNBOOK["title"], "Devin", "by Wednesday afternoon", "2027-01-06", VOLUNTEERED
+)
 FOUND = [
-    {
-        "title": "Run the read-replica failover test",
-        "owner": "Marcus",
-        "due": "on 15 January",
-        "excerpt": "I'll run the read-replica failover test on 15 January.",
-    },
-    {
-        "title": "Implement exponential backoff logic for the webhook retry worker",
-        "owner": "Priya",
-        "due": "by Friday before 16:00",
-        "excerpt": "I'll have the exponential backoff logic implemented and pushed to staging by Friday before 16:00.",
-    },
-    {
-        "title": "Submit the OAuth production key-rotation PR",
-        "owner": "Kabelo",
-        "due": "tomorrow morning before 10:30",
-        "excerpt": "I'll submit the OAuth production key-rotation PR tomorrow morning before 10:30.",
-    },
-    {
-        "title": "Send the updated API endpoint inventory to CyberShield",
-        "owner": None,
-        "due": None,
-        "excerpt": "Someone needs to send them the updated API endpoint inventory",
-    },
-    {
-        "title": "Draft the POPIA data-retention addendum and email it to legal",
-        "owner": "Naledi",
-        "due": "by Thursday, 7 January",
-        "excerpt": "I'll draft the POPIA data-retention addendum and email it to legal by Thursday, 7 January.",
-    },
+    task(
+        "Run the read-replica failover test",
+        "Marcus",
+        "on 15 January",
+        "2027-01-15",
+        "I'll run the read-replica failover test on 15 January.",
+    ),
+    task(
+        "Implement exponential backoff logic for the webhook retry worker",
+        "Priya",
+        "by Friday before 16:00",
+        "2027-01-08",
+        "I'll have the exponential backoff logic implemented and pushed to staging by Friday before 16:00.",
+        time="15:59",
+    ),
+    task(
+        "Submit the OAuth production key-rotation PR",
+        "Kabelo",
+        "tomorrow morning before 10:30",
+        "2027-01-06",
+        "I'll submit the OAuth production key-rotation PR tomorrow morning before 10:30.",
+        time="10:29",
+    ),
+    task(
+        "Send the updated API endpoint inventory to CyberShield",
+        None,
+        "sometime next week",
+        None,
+        "Someone needs to send them the updated API endpoint inventory",
+    ),
+    task(
+        "Draft the POPIA data-retention addendum and email it to legal",
+        "Naledi",
+        "by Thursday, 7 January",
+        "2027-01-07",
+        "I'll draft the POPIA data-retention addendum and email it to legal by Thursday, 7 January.",
+    ),
     RUNBOOK,
 ]
+DECIDED = [
+    ("Marcus", "2027-01-15", None),
+    ("Priya", "2027-01-08", "15:59"),
+    ("Kabelo", "2027-01-06", "10:29"),
+    ("", "", None),
+    ("Naledi", "2027-01-07", None),
+    ("Devin", "2027-01-08", None),
+]
 NOTHING = {"revisions": [], "missed": [], "highlights": []}
-SMALL = "Ana: We need the banner.\nBo: I'll print the banner by Thursday, 8 January."
-PRINT = {
-    "title": "Print the banner",
-    "owner": "Bo",
-    "due": "by Thursday, 8 January",
-    "excerpt": "I'll print the banner by Thursday, 8 January.",
+SMALL = "Ana: The demo is on Tuesday, 14 January. Sam, you present?\nSam: Yes, I'll present the demo then."
+ASK = {
+    "field": "deadline",
+    "question": "Is the demo on Tuesday 12 or Thursday 14 January?",
+    "why": "14 January 2027 is a Thursday.",
+    "options": ["2027-01-12", "2027-01-14"],
+}
+DEMO = task(
+    "Present the demo",
+    "Sam",
+    "Tuesday, 14 January",
+    None,
+    "Yes, I'll present the demo then.",
+    ask=ASK,
+)
+TUESDAY = {
+    "why": "They agreed yesterday with steering, so it was not a Monday.",
+    "date": "2027-01-05",
+    "options": [],
+    "quote": "next week Friday, 15 January",
+    "known": True,
 }
 
 
-def meeting(text=ORYX, day="2027-01-04", reference="confirmed"):
+def meeting(text=ORYX, day="2027-01-05", reference="confirmed"):
     return NoteInput(text=text, date=day, reference=reference)
 
 
 def draft(*tasks, **extra):
     return {"title": "Kickoff", "summary": "Plans.", "tasks": list(tasks), **extra}
+
+
+def edit(index, replacement):
+    return {**NOTHING, "revisions": [{"index": index, "replacement": replacement}]}
 
 
 class Model:
@@ -94,11 +145,11 @@ class Model:
 
     async def create(self, **request):
         assert request["store"] is False
-        self.requests.append(request | {"input": json.loads(request["input"])})
+        self.requests.append(json.loads(request["input"]))
         turn = self.turns.pop(0)
         if isinstance(turn, Exception):
             raise turn
-        return Stream(json.dumps(turn))
+        return turn if isinstance(turn, Stream) else Stream(json.dumps(turn))
 
 
 def collect(steps):
@@ -112,155 +163,197 @@ def organise(model, note):
     return collect(analyse(model, DEFAULT_MODEL, note))
 
 
+def outcome(events):
+    return [
+        (t["owner"], t["date"], t.get("time")) for t in events[-1]["draft"]["tasks"]
+    ]
+
+
+def test_every_decision_reaches_the_reviewer_unchanged():
+    events = organise(Model(draft(*FOUND), NOTHING), meeting())
+    assert outcome(events) == DECIDED
+    result = events[-1]["draft"]
+    assert "state" not in result and not any("ask" in t for t in result["tasks"])
+    assert [t["check"] for t in result["tasks"] if t["check"]] == [
+        "“sometime next week” has no exact date."
+    ]
+
+
 @pytest.mark.parametrize(
-    "day, tomorrow, friday",
+    "due, date, time",
     [
-        ("2027-01-04", "2027-01-05", "2027-01-08"),
-        ("2026-12-26", "2026-12-27", "2027-01-01"),
+        ("vrydag", "2027-01-08", None),
+        ("two days before the farewell", "2027-01-20", None),
+        ("COB Thurs", "2027-01-07", "17:00"),
+        ("7/1", "2027-01-07", None),
+        # Even where simple counting disagrees, the model's reading stands.
+        ("by Friday", "2027-01-15", None),
     ],
 )
-def test_rules_keep_every_owner_and_deadline_the_model_found(day, tomorrow, friday):
-    tasks = [{**task, "date": None} for task in FOUND]
-    result = verified(Extraction.model_validate(draft(*tasks)), meeting(day=day))
-    assert [(t["owner"], t["date"], t.get("time")) for t in result["tasks"]] == [
-        ("Marcus", "2027-01-15", None),
-        ("Priya", friday, "15:59"),
-        ("Kabelo", tomorrow, "10:29"),
-        ("", "", None),
-        ("Naledi", "2027-01-07", None),
-        ("Devin", friday, None),
-    ]
-    assert not any(t["check"] or t.get("ask") for t in result["tasks"])
+def test_wording_no_rule_understands_is_the_models_call(due, date, time):
+    quote = f"I'll print the banner {due}."
+    print_it = task("Print the banner", "Bo", due, date, quote, time=time)
+    note = meeting(f"Ana: Morning.\nBo: {quote}")
+    model = Model(draft(print_it), NOTHING)
+    events = organise(model, note)
+    assert outcome(events) == [("Bo", date, time)]
+    differs = due == "by Friday"
+    assert bool(model.requests[1]["things_to_check"]) == differs
+    assert bool(events[-1]["draft"]["tasks"][0]["check"]) == differs
 
 
-def test_a_changed_plan_only_challenges_the_task_it_describes():
-    stale = {
-        **RUNBOOK,
-        "excerpt": VOLUNTEERED,
-        "due": "by Wednesday afternoon",
-        "date": "2027-01-06",
-        "support": [],
-    }
-    found = examine(Extraction.model_validate(draft(*FOUND[:5], stale)), meeting())
-    assert [p["index"] for p in found.problems] == [5]
-    assert "Friday afternoon instead of Wednesday" in found.problems[0]["problem"]
-    question = found.tasks[5]["ask"][0]
-    assert question["field"] == "deadline" and question["options"] == ["2027-01-06"]
-
-
-def test_a_dropped_claim_always_becomes_a_question():
-    """An owner or date the rules reject must never just disappear."""
-    unproven = {**RUNBOOK, "support": []}
-    item = examine(Extraction.model_validate(draft(unproven)), meeting()).tasks[0]
-    assert not item["owner"] and item["ask"][0]["options"] == ["Devin"]
-    # 8 January 2027 is a Friday.
-    item = examine(Extraction.model_validate(draft(PRINT)), meeting(SMALL)).tasks[0]
-    assert not item["date"] and item["ask"][0]["options"] == [
-        "2027-01-08",
-        "2027-01-07",
+def test_a_null_deadline_is_not_filled_back_in():
+    text = "Ana: Hi.\nBo: I'll make the poster by tonight.\nAna: No rush on the poster."
+    poster = task(
+        "Make the poster", "Bo", None, None, "I'll make the poster by tonight."
+    )
+    assert outcome(organise(Model(draft(poster), NOTHING), meeting(text))) == [
+        ("Bo", "", None)
     ]
 
 
-def test_model_and_calendar_must_agree():
-    def check(due, day):
-        text = f"Ana: Hello.\nBo: I'll print the banner {due}."
-        task = {**PRINT, "due": due, "date": day, "excerpt": text.split("Bo: ")[1]}
-        found = examine(Extraction.model_validate(draft(task)), meeting(text))
-        return found.tasks[0]["date"], found.tasks[0].get("ask"), found.problems
-
-    assert check("by Friday", "2027-01-08") == ("2027-01-08", None, [])
-    assert check("before Friday", "2027-01-08") == ("2027-01-07", None, [])
-    day, ask, problems = check("by Friday", "2027-01-15")
-    assert ask[0]["options"] == ["2027-01-08", "2027-01-15"] and problems
-    # The model may read wording the calendar rules don't know, but not invent a day.
-    day, ask, problems = check("by the end of January", "2027-01-31")
-    assert day == "2027-01-31" and not ask and problems[0]["soft"]
-    assert check("next week", "2027-01-15")[:2] == ("", None)
-
-
-@pytest.mark.parametrize("reference", ["auto", "selected"])
-def test_a_meeting_date_the_transcript_rules_out_is_questioned_once(reference):
-    _, pause = anchor(meeting(day="2026-12-26", reference=reference))
-    assert pause["type"] == "clarify" and pause["dates"][0] == "2027-01-04"
-    assert "next week Friday, 15 January" in pause["reason"]
-    assert "next week Friday, 15 January" in pause["excerpt"]
-    assert len(pause["excerpt"]) <= 240
-    for day, choice in [("2027-01-05", reference), ("2026-12-26", "confirmed")]:
-        note = meeting(day=day, reference=choice)
-        if (day, choice) != ("2027-01-05", "auto"):
-            assert anchor(note) == (note, None)
-
-
-def test_model_can_dispute_the_meeting_date_only_with_a_quote():
-    text = "Ana: Happy new year all.\nBo: I'll print the banner tomorrow."
-    claim = {"date": "2027-01-04", "quote": "Happy new year all."}
-    note = meeting(text, "2026-12-26", "selected")
-    events = organise(Model(draft(meeting_day=claim)), note)
-    assert events[-1]["type"] == "clarify" and events[-1]["dates"] == ["2027-01-04"]
-    for proof, choice in [("invented", "selected"), (claim["quote"], "confirmed")]:
-        model = Model(draft(meeting_day={**claim, "quote": proof}), NOTHING)
-        events = organise(model, note.model_copy(update={"reference": choice}))
-        assert events[-1]["type"] == "result"
-
-
-def test_the_model_answers_the_checker_before_a_human_is_asked():
-    thought = {
-        "question": "Did Devin's deadline move?",
-        "answer": "Yes, to Friday 8 January.",
-    }
-    stale = {
-        **RUNBOOK,
-        "excerpt": VOLUNTEERED,
-        "due": "by Wednesday afternoon",
-        "date": "2027-01-06",
-        "support": [],
-    }
-    fix = {**NOTHING, "revisions": [{"index": 0, "replacement": RUNBOOK}]}
+def test_it_rereads_until_nothing_changes():
+    thought = {"question": "Did Devin's deadline move?", "answer": "Yes, to Friday."}
     model = Model(
-        {"reflection": [thought], **draft(stale)}, {"reflection": [thought], **fix}
+        {"reflection": [thought], **draft(STALE)},
+        {"reflection": [thought], **edit(0, RUNBOOK)},
+        {"reflection": [thought], **NOTHING},
     )
     events = organise(model, meeting())
-    assert [e["type"] for e in events if e["type"] == "thinking"] == ["thinking"] * 2
-    first, second = model.requests
-    assert "Mon 2027-01-04" in first["input"]["reference"]["calendar"]
-    assert "instead of Wednesday" in second["input"]["objections"][0]["problem"]
-    assert second["input"]["possible_misses"]
-    task = events[-1]["draft"]["tasks"][0]
-    assert (task["owner"], task["date"]) == ("Devin", "2027-01-08")
-    assert "ask" not in task and "state" not in events[-1]["draft"]
+    assert len(model.requests) == 3
+    assert [e["type"] for e in events].count("thinking") == 3
+    assert "Tue 2027-01-05" in " ".join(model.requests[0]["calendar"])
+    assert model.requests[1]["draft"][0]["date"] == "2027-01-06"
+    assert model.requests[2]["draft"][0]["date"] == "2027-01-08"
+    assert outcome(events) == [("Devin", "2027-01-08", None)]
+    # Rewording alone is not a change of mind, so it costs no third call.
+    same = Model(draft(RUNBOOK), edit(0, {**RUNBOOK, "title": "Finish the runbook"}))
+    assert outcome(organise(same, meeting())) == [("Devin", "2027-01-08", None)]
+    assert len(same.requests) == 2
+
+
+def test_a_new_question_is_reread_before_a_human_sees_it():
+    unsure = {**RUNBOOK, "ask": {**ASK, "question": "Wednesday or Friday?"}}
+    model = Model(draft(RUNBOOK), edit(0, unsure), edit(0, RUNBOOK), NOTHING)
+    events = organise(model, meeting())
+    assert len(model.requests) == 4
+    assert "ask" not in events[-1]["draft"]["tasks"][0]
+
+
+def test_it_works_out_the_meeting_day_and_doubts_it_too():
+    monday = {**TUESDAY, "date": "2027-01-04", "why": "Work ended over the weekend."}
+    early = {**FOUND[2], "date": "2027-01-05"}
+    model = Model(
+        draft(early, meeting_day=monday),
+        {**edit(0, FOUND[2]), "meeting_day": TUESDAY},
+        NOTHING,
+    )
+    events = organise(model, meeting(day="2026-12-26", reference="auto"))
+    assert not any(e["type"] == "clarify" for e in events)
+    assert "over the weekend" in model.requests[1]["original"]["meeting"]["origin"]
+    assert "5 January" in model.requests[2]["original"]["meeting"]["day"]
+    assert events[-1]["draft"]["referenceDate"] == "2027-01-05"
+    assert outcome(events) == [("Kabelo", "2027-01-06", "10:29")]
+
+
+def test_the_meeting_day_is_only_asked_when_it_is_the_humans_call():
+    # They picked a day the note contradicts.
+    found = draft(*FOUND, meeting_day=TUESDAY)
+    pause = organise(Model(found), meeting(day="2026-12-26", reference="selected"))[-1]
+    assert pause["type"] == "clarify" and pause["dates"] == ["2027-01-05"]
+    assert pause["reason"].startswith("You chose Saturday 26 December 2026")
+    # Once confirmed, it is settled.
+    note = meeting(day="2026-12-26", reference="confirmed")
+    events = organise(Model(found, NOTHING), note)
+    assert events[-1]["draft"]["referenceDate"] == "2026-12-26"
+    # Nothing in the note reveals it.
+    lost = {**TUESDAY, "known": False, "quote": None, "date": "2026-12-26"}
+    events = organise(
+        Model(draft(*FOUND, meeting_day=lost)),
+        meeting(day="2026-12-26", reference="auto"),
+    )
+    assert events[-1] == {"type": "clarify", "dates": [], "excerpt": ""}
+
+
+def test_facts_are_pointed_out_and_an_unproven_task_is_kept():
+    wrong = task("Order the cake", "Zanele", "by Friday", "soon", "Zanele orders cake")
+    model = Model(draft(wrong), NOTHING)
+    events = organise(model, meeting(SMALL))
+    told = " ".join(p["problem"] for p in model.requests[1]["things_to_check"])
+    for part in ("word for word", "not named", "not a real", "2027-01-08"):
+        assert part in told
+    item = events[-1]["draft"]["tasks"][0]
+    assert item["title"] == "Order the cake" and item["excerpt"] == ""
+    assert "couldn’t quote" in item["check"]
 
 
 @pytest.mark.parametrize("failure", [TimeoutError(), {"revisions": "broken"}])
-def test_a_failed_reflection_keeps_the_first_draft(failure):
+def test_a_failed_reread_keeps_the_models_draft(failure):
     events = organise(Model(draft(*FOUND), failure), meeting())
-    result = events[-1]["draft"]
-    assert result.get("mode") != "extractive"
-    assert {"Devin", "Kabelo", "Marcus", "Naledi", "Priya"} <= {
-        t["owner"] for t in result["tasks"]
-    }
+    assert events[-1]["draft"].get("mode") != "extractive"
+    assert outcome(events) == DECIDED
+
+
+class Hiccup(Exception):
+    status_code = 503
+
+
+class Cut(Stream):
+    """The provider reports an error halfway through its answer."""
+
+    async def __aiter__(self):
+        async for event in super().__aiter__():
+            if event.event_type == "interaction.completed":
+                yield SimpleNamespace(
+                    event_type="error", error=SimpleNamespace(code="overloaded")
+                )
+                return
+            yield event
+
+
+@pytest.mark.parametrize("failure", [Hiccup(), Cut('{"reflection": [')])
+def test_one_hiccup_does_not_hand_the_note_to_the_rules(failure, monkeypatch, caplog):
+    monkeypatch.setattr(agent, "PAUSE", 0)
+    model = Model(failure, draft(*FOUND), NOTHING)
+    events = organise(model, meeting())
+    assert [e["type"] for e in events].count("retry") == 1
+    assert events[-1]["draft"].get("mode") != "extractive"
+    assert outcome(events) == DECIDED
+    # The cause is recorded. The note is not.
+    assert "503" in caplog.text or "overloaded" in caplog.text
+    assert "Priya" not in caplog.text
+
+
+def test_a_lasting_outage_still_gives_a_draft(monkeypatch):
+    monkeypatch.setattr(agent, "PAUSE", 0)
+    events = organise(Model(Hiccup(), Hiccup()), meeting())
+    assert events[-1]["draft"]["mode"] == "extractive"
+
+
+def test_a_late_failure_is_not_retried_without_time(monkeypatch):
+    monkeypatch.setattr(agent, "SECOND_CHANCE", agent.BUDGET)
+    model = Model(Hiccup(), draft(*FOUND), NOTHING)
+    assert organise(model, meeting())[-1]["draft"]["mode"] == "extractive"
+    assert len(model.requests) == 1
 
 
 def paused():
-    """The weekday and date conflict, and two looks at the note cannot settle it."""
-    model = Model(draft(PRINT), NOTHING, NOTHING)
-    events = organise(model, meeting(SMALL))
-    assert len(model.requests) == 3 and any(e["type"] == "resolving" for e in events)
+    events = organise(Model(draft(DEMO), NOTHING), meeting(SMALL))
     result = events[-1]["draft"]
-    question = result["tasks"][0]["ask"][0]
-    assert question["options"] == ["2027-01-08", "2027-01-07"]
-    return result, question
+    assert result["tasks"][0]["ask"] == [ASK]
+    return result
 
 
-def reply(result, question, answer, **extra):
+def reply(result, answer, field="deadline", text=SMALL, **extra):
     return Reply.model_validate(
         {
-            "note": meeting(SMALL).model_dump(mode="json"),
+            "note": meeting(text).model_dump(mode="json"),
             "state": result["state"],
             "answers": [
                 {
                     "task": 0,
-                    "field": question["field"],
-                    "question": question["question"],
+                    "field": field,
+                    "question": "Which day?",
                     "answer": answer,
                 }
             ],
@@ -270,91 +363,59 @@ def reply(result, question, answer, **extra):
 
 
 def test_the_human_answer_returns_to_the_model_and_wins():
-    result, question = paused()
-    # The model uses the answer elsewhere, but tries to keep its own date.
-    stubborn = {**PRINT, "due": "by Thursday, 8 January", "date": "2027-01-08"}
+    # The model uses the answer in the summary, but gets the date wrong and later
+    # tries to drop the task. The human's answer survives both.
     model = Model(
         {
-            **NOTHING,
-            "summary": "Bo prints the banner by Thursday 7 January.",
-            "revisions": [{"index": 0, "replacement": stubborn}],
-        }
+            **edit(0, {**DEMO, "date": "2027-01-14", "ask": None}),
+            "summary": "Sam presents on Tuesday 12 January.",
+        },
+        edit(0, None),
     )
-    events = collect(
-        resume(model, DEFAULT_MODEL, reply(result, question, "2027-01-07"))
-    )
-    asked = model.requests[0]["input"]["human_answers"][0]
-    assert asked["answer"] == "2027-01-07" and asked["about"] == "Print the banner"
+    events = collect(resume(model, DEFAULT_MODEL, reply(paused(), "2027-01-12")))
+    asked = model.requests[0]["human_answers"][0]
+    assert asked["answer"] == "2027-01-12" and asked["about"] == "Present the demo"
     assert events[0]["type"] == "applying"
+    assert outcome(events) == [("Sam", "2027-01-12", None)]
     final = events[-1]["draft"]
-    assert final["tasks"][0]["date"] == "2027-01-07"
+    assert "12 January" in final["summary"]
     assert not final["tasks"][0]["check"] and "ask" not in final["tasks"][0]
-    assert "7 January" in final["summary"]
 
 
-@pytest.mark.parametrize("model", [None, "down"])
-def test_answers_and_skips_survive_without_the_model(model):
-    result, question = paused()
-    client = Model(TimeoutError()) if model else None
-    events = collect(
-        resume(client, DEFAULT_MODEL, reply(result, question, "2027-01-07"))
-    )
-    assert events[-1]["draft"]["tasks"][0]["date"] == "2027-01-07"
-    # A skipped question stays open for review, costs no model call and is not repeated.
+@pytest.mark.parametrize("client", [None, "down"])
+def test_answers_and_skips_survive_without_the_model(client):
+    model = Model(TimeoutError()) if client else None
+    events = collect(resume(model, DEFAULT_MODEL, reply(paused(), "2027-01-12")))
+    assert outcome(events) == [("Sam", "2027-01-12", None)]
+    # A skipped question costs no model call, stays visible and is not repeated.
     unused = Model()
-    events = collect(resume(unused, DEFAULT_MODEL, reply(result, question, "")))
-    task = events[-1]["draft"]["tasks"][0]
-    assert not task["date"] and task["check"] and "ask" not in task
+    events = collect(resume(unused, DEFAULT_MODEL, reply(paused(), "")))
+    item = events[-1]["draft"]["tasks"][0]
+    assert not item["date"] and item["check"] and "ask" not in item
     assert not unused.requests
 
 
-def test_a_free_text_answer_can_name_someone_the_note_does_not():
-    text = "Ana: The banner is urgent.\nBo: Agreed."
-    question = {
-        "field": "detail",
-        "question": "Is anyone printing the banner?",
-        "why": "Nobody took it.",
-        "options": [],
-    }
-    task = Action.model_validate(
-        {
-            "title": "Print the banner",
-            "owner": None,
-            "due": None,
-            "excerpt": "The banner is urgent.",
-            "ask": question,
-        }
-    ).model_dump()
-    state = {"draft": draft(task), "audit": NOTHING}
-    fixed = {**task, "owner": "Zoe", "due": "on Friday", "ask": None}
-    fixed.pop("settled")
-    model = Model({**NOTHING, "revisions": [{"index": 0, "replacement": fixed}]})
-    request = reply({"state": state}, question, "Zoe will print it on Friday")
-    request.note = meeting(text)
+def test_a_free_text_answer_can_introduce_someone_new():
+    ask = {**ASK, "field": "detail", "question": "Is Sam still free?", "options": []}
+    result = organise(Model(draft({**DEMO, "ask": ask}), NOTHING), meeting(SMALL))[-1]
+    moved = {**DEMO, "owner": "Zoe", "date": "2027-01-12", "ask": None}
+    model = Model(edit(0, moved), NOTHING)
+    request = reply(result["draft"], "No, Zoe takes it on Tuesday", "detail")
     events = collect(resume(model, DEFAULT_MODEL, request))
-    item = events[-1]["draft"]["tasks"][0]
-    assert (item["owner"], item["date"]) == ("Zoe", "2027-01-08")
+    assert outcome(events) == [("Zoe", "2027-01-12", None)]
+    assert "name isn’t" not in events[-1]["draft"]["tasks"][0]["check"]
 
 
 def test_follow_up_questions_stop_after_the_second_round():
-    result, question = paused()
-    again = {
-        **PRINT,
-        "ask": {
-            "field": "detail",
-            "question": "Which printer?",
-            "why": "Two were named.",
-            "options": [],
-        },
-    }
-    turn = {**NOTHING, "revisions": [{"index": 0, "replacement": again}]}
+    again = {**DEMO, "ask": {**ASK, "field": "detail", "question": "Which room?"}}
     for number, asks in [(1, True), (2, False)]:
-        request = reply(result, question, "2027-01-07", round=number)
-        final = collect(resume(Model(turn), DEFAULT_MODEL, request))[-1]["draft"]
+        model = Model(edit(0, again), NOTHING)
+        request = reply(paused(), "2027-01-12", round=number)
+        final = collect(resume(model, DEFAULT_MODEL, request))[-1]["draft"]
         assert ("ask" in final["tasks"][0]) == asks == ("state" in final)
 
 
-def test_resume_endpoint_checks_the_returned_draft(monkeypatch):
+def test_resume_endpoint(monkeypatch):
     for key in (
         "GEMINI_API_KEY",
         "MIRA_INTERNAL_KEY",
@@ -363,16 +424,30 @@ def test_resume_endpoint_checks_the_returned_draft(monkeypatch):
         "FIRESTORE_EMULATOR_HOST",
     ):
         monkeypatch.delenv(key, raising=False)
-    result, question = paused()
-    body = reply(result, question, "2027-01-07").model_dump(mode="json")
+    body = reply(paused(), "2027-01-12").model_dump(mode="json")
     with TestClient(app) as client:
         response = client.post("/organise/resume", json=body)
         assert response.headers["content-type"].startswith("application/x-ndjson")
         last = json.loads(response.text.splitlines()[-1])
-        assert last["draft"]["tasks"][0]["date"] == "2027-01-07"
-        forged = json.loads(json.dumps(body))
-        forged["state"]["draft"]["tasks"][0]["excerpt"] = "Never said."
-        assert client.post("/organise/resume", json=forged).status_code == 422
-        outside = json.loads(json.dumps(body))
-        outside["answers"][0]["task"] = 5
-        assert client.post("/organise/resume", json=outside).status_code == 422
+        assert last["draft"]["tasks"][0]["date"] == "2027-01-12"
+        body["answers"][0]["task"] = 5
+        assert client.post("/organise/resume", json=body).status_code == 422
+
+
+def test_rules_without_a_model_no_longer_erase_unrelated_deadlines():
+    """The fallback had the same bug: any later change of plan cleared every deadline."""
+    tasks = [{**t, "date": None, "time": None} for t in [*FOUND[:5], STALE]]
+    result = verified(Extraction.model_validate(draft(*tasks)), meeting())["tasks"]
+    assert [(t["owner"], t["date"], t.get("time")) for t in result][:5] == DECIDED[:5]
+    moved = verified(Extraction.model_validate(draft(STALE)), meeting())["tasks"][0]
+    assert not moved["date"] and moved["ask"][0]["options"] == ["2027-01-06"]
+    assert "instead of Wednesday" in moved["ask"][0]["why"]
+
+
+@pytest.mark.parametrize("reference", ["auto", "selected"])
+def test_rules_without_a_model_question_an_impossible_meeting_date(reference):
+    _, pause = anchor(meeting(day="2026-12-26", reference=reference))
+    assert pause["dates"][0] == "2027-01-04" and len(pause["excerpt"]) <= 240
+    assert "next week Friday, 15 January" in pause["reason"]
+    confirmed = meeting(day="2026-12-26")
+    assert anchor(confirmed) == (confirmed, None)

@@ -5,7 +5,6 @@ from .mira.extraction import (
     Audit,
     Extraction,
     NoteInput,
-    Question,
     apply_audit,
     uncovered_promises,
     verified,
@@ -21,10 +20,8 @@ def note(text):
     return NoteInput(text=text, date="2026-12-31")
 
 
-def action(
-    source, quote, *, owner=None, timing=None, ask=None, title="Confirm the order"
-):
-    task = Action(title=title, owner=owner, excerpt=quote, due=timing, ask=ask)
+def action(source, quote, *, owner=None, timing=None, title="Confirm the order"):
+    task = Action(title=title, owner=owner, excerpt=quote, due=timing)
     return verified(
         Extraction(title="Follow up", summary="Open items", tasks=[task]), note(source)
     )["tasks"][0]
@@ -74,13 +71,6 @@ def test_same_sentence_second_verb_and_relaxed_deadline():
     assert action(text, "send the invitation to Jules.")["owner"] == "Oscar Li"
     assert [q["field"] for q in a["ask"]] == ["deadline"]
     assert "No rush on the poster" in a["ask"][0]["why"]
-    # A model that already understood "no rush" is not overruled by the old wording.
-    b = action(text, "I'll create the poster by tonight", title="Create the poster")
-    assert not b["date"] and b["check"] and not b.get("ask")
-    # Nor does it get to ask about something the source already proves.
-    doubt = Question(field="owner", question="Who is this?", why="Unsure", options=[])
-    c = action(text, "send the invitation to Jules.", ask=doubt)
-    assert c["owner"] == "Oscar Li" and not c.get("ask")
 
 
 def test_ambiguous_quote_does_not_select_a_speaker():

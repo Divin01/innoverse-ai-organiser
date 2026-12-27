@@ -341,14 +341,14 @@ def topic(text: str) -> set[str]:
     return set(re.findall(r"[^\W\d_]{4,}", text.casefold())) - COMMON
 
 
-def later_change(text: str, quotes: list[str], titles: list[str], index: int) -> str:
+def later_change(text: str, quote: str, titles: list[str], index: int) -> str:
     """Return a later passage that moves this task's deadline, and only this task's.
 
     One change of plan belongs to the task it describes best. Matching on any shared
     word let a moved runbook erase the deadlines of every other task in the meeting.
     """
     terms = [topic(title) for title in titles]
-    end = max(text.find(quote) + len(quote) for quote in quotes)
+    end = text.find(quote) + len(quote)
     for passage in re.split(r"\n+|(?<=[.!?])\s+", text[end:]):
         if not CHANGE.search(passage):
             continue

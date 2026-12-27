@@ -18,6 +18,7 @@ TASK = {
     "title": "Send the agenda",
     "owner": "Amina",
     "due": "tomorrow",
+    "date": "2027-01-01",
     "excerpt": TEXT,
 }
 DRAFT = {"title": "Meeting prep", "summary": TEXT, "tasks": [TASK]}
@@ -134,6 +135,7 @@ def test_stream_and_correction():
         "actions",
         "actions",
         "checking",
+        "reconciling",
         "result",
     ]
     assert events[-1]["draft"]["tasks"][0]["date"] == "2027-01-01"
