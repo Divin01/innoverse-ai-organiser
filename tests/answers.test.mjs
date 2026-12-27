@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { recall, remember } from "../lib/analysis.ts";
 import { answerQuestions } from "../lib/answers.ts";
 
 const task = (id, owner = "", date = "") => ({ id, title: id, owner, date, projectId: "", pinned: false, completed: "", excerpt: id });
@@ -46,4 +47,29 @@ test("the fallback draft keeps every answer if Mira can’t be reached", () => {
   assert.equal(tasks[2].owner, "");
   assert.equal(checks.room, "Who?");
   assert.equal(prompt.review.tasks[0].date, "", "the original draft is untouched");
+});
+
+test("the same note is not read twice until something changes or it is saved", () => {
+  const request = { kind: "organise", text: "Sam books the room.", date: "2027-01-08", time: "09:00", reference: "auto", projectId: "", fromHome: false };
+  const review = { ...prompt.review, note: { ...prompt.review.note, id: "n1" } };
+  const questions = { ...prompt, review };
+  remember(request, questions);
+  // Only the clock moved on. Where the person started from does not change the answer either.
+  const again = recall({ ...request, time: "09:05", fromHome: true }, []);
+  assert.deepEqual(again.fields, prompt.fields);
+  assert.equal(again.review.fromHome, true);
+  for (const change of [{ text: "Sam books it." }, { date: "2027-01-09" }, { projectId: "p" }, { reference: "selected" }, { reply: {} }])
+    assert.equal(recall({ ...request, ...change }, []), undefined);
+  // A chosen meeting time is part of the note.
+  const timed = { ...request, reference: "selected" };
+  remember(timed, review);
+  assert.equal(recall(timed, []).note.id, "n1");
+  assert.equal(recall({ ...timed, time: "10:00" }, []), undefined);
+  assert.equal(recall(timed, [{ id: "n1" }]), undefined);
+  // Drafts made without the model, or not checked by it, always get another try.
+  for (const next of [{ ...review, source: "Extractive" }, { ...review, unchecked: true }, { type: "clarify", dates: [], excerpt: "" }, undefined]) {
+    remember(timed, review);
+    remember(timed, next);
+    assert.equal(recall(timed, []), undefined);
+  }
 });

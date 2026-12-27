@@ -232,7 +232,9 @@ def test_it_rereads_until_nothing_changes():
     events = organise(model, meeting())
     assert len(model.requests) == 3
     assert [e["type"] for e in events].count("thinking") == 3
-    assert "Tue 2027-01-05" in " ".join(model.requests[0]["calendar"])
+    weeks = model.requests[0]["calendar"]
+    assert "2027-01 Mon 4 Tue 5 Wed 6 Thu 7 Fri 8 Sat 9 Sun 10" in weeks
+    assert "2026-12 Mon 28 Tue 29 Wed 30 Thu 31 2027-01 Fri 1 Sat 2 Sun 3" in weeks
     assert model.requests[1]["draft"][0]["date"] == "2027-01-06"
     assert model.requests[2]["draft"][0]["date"] == "2027-01-08"
     assert outcome(events) == [("Devin", "2027-01-08", None)]
@@ -266,6 +268,39 @@ def test_it_works_out_the_meeting_day_and_doubts_it_too():
     assert "5 January" in model.requests[2]["original"]["meeting"]["day"]
     assert events[-1]["draft"]["referenceDate"] == "2027-01-05"
     assert outcome(events) == [("Kabelo", "2027-01-06", "10:29")]
+
+
+def test_a_day_that_contradicts_its_own_clues_is_worked_out_again():
+    both = ["2027-01-05", "2027-01-06"]
+    clues = [{**TUESDAY["clues"][0], "days": both}, *TUESDAY["clues"]]
+    # The clues leave one day. The answer keeps two, also on the first reread.
+    torn = {**TUESDAY, "clues": clues, "options": both[1:], "known": False}
+    model = Model(
+        draft(*FOUND, meeting_day=torn),
+        {**NOTHING, "meeting_day": torn},
+        {**NOTHING, "meeting_day": {**torn, "options": [], "known": True}},
+        NOTHING,
+    )
+    events = organise(model, meeting(day="2026-12-26", reference="auto"))
+    for request in model.requests[1:3]:
+        [doubt] = [p for p in request["things_to_check"] if "clues" in p["problem"]]
+        assert "leave 2027-01-05 when" in doubt["problem"]
+    assert not any("clues" in p["problem"] for p in model.requests[3]["things_to_check"])  # fmt: skip
+    assert "options" not in events[-1]["draft"]["meeting"]
+
+
+def test_the_next_reread_is_told_what_the_last_one_dropped():
+    model = Model(draft(*FOUND), edit(0, None), {**NOTHING, "missed": [FOUND[0]]}, NOTHING)  # fmt: skip
+    events = organise(model, meeting())
+    told = [p["problem"] for p in model.requests[2]["things_to_check"]]
+    assert any(f'You dropped "{FOUND[0]["title"]}"' in problem for problem in told)
+    assert sorted(outcome(events)) == sorted(DECIDED)
+
+
+def test_a_long_title_is_shortened_and_not_thrown_away():
+    events = organise(Model({**draft(*FOUND), "title": "Kickoff " * 40}, NOTHING), meeting())  # fmt: skip
+    assert len(events[-1]["draft"]["title"]) <= 120 and outcome(events) == DECIDED
+    assert not any(e["type"] == "retry" for e in events)
 
 
 def test_the_meeting_day_is_only_asked_when_it_is_the_humans_call():

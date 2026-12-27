@@ -10,6 +10,7 @@ Thursday, so the model either quotes the words that settle it or the human is as
 
 import re
 from datetime import date, timedelta
+from itertools import groupby
 
 from .extraction import (
     Action,
@@ -31,15 +32,33 @@ ORIGIN = {
 }
 
 
+def calendar(start: date, weeks: int) -> list[str]:
+    """One line per week, such as "2027-01 Mon 4 Tue 5 Wed 6". The weekday stands next to every
+    day, and the year and month are only written where they change."""
+    return [
+        " ".join(
+            f"{month} " + " ".join(f"{day:%a} {day.day}" for day in days)
+            for month, days in groupby(
+                (start + timedelta(weeks=week, days=n) for n in range(7)),
+                lambda day: f"{day:%Y-%m}",
+            )
+        )
+        for week in range(weeks)
+    ]
+
+
 def describe(
     note: NoteInput, found: MeetingDay | None = None, given: NoteInput | None = None
 ) -> dict:
     """The note, and a calendar to read dates from instead of calculating them."""
-    monday = note.date - timedelta(days=note.date.weekday())
-    weeks = [monday + timedelta(weeks=i) for i in range(-13, 18)]
+    first = note.date - timedelta(days=note.date.weekday(), weeks=13)
+    last = first + timedelta(weeks=31)
     # Old transcripts and distant deadlines fall outside those weeks.
     month = note.date.year * 12 + note.date.month - 1
     months = [date(m // 12, m % 12 + 1, 1) for m in range(month - 24, month + 25)]
+    rest = groupby(
+        (day for day in months if not first <= day < last), lambda day: day.year
+    )
     origin = ORIGIN[note.reference]
     if found and note.reference in {"auto", "selected"}:
         others = [d for d in map(valid_day, found.options) if d]
@@ -53,21 +72,20 @@ def describe(
             )
             + "Doubt it once more."
         )
+    # What stays the same between rereads comes first. The provider charges a fraction for an
+    # opening it has just seen, so "meeting", which can change, belongs after the note.
     return {
         "text": note.text,
+        "calendar": calendar(first, 31),
+        "other months start on": "; ".join(
+            f"{year}: " + ", ".join(f"{day:%b} {day:%a}" for day in days)
+            for year, days in rest
+        ),
         "meeting": {
             "day": f"{long_day(note.date)} ({note.date.isoformat()})",
             "time": note.time,
             "origin": origin,
         },
-        "calendar": [
-            " ".join(
-                f"{day:%a} {day.isoformat()}"
-                for day in (start + timedelta(days=i) for i in range(7))
-            )
-            for start in weeks
-        ],
-        "months": " ".join(f"{day:%Y-%m} starts on {day:%a}." for day in months),
     }
 
 
@@ -167,13 +185,44 @@ def facts(task: Action, note: NoteInput, said: list[str]) -> list[tuple[str, str
     return found
 
 
+def day_doubt(day: MeetingDay | None) -> str:
+    """The days left by the clues, if the model's own answer is not the same."""
+    sets = [{d for d in map(valid_day, c.days) if d} for c in day.clues] if day else []
+    if not sets:
+        return ""
+    left, answer = (
+        ", ".join(sorted(days)) or "no day"
+        for days in (set.intersection(*sets), {day.date, *day.options})
+    )
+    return (
+        ""
+        if left == answer
+        else f"The days in your clues leave {left} when taken together. You answered {answer}. Check each clue again, then the answer."
+    )
+
+
 def objections(draft: Extraction, note: NoteInput, said: list[str]) -> list[dict]:
-    return [
+    found = [
         {"index": index, "problem": problem}
         for index, task in enumerate(draft.tasks)
         for problem, _ in facts(task, note, said)
         if problem
     ]
+    if draft.meeting_day and not draft.meeting_day.known:
+        # The human already gets this question once, with the days to choose from.
+        found += [
+            {
+                "index": index,
+                "problem": "If this ask is really about which day the meeting was, set it to null and keep the date for the likeliest day. meeting_day already asks that.",
+            }
+            for index, task in enumerate(draft.tasks)
+            if task.ask
+            and task.ask.field == "deadline"
+            and not contradiction(task, note)
+        ]
+    if problem := day_doubt(draft.meeting_day):
+        found.append({"index": "meeting_day", "problem": problem})
+    return found
 
 
 def questions(task: Action, note: NoteInput, said: list[str]) -> list[dict]:

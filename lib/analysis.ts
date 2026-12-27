@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { newTask, recordId, type Editor, type Note } from "./organiser";
-import { events } from "./stream";
+import { newTask, recordId, type Editor, type Note } from "./organiser.ts";
+import { events } from "./stream.ts";
 
 export type RequestDraft = Extract<Editor, { kind: "organise" }>;
 export type Review = Extract<Editor, { kind: "review" }>;
@@ -97,6 +97,31 @@ function review(request: RequestDraft, draft: z.infer<typeof result>, round: num
     day: why, unchecked: draft.unchecked, state: draft.state, round };
   if (!draft.state || (!fields.length && !options)) return ready;
   return { type: "details", review: ready, people: draft.people, fields, state: draft.state, round, ...(why && options && { day: { why, options, decides } }) };
+}
+
+// The last finished reading, in memory only. Closing a review by accident and pressing Organise
+// again would otherwise pay for the same answer twice.
+let latest: { key: string; next: Review | Details } | undefined;
+const keyOf = ({ text, date, time, reference, projectId }: RequestDraft) =>
+  JSON.stringify([text, date, reference === "auto" ? "" : time, reference, projectId]);
+const draftOf = (next: Review | Details) => "kind" in next ? next : next.review;
+
+export function remember(request: RequestDraft, next?: Review | Questions) {
+  latest = undefined;
+  if (!next || "type" in next && next.type === "clarify") return;
+  const { source, unchecked } = draftOf(next);
+  // A draft the model couldn't finish deserves another try.
+  if (source === "Mira" && !unchecked) latest = { key: keyOf(request), next };
+}
+
+/** The same note again, unchanged. Once saved, it is read afresh. */
+export function recall(request: RequestDraft, notes: Note[]): Review | Details | undefined {
+  if (request.reply || latest?.key !== keyOf(request)) return;
+  const { next } = latest;
+  const draft = draftOf(next);
+  if (notes.some(n => n.id === draft.note.id)) return;
+  const review = { ...draft, fromHome: request.fromHome };
+  return "kind" in next ? review : { ...next, review };
 }
 
 export async function analyse(request: RequestDraft, signal: AbortSignal, onProgress: (value: Progress) => void, reply?: Reply): Promise<Review | Questions> {

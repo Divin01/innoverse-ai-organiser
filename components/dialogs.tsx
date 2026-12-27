@@ -167,7 +167,8 @@ export function WorkspaceDialog({ editor }: { editor: Exclude<Editor, { kind: "o
   return <Dialog.Root open onOpenChange={next => { if (!next) open(null); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="scrim"/>
-      <Dialog.Content aria-describedby={undefined} className={"dialog " + editor.kind}>
+      <Dialog.Content aria-describedby={undefined} className={"dialog " + editor.kind}
+        onInteractOutside={e => { if ((e.target as Element).closest("[data-sonner-toast]")) e.preventDefault(); }}>
         <div className="dialog-title">
           <Dialog.Title>{title}</Dialog.Title>
           <IconButton icon={X} label="Close" onClick={() => open(null)}/>

@@ -83,7 +83,7 @@ class Named(Schema):
     ]
     date: str = Field(description="The calendar date on its own as YYYY-MM-DD.")
     proof: str | None = Field(
-        description="If that date is not that weekday: exact words from another part of the note that show which one is right, else null."
+        description="If that date is not that weekday: exact words from another part of the note about this same deadline that show which one is right. That other dates in the note are correct proves nothing. Else null."
     )
 
 
@@ -92,18 +92,15 @@ class Action(Schema):
         default=None,
         description="Understand this one first: who asked, who finally agreed, what changed later and how the day follows from the meeting day.",
     )
-    title: str = Field(min_length=1, max_length=300)
-    excerpt: str = Field(
+    title: Annotated[str, clip(300)] = Field(min_length=1)
+    excerpt: Annotated[str, clip(900)] = Field(
         min_length=1,
-        max_length=900,
         description="The one verbatim passage that best shows this task as finally agreed.",
     )
-    owner: str | None = Field(
-        max_length=80,
+    owner: Annotated[str, clip(80)] | None = Field(
         description="Who finally took it on, by the fullest name in the note, or null.",
     )
-    due: str | None = Field(
-        max_length=100,
+    due: Annotated[str, clip(100)] | None = Field(
         description="The final timing words exactly as written, including clock time, or null.",
     )
     named: Named | None = Field(
@@ -114,10 +111,13 @@ class Action(Schema):
         default=None,
         description="The day you decided they mean as YYYY-MM-DD, or null when they name no single day.",
     )
-    time: str | None = Field(default=None, description="24-hour HH:MM, or null.")
+    time: str | None = Field(
+        default=None,
+        description="The last minute that still counts as 24-hour HH:MM, so before 16:00 is 15:59. Null without a clock time.",
+    )
     ask: Question | None = Field(
         default=None,
-        description="Only when the whole note cannot settle a detail of this task.",
+        description="Only when the whole note cannot settle a detail of this task. Never which day the meeting was, because meeting_day already asks that.",
     )
     # Answers from the human. Never part of the schema the model fills in.
     settled: dict[Literal["owner", "deadline"], str] = {}
@@ -142,12 +142,16 @@ class MeetingDay(Schema):
         default=[],
         description="Remarks from every speaker that narrow it down. Empty when the note states the day.",
     )
+    left: Annotated[list[str], clip(7)] = Field(
+        default=[],
+        description="Take the days of the first clue and cross out each one that any other clue leaves out. What remains, as YYYY-MM-DD. Empty without clues.",
+    )
     why: Annotated[str, clip(400)] = Field(
         description="One to three plain sentences for the reader: which words decide it, what they rule out and which days are left."
     )
     date: str = Field(description="The day that fits best as YYYY-MM-DD")
     options: Annotated[list[str], clip(3)] = Field(
-        description="Every other day that all clues leave possible, likeliest first. Empty when there are no clues."
+        description="Every other day in left, likeliest first. Empty when only one is left or there are no clues."
     )
     decides: Annotated[str, clip(200)] | None = Field(
         default=None,
@@ -162,8 +166,8 @@ class MeetingDay(Schema):
 class Extraction(Schema):
     meeting_day: MeetingDay | None = None
     reflection: Annotated[list[Thought], clip(8)] = []
-    title: str = Field(min_length=1, max_length=120)
-    summary: str = Field(min_length=1, max_length=900)
+    title: Annotated[str, clip(120)] = Field(min_length=1)
+    summary: Annotated[str, clip(900)] = Field(min_length=1)
     tasks: list[Action] = Field(max_length=60)
 
 
@@ -176,8 +180,8 @@ class Revision(Schema):
 
 class Insight(Schema):
     kind: Literal["Decision", "Priority", "Risk", "Open question"]
-    text: str = Field(min_length=1, max_length=200)
-    excerpt: str = Field(min_length=1, max_length=400)
+    text: Annotated[str, clip(200)] = Field(min_length=1)
+    excerpt: Annotated[str, clip(400)] = Field(min_length=1)
 
 
 class Recheck(Schema):
@@ -198,7 +202,7 @@ class Recheck(Schema):
 class Audit(Recheck):
     """The second look: self-questioning first, then corrections and key points."""
 
-    project: str | None = Field(default=None, max_length=40)
+    project: Annotated[str, clip(40)] | None = None
     insights: Annotated[list[Insight], clip(6)] = []
     highlights: Annotated[list[str], clip(3)] = Field(
         default=[],

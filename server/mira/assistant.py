@@ -15,7 +15,7 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from .agent import DEFAULT_MODEL, THINKING_MODEL
+from .agent import DEFAULT_MODEL
 from .desk import (
     LOOKUPS,
     PLANNING,
@@ -28,6 +28,9 @@ from .desk import (
     declare,
 )
 from .extraction import clip
+from .relay import THINKING_MODEL, distrust
+from .review import calendar
+from .usage import measured
 
 log = logging.getLogger(__name__)
 ROUNDS = 8
@@ -75,11 +78,13 @@ How you work
 2. Find the exact records. What you need is often already listed below. If lists are
    shortened, or it isn't there, look it up. Never guess an id or a fact.
 3. Plan every change the request needs, all of it in this turn, with the planning tools.
-   Work out dates from the calendar below. "Friday" means the next one to come.
+   Work out dates from the calendar below, one week per line. "Friday" means the next
+   one to come.
 4. Look at what each step reports it would change. Ask yourself: is this every record they
    meant, and no other? Are the dates and names right? Did I add anything they didn't ask
    for? Correct it, or call start_over.
-5. Call finish once, to answer.
+5. Call finish once, to answer. If the whole request comes down to one change to one record,
+   call finish with plan "ready" together with that step.
 
 Planning is not saving. The app shows your plan and the person confirms it, so never ask "shall
 I?" first and never say it is done. Say in a sentence what you have ready. Nothing else is
@@ -134,26 +139,13 @@ def briefing(query: Question, desk: Desk) -> str:
         return [desk.labels[pair] for pair in kinds if pair in desk.labels]
 
     payload = {
-        "today": today.strftime("%A ") + desk.today,
-        "time": desk.time,
-        "calendar": [
-            (today + timedelta(days=n)).strftime("%a %Y-%m-%d") for n in range(-7, 22)
-        ],
-        "on screen": {
-            "page": query.view.screen,
-            "showing": query.view.label,
-            "project": desk.folder(query.view.project),
-            "day": query.view.day,
-            "items": ids(query.view.items[:TASKS_SHOWN]),
-        },
-        "totals": {
-            "open": len(opened),
-            "done": len(tasks) - len(opened),
-            "overdue": sum(map(desk.late, tasks)),
-            "unassigned": sum(not t.owner for t in opened),
-            "undated": sum(not t.date for t in opened),
-            "pinned": sum(t.pinned for t in opened),
-            "notes": len(notes),
+        # Records first, the moment last. The provider charges a fraction for an opening it has
+        # just seen, and the workspace rarely changes between two messages.
+        "settings": {
+            "profile": query.profile,
+            "other profiles": [p for p in query.profiles if p != query.profile],
+            "dark mode": desk.was_dark,
+            "sync": query.sync,
         },
         "projects": [
             {"id": desk.label("projects", p.id), "name": p.name, "colour": p.colour}
@@ -163,11 +155,24 @@ def briefing(query: Question, desk: Desk) -> str:
         "tasks": [desk.task_row(t, len(tasks) <= 30) for t in picked],
         "notes listed": listed(NOTES_SHOWN, len(notes), "find_notes"),
         "notes": [desk.note_row(n) for n in recent[:NOTES_SHOWN]],
-        "settings": {
-            "profile": query.profile,
-            "other profiles": [p for p in query.profiles if p != query.profile],
-            "dark mode": desk.was_dark,
-            "sync": query.sync,
+        "totals": {
+            "open": len(opened),
+            "done": len(tasks) - len(opened),
+            "overdue": sum(map(desk.late, tasks)),
+            "unassigned": sum(not t.owner for t in opened),
+            "undated": sum(not t.date for t in opened),
+            "pinned": sum(t.pinned for t in opened),
+            "notes": len(notes),
+        },
+        "today": today.strftime("%A ") + desk.today,
+        "time": desk.time,
+        "calendar": calendar(today - timedelta(days=today.weekday() + 7), 5),
+        "on screen": {
+            "page": query.view.screen,
+            "showing": query.view.label,
+            "project": desk.folder(query.view.project),
+            "day": query.view.day,
+            "items": ids(query.view.items[:TASKS_SHOWN]),
         },
         "earlier turns": [
             {
@@ -224,10 +229,14 @@ def result(desk: Desk, answer: str, items=(), choices=(), local=False, confirm=F
 
 
 class Unfinished(Exception):
-    pass
+    """The time or the rounds ran out."""
 
 
-async def think(client, model: str, query: Question, desk: Desk):
+class Silent(Exception):
+    """The model ended without an answer or a call. Another one may do better."""
+
+
+async def think(client, model: str, query: Question, desk: Desk, deadline: float):
     """Let the model work until it answers. Yields progress, then one result."""
     waiting = bool(query.earlier) and query.earlier[-1].status == "waiting"
     tools = [*DECLARED, *([CONFIRM] if waiting and query.confirmable else []), FINISH]
@@ -238,36 +247,38 @@ async def think(client, model: str, query: Question, desk: Desk):
             "content": [{"type": "text", "text": briefing(query, desk)}],
         }
     ]
-    deadline = monotonic() + BUDGET
     for turn in range(ROUNDS):
         last = turn == ROUNDS - 1
         seconds = min(CALL_LIMIT, deadline - monotonic())
         if seconds < 2:
             raise Unfinished("time")
-        async with asyncio.timeout(seconds):
-            response = await client.aio.interactions.create(
-                model=model,
-                store=False,
-                timeout=seconds,
-                input=history,
-                system_instruction=INSTRUCTION,
-                tools=tools,
-                generation_config={
-                    "max_output_tokens": 8000,
-                    "thinking_level": "low",
-                    "tool_choice": {
-                        "allowed_tools": {"mode": "any", "tools": ["finish"]}
-                    }
-                    if last
-                    else "any",
-                },
-            )
+        with measured(model) as spent:
+            async with asyncio.timeout(seconds):
+                response = await client.aio.interactions.create(
+                    model=model,
+                    store=False,
+                    timeout=seconds,
+                    input=history,
+                    system_instruction=INSTRUCTION,
+                    tools=tools,
+                    generation_config={
+                        "max_output_tokens": 8000,
+                        "thinking_level": "low",
+                        "tool_choice": {
+                            "allowed_tools": {"mode": "any", "tools": ["finish"]}
+                        }
+                        if last
+                        else "any",
+                    },
+                )
+            spent.usage = getattr(response, "usage", None)
+            spent.model = getattr(response, "served_by", model)
         calls = [step for step in response.steps or [] if step.type == "function_call"]
         if not calls:
             if text := (response.output_text or "").strip():
                 yield result(desk, text)
                 return
-            raise Unfinished(response.status)
+            raise Silent(response.status)
         # Steps go back exactly as they came, including the thoughts the API signs.
         history += response.steps
         planned = failed = False
@@ -286,24 +297,31 @@ async def think(client, model: str, query: Question, desk: Desk):
                     yield result(desk, "Done.", confirm=True)
                     return
             elif call.name == "finish":
-                # Nobody signs off a plan unseen. The model reads it back first.
-                if planned or failed:
+                try:
+                    final = Finish.model_validate(call.arguments)
+                except ValueError:
+                    final = None
+                changes = desk.changes()
+                ready = bool(changes or desk.command)
+                agrees = not final or not final.plan or (final.plan == "ready") == ready
+                # The person sees one plain change at a glance, so it needs no second round.
+                plain = (
+                    final
+                    and final.plan == "ready"
+                    and not desk.command
+                    and [c["kind"] != "delete" for c in changes] == [True]
+                    and {c.name for c in calls} <= PLANNING | {"finish"}
+                )
+                # Any other plan is read back by the model before anyone signs it off.
+                if failed or (planned and not plain):
                     answer = {
                         "not sent": "First compare this with the request, word by word. Fix it, or call finish again.",
                         "plan": desk.summary()[:60],
                     }
+                elif final and final.answer and (agrees or last):
+                    yield result(desk, final.answer, final.items, final.choices)
+                    return
                 else:
-                    try:
-                        final = Finish.model_validate(call.arguments)
-                    except ValueError:
-                        final = None
-                    ready = bool(desk.changes() or desk.command)
-                    agrees = (
-                        not final or not final.plan or (final.plan == "ready") == ready
-                    )
-                    if final and final.answer and (agrees or last):
-                        yield result(desk, final.answer, final.items, final.choices)
-                        return
                     # An answer that promises a plan has to come with one, and the reverse.
                     answer = (
                         {"error": "Write an answer."}
@@ -405,10 +423,13 @@ async def respond(client, model: str, query: Question):
             query.profiles, query.sync,
         )  # fmt: skip
 
-    if client:
+    agent = THINKING_MODEL if model == DEFAULT_MODEL else model
+    deadline = monotonic() + BUDGET
+    trying = client is not None
+    while trying:
         try:
-            agent = THINKING_MODEL if model == DEFAULT_MODEL else model
-            async for event in think(client, agent, query, desk()):
+            # Each model starts from a clean copy, so a half-made plan is never continued.
+            async for event in think(client, agent, query, desk(), deadline):
                 yield event
             return
         except Unfinished as exc:
@@ -419,6 +440,11 @@ async def respond(client, model: str, query: Question):
             )
             return
         except Exception as exc:  # noqa: BLE001 - keep simple lookups available
-            log.info("Using local lookup (%s)", type(exc).__name__)
+            trying = distrust() and deadline - monotonic() > 8
+            log.info(
+                "Assistant interrupted (%s). %s",
+                type(exc).__name__,
+                "Asking another model." if trying else "Using local lookup.",
+            )
     # A half-made plan is never shown. This starts from a clean copy.
     yield local_reply(query, desk())

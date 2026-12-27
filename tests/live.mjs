@@ -1,4 +1,4 @@
-// Deliberately opt in. This sends the public samples to the running Gemini service.
+// Deliberately opt in. This sends the public samples to the running model service.
 import assert from "node:assert/strict";
 import { samples } from "../lib/organiser.ts";
 

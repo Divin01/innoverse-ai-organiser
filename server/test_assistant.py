@@ -171,6 +171,26 @@ def test_a_plan_is_read_back_before_the_answer_and_never_saved():
     assert second["input"][2].name == "edit_tasks"
 
 
+def test_one_plain_change_needs_no_second_round():
+    ready = call("finish", answer="Ready.", plan="ready")
+    client = Scripted([call("edit_tasks", tasks=["T1"], date="2027-01-08"), ready])
+    assert edits(talk(client, question("Venue to Friday"))) == {
+        "venue": {"date": "2027-01-08"}
+    }
+    assert len(client.sent) == 1
+    # Anything bigger, final, refused or based on something unread still is read back.
+    for steps in (
+        [call("edit_tasks", tasks=["T1", "T2"], pinned=True, owner="Leo")],
+        [call("delete_tasks", tasks=["T1"])],
+        [call("manage_workspace", action="clear_workspace")],
+        [call("edit_tasks", tasks=["T1"], pinned=True), call("edit_tasks", tasks=["T77"])],
+        [call("find_tasks", owner="Aya"), call("edit_tasks", tasks=["T1"], pinned=True)],
+    ):  # fmt: skip
+        client = Scripted([*steps, ready], [ready])
+        talk(client, question("Clear, delete or change them"))
+        assert len(client.sent) == 2, steps
+
+
 def test_the_first_message_holds_the_workspace_and_marks_the_request():
     client = Scripted([call("finish", answer="Book venue is late.", items=["T1"])])
     talk(client, question("What's late?", view={"screen": "Project", "project": "cedar", "items": ["report"]}))  # fmt: skip
@@ -184,7 +204,10 @@ def test_the_first_message_holds_the_workspace_and_marks_the_request():
         "open",
         "done 2027-01-04",
     ]
-    assert "Fri 2027-01-08" in seen["calendar"]
+    assert "2027-01 Mon 4 Tue 5 Wed 6 Thu 7 Fri 8 Sat 9 Sun 10" in seen["calendar"]
+    # What changes with every message comes last, so the rest can be charged as repeated.
+    assert list(seen)[-2:] == ["earlier turns", "request"]
+    assert list(seen).index("tasks") < list(seen).index("today")
     # The full text stays here until the model asks to read that note.
     assert "deposit" not in json.dumps(seen)
 

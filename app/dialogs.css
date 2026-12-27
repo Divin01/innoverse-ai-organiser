@@ -7,6 +7,8 @@
 .dropdown [role="menuitem"] { display: flex; padding: 10px; cursor: pointer; align-items: center; gap: 10px; font-weight: 535; font-size: 14px; border-radius: 8px; outline: none }
 .dropdown [data-highlighted] { background: var(--subtle); color: var(--accent-ink) }
 .scrim { position: fixed; inset: 0; z-index: 15; background: #100b2952; backdrop-filter: blur(4px); animation: fade-in .16s }
+/* An open dialog turns off the page behind it. Its messages still take clicks. */
+[data-sonner-toast] { pointer-events: auto }
 @keyframes fade-in { from { opacity: 0 } }
 .dialog {
   --dialog-padding: 24px;

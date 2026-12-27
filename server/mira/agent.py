@@ -13,10 +13,10 @@ import asyncio
 import json
 import logging
 from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from datetime import date
 from typing import NamedTuple
 
-from google import genai
 from pydantic import ValidationError
 from pydantic_core import from_json
 
@@ -33,18 +33,22 @@ from .extraction import (
 )
 from .extractive import fallback
 from .reference import anchor, long_day
-from .review import describe, finish, hold, objections, valid_day
+from .relay import REVIEW_MODEL, THINKING_MODEL, Relay, distrust
+from .review import day_doubt, describe, finish, hold, objections, valid_day
 from .timing import resolve_due
+from .usage import measured
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
-THINKING_MODEL = "gemini-3.8-flash"
-REVIEW_MODEL = "gemini-helium"
 # The hosted function stops at 60 seconds. Another reread only starts inside this budget.
 BUDGET = 55
 REREADS = 3
-# A second attempt needs about this long to read the note and doubt itself once.
-SECOND_CHANCE = 25
+# A second attempt needs about this long to read the note once. Its reread uses what is left.
+SECOND_CHANCE = 12
 PAUSE = 1
+# From this many characters a note is read by two at once, if the model is quick and cheap.
+WORTH_TWO = 1200
+# Both start together. The one that is done waits this long for the other.
+OTHER_WAITS = 5
 # The written self-questions come first in every answer, so the model reasons on the page.
 # Deeper hidden thinking took over half the budget for one call and found nothing more.
 LEVEL = "low"
@@ -72,7 +76,10 @@ day the note was pasted. One wrong day moves every deadline, so work it out like
 2. Otherwise find the week. It is the one that makes every weekday with a date and phrases like
    "next week Friday, 15 January" true at once.
 3. Then collect every remark, from every speaker, that says something about the day itself. For
-   each one write down all the days it leaves possible:
+   each one write down all the days it leaves possible. Go through Monday to Friday of that
+   week one by one and look for anybody who names it, also in passing. People say "today" for
+   the day they are in, so a weekday they call by its name is over or still to come:
+   - "by Wednesday afternoon", "I'm in workshops all day Wednesday": today is not Wednesday.
    - "we agreed yesterday with the board": yesterday was a working day, so today is not Monday.
    - "I checked it on Monday morning": Monday is already over.
    - "this Thursday", "all day Thursday" or "by Thursday": Thursday has not come yet.
@@ -105,8 +112,9 @@ WHO OWNS IT
 WHEN IS IT DUE
 - People write dates in every form: Thursday, 7 January, 7/1, the 7th, COB Thurs, tomorrow
   night, a fortnight from today, two days before the launch, month end, vendredi. Understand
-  what they mean in THIS conversation, then find that day in the calendar, counting from the
-  day the meeting really happened. For 7/1 or 1/7 let the other dates in the note decide.
+  what they mean in THIS conversation, then find that day in the calendar (one week per
+  line), counting from the day the meeting really happened. For 7/1 or 1/7 let the other
+  dates in the note decide.
 - Check every weekday that comes with a date against the calendar. "Tuesday, 14 January" when the
   14th is a Thursday contradicts itself, and so does 31 June. The likelier half is a guess, not
   an answer. Settle it only with other words in the note that show the right day, and copy them
@@ -183,6 +191,10 @@ things_to_check lists facts that did not add up, such as a quote that is not wor
 a date that a plain calendar count reads differently. Answer each one. The count is only
 arithmetic. You understand the conversation, so keep your date when it is right.
 
+second_reading, if there is one, is how a colleague read the same note without seeing your
+draft. Compare the day and every owner, date, time and question. Where you two differ, one of
+you is wrong, and it can be either. Settle it from the words in the note, not by a vote.
+
 Then correct the draft:
 - revisions: by zero-based index, a full corrected task, or null to drop a task that is
   invented, duplicated, finished, cancelled or on hold. Keep every fact that was right. Never
@@ -230,6 +242,8 @@ def inference_schema(value):
             k: inference_schema(v)
             for k, v in value.items()
             if k not in {"minLength", "maxLength", "maxItems", "default", "settled"}
+            # Pydantic labels every field with its own name again. A field called title is a dict.
+            and not (k == "title" and isinstance(v, str))
         }
         # The order of these fields is the order of thought, so none may be skipped.
         if isinstance(result.get("properties"), dict):
@@ -258,44 +272,49 @@ async def converse(
     seconds: float,
 ) -> AsyncIterator[tuple[dict, str]]:
     """Stream one turn. Yield readable partial JSON, then the complete text once."""
-    stream = await client.aio.interactions.create(
-        model=model,
-        input=json.dumps(payload, ensure_ascii=False),
-        system_instruction=instructions,
-        response_format={
-            "type": "text",
-            "mime_type": "application/json",
-            "schema": schema,
-        },
-        generation_config={"max_output_tokens": 16_384, "thinking_level": level},
-        store=False,
-        stream=True,
-        timeout=seconds,
-    )
-    raw = ""
-    completed = False
-    async with stream:
-        async for event in stream:
-            if event.event_type == "interaction.completed":
-                completed = event.interaction.status == "completed"
-            elif event.event_type in {"error", "interaction.failed"}:
-                # The code names the kind of error. The message could contain the note.
-                problem = getattr(event, "error", None)
-                LOG.warning(
-                    "%s stopped mid-answer (%s)", model, getattr(problem, "code", None)
-                )
-                raise AgentError("interrupted")
-            elif event.event_type == "step.delta" and event.delta.type == "text":
-                raw += event.delta.text
-                if len(raw) > 150_000:
-                    raise InvalidDraft()
-                # Only announce whole fields. Partial JSON is never used for a save.
-                try:
-                    partial = from_json(raw, allow_partial=True)
-                except ValueError:
-                    continue
-                if isinstance(partial, dict):
-                    yield partial, ""
+    with measured(model) as call:
+        stream = await client.aio.interactions.create(
+            model=model,
+            input=json.dumps(payload, ensure_ascii=False),
+            system_instruction=instructions,
+            response_format={
+                "type": "text",
+                "mime_type": "application/json",
+                "schema": schema,
+            },
+            generation_config={"max_output_tokens": 16_384, "thinking_level": level},
+            store=False,
+            stream=True,
+            timeout=seconds,
+        )
+        raw = ""
+        completed = False
+        async with stream:
+            async for event in stream:
+                if event.event_type == "interaction.completed":
+                    completed = event.interaction.status == "completed"
+                    call.usage = getattr(event.interaction, "usage", None)
+                    call.model = getattr(stream, "served_by", model)
+                elif event.event_type in {"error", "interaction.failed"}:
+                    # The code names the kind of error. The message could contain the note.
+                    problem = getattr(event, "error", None)
+                    LOG.warning(
+                        "%s stopped mid-answer (%s)",
+                        model,
+                        getattr(problem, "code", None),
+                    )
+                    raise AgentError("interrupted")
+                elif event.event_type == "step.delta" and event.delta.type == "text":
+                    raw += event.delta.text
+                    if len(raw) > 150_000:
+                        raise InvalidDraft()
+                    # Only announce whole fields. Partial JSON is never used for a save.
+                    try:
+                        partial = from_json(raw, allow_partial=True)
+                    except ValueError:
+                        continue
+                    if isinstance(partial, dict):
+                        yield partial, ""
     if not completed:
         LOG.warning("%s ended without completing its answer", model)
         raise AgentError("interrupted")
@@ -358,6 +377,57 @@ async def reread(
     yield Audit.model_validate_json(raw)
 
 
+def outline(reading: Extraction) -> dict:
+    """What somebody else decided, short enough to compare line by line."""
+    day = reading.meeting_day
+    return {
+        "day": day and {"date": day.date, "options": day.options, "why": day.why},
+        "tasks": [
+            {
+                **task.model_dump(include={"title", "owner", "date", "time"}),
+                "ask": task.ask and task.ask.question,
+            }
+            for task in reading.tasks
+        ],
+    }
+
+
+@asynccontextmanager
+async def read_apart(client, model, note):
+    """Let a colleague read the note at the same moment, without a look at this draft.
+
+    Two independent readings rarely slip in the same place, so their differences show where to
+    doubt. It is a bonus: without a quick model, or if it fails, the draft goes on alone.
+    """
+
+    async def read() -> Extraction:
+        raw = ""
+        async for _, raw in converse(
+            client, model, THINK, describe(note), THINK_SCHEMA, LEVEL, 30
+        ):
+            pass
+        return Extraction.model_validate_json(raw)
+
+    worth = getattr(client, "quick", False) and len(note.text) >= WORTH_TWO
+    task = asyncio.create_task(read()) if worth else None
+
+    async def result() -> Extraction | None:
+        if not task:
+            return None
+        try:
+            async with asyncio.timeout(OTHER_WAITS):
+                return await task
+        except Exception as exc:  # noqa: BLE001 - the first reading reports any real problem
+            LOG.info("No second reading (%s)", type(exc).__name__)
+            return None
+
+    try:
+        yield result
+    finally:
+        if task:
+            task.cancel()
+
+
 def decision(task: Action | None) -> tuple | None:
     """The parts of a task that matter if they change between two readings."""
     if task is None:
@@ -387,13 +457,19 @@ async def settle(
     prompt=RECONSIDER,
     extra=None,
     said=(),
+    answered=frozenset(),
     limit=REREADS,
+    second: Extraction | None = None,
 ) -> AsyncIterator[dict | Settled]:
-    """Reread until a full pass changes nothing, so a question is never the first resort."""
+    """Reread until a full pass changes nothing, so a question is never the first resort.
+
+    A change to a task the human just answered was expected. It needs no second opinion.
+    """
     now = asyncio.get_running_loop().time
     audit = Audit(revisions=[], missed=[])
     extra = extra or {}
     checked = False
+    dropped: list[dict] = []
     note = place(given, draft.meeting_day)
     for turn in range(limit):
         seconds = min(30, deadline - now())
@@ -401,7 +477,9 @@ async def settle(
             break
         if turn:
             yield {"type": "resolving"}
-        checks = {"things_to_check": objections(draft, note, list(said))}
+        checks = {"things_to_check": objections(draft, note, list(said)) + dropped}
+        if second and not checked:
+            checks["second_reading"] = outline(second)
         try:
             async with asyncio.timeout(seconds):
                 async for step in reread(
@@ -422,8 +500,22 @@ async def settle(
                         decision(edit.replacement) != decision(draft.tasks[edit.index])
                         for edit in step.revisions
                         if 0 <= edit.index < len(draft.tasks)
+                        and not (
+                            edit.index in answered
+                            and edit.replacement
+                            and not edit.replacement.ask
+                        )
                     )
                     before = draft.meeting_day
+                    # Removing a task leaves no trace in the draft, so the next pass is told.
+                    dropped = [
+                        {
+                            "problem": f'You dropped "{draft.tasks[edit.index].title}". If the note neither finishes nor cancels it, and no other task covers it, put it back through missed.'
+                        }
+                        for edit in step.revisions
+                        if edit.replacement is None
+                        and 0 <= edit.index < len(draft.tasks)
+                    ]
                     draft = revise(draft, step)
                     draft.meeting_day = step.meeting_day or before
                     # Every relative deadline hangs on this day, so it is doubted too.
@@ -431,11 +523,15 @@ async def settle(
                     changed = changed or moved.date != note.date
                     if before and step.meeting_day and given.reference == "auto":
                         changed = changed or before.known != step.meeting_day.known
+                    changed = changed or bool(day_doubt(step.meeting_day))
                     note = moved
                     audit = combine(audit, step)
                     checked = True
         except Exception as exc:  # noqa: BLE001 - a failed reread keeps the last good draft
             LOG.warning("Reread %d unavailable (%s)", turn + 1, type(exc).__name__)
+            # Another model can still doubt this draft. Without one it stays as it is.
+            if distrust():
+                continue
             break
         if not changed:
             break
@@ -467,7 +563,7 @@ def place(note: NoteInput, found: MeetingDay | None) -> NoteInput:
 
 
 async def generate(
-    client: genai.Client, model: str, note: NoteInput, retry: bool, deadline: float
+    client: Relay, model: str, note: NoteInput, retry: bool, deadline: float
 ) -> AsyncIterator[dict]:
     reviewer = model
     if model == DEFAULT_MODEL:
@@ -480,34 +576,37 @@ async def generate(
     raw = ""
     count = -1
     seen = 0
-    async for partial, raw in converse(
-        client, model, instructions, describe(note), THINK_SCHEMA, LEVEL, 40
-    ):
-        for thought in new_thoughts(partial, seen):
-            seen += 1
-            yield thought
-        if isinstance(partial.get("tasks"), list):
-            summary = partial.get("summary")
-            total = sum(
-                isinstance(t, dict) and {"title", "excerpt", "due", "owner"} <= t.keys()
-                for t in partial["tasks"]
-            )
-            if (
-                isinstance(summary, str)
-                and 0 < len(summary) <= 900
-                and count < total <= 60
-            ):
-                count = total
-                yield {"type": "actions", "summary": summary, "count": total}
-    yield {"type": "checking"}
-    draft = Extraction.model_validate_json(raw)
+    async with read_apart(client, model, note) as colleague:
+        async for partial, raw in converse(
+            client, model, instructions, describe(note), THINK_SCHEMA, LEVEL, 40
+        ):
+            for thought in new_thoughts(partial, seen):
+                seen += 1
+                yield thought
+            if isinstance(partial.get("tasks"), list):
+                summary = partial.get("summary")
+                total = sum(
+                    isinstance(t, dict)
+                    and {"title", "excerpt", "due", "owner"} <= t.keys()
+                    for t in partial["tasks"]
+                )
+                if (
+                    isinstance(summary, str)
+                    and 0 < len(summary) <= 900
+                    and count < total <= 60
+                ):
+                    count = total
+                    yield {"type": "actions", "summary": summary, "count": total}
+        yield {"type": "checking"}
+        draft = Extraction.model_validate_json(raw)
+        second = await colleague()
     if note.reference not in {"auto", "selected"}:
         draft.meeting_day = None
     day = place(note, draft.meeting_day)
     if day.date != note.date:
         yield {"type": "reference", "date": day.date.isoformat(), "time": ""}
     yield {"type": "reconciling"}
-    async for step in settle(client, reviewer, note, draft, deadline):
+    async for step in settle(client, reviewer, note, draft, deadline, second=second):
         if isinstance(step, dict):
             yield step
             continue
@@ -530,10 +629,12 @@ def failure(exc: Exception) -> str:
         return str(exc)
     # Provider errors can include request content. Never log payloads or keys.
     status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
-    LOG.warning("Gemini request failed (%s, status %s)", type(exc).__name__, status)
+    LOG.warning("Model request failed (%s, status %s)", type(exc).__name__, status)
     return {
         400: "setup",
         401: "setup",
+        # Out of credits. Asking again changes nothing.
+        402: "setup",
         403: "setup",
         404: "setup",
         429: "busy",
@@ -542,7 +643,7 @@ def failure(exc: Exception) -> str:
 
 
 async def analyse(
-    client: genai.Client | None, model: str, note: NoteInput
+    client: Relay | None, model: str, note: NoteInput
 ) -> AsyncIterator[dict]:
     if client is None:
         for event in by_rule(note):
@@ -554,7 +655,7 @@ async def analyse(
     malformed = False
     try:
         async with asyncio.timeout(BUDGET):
-            for attempt in range(2):
+            for attempt in range(3):
                 yield {"type": "retry" if attempt else "reading"}
                 try:
                     async for event in generate(
@@ -571,18 +672,23 @@ async def analyse(
                     )
                     LOG.warning("Unusable response (%s)", where)
                     malformed, code = True, "invalid"
+                    others = distrust()
                 except TimeoutError:
                     raise
                 except Exception as exc:  # noqa: BLE001 - isolate SDK and transport failures after headers have been sent
                     code = failure(exc)
+                    others = distrust()
                     # One hiccup is no reason to hand the note to the rules.
                     if (
                         code not in {"busy", "interrupted"}
                         or deadline - now() < SECOND_CHANCE
                     ):
                         break
-                    if not attempt:
+                    if not attempt and not others:
                         await asyncio.sleep(PAUSE)
+                # A third reading only makes sense from a model that has not tried yet.
+                if attempt and not others:
+                    break
     except TimeoutError:
         code = "timeout"
     if code in {"busy", "interrupted", "timeout", "setup"}:
@@ -627,9 +733,7 @@ def by_rule(note: NoteInput) -> list[dict]:
     ]
 
 
-async def resume(
-    client: genai.Client | None, model: str, reply: Reply
-) -> AsyncIterator[dict]:
+async def resume(client: Relay | None, model: str, reply: Reply) -> AsyncIterator[dict]:
     """Continue from the human's answers. Nothing about the note is kept between requests."""
     note, draft, audit = reply.note, reply.state.draft, reply.state.audit
     said = list(reply.state.said)
@@ -680,6 +784,7 @@ async def resume(
             prompt=REPLY,
             extra={"human_answers": answers},
             said=said,
+            answered={a.task for a in reply.answers if a.answer.strip() and not moved},
             limit=2,
         ):
             if isinstance(step, dict):

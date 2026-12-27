@@ -13,7 +13,6 @@ from dotenv import load_dotenv
 from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from google import genai
 from google.api_core.exceptions import GoogleAPICallError, RetryError
 from google.auth import identity_pool
 from google.auth.exceptions import GoogleAuthError
@@ -23,7 +22,10 @@ from .agent import DEFAULT_MODEL, analyse, encode, resume
 from .assistant import Question, respond
 from .documents import Document, render
 from .extraction import NoteInput, Reply
+from .relay import connect
 from .storage import GuestStorage, Write
+from .usage import request as counted
+from .usage import show as show_usage
 
 if not os.getenv("VERCEL"):
     load_dotenv(
@@ -57,8 +59,8 @@ async def internal_only(request: Request):
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    key = os.getenv("GEMINI_API_KEY")
-    app.state.client = genai.Client(api_key=key) if key else None
+    show_usage()
+    app.state.client = connect()
     app.state.model = os.getenv("GEMINI_MODEL", DEFAULT_MODEL)
     app.state.limiter = asyncio.Semaphore(6)
     app.state.requests = deque()
@@ -93,8 +95,7 @@ async def lifespan(app: FastAPI):
         yield
     finally:
         if app.state.client:
-            await app.state.client.aio.aclose()
-            app.state.client.close()
+            await app.state.client.aclose()
         if app.state.db:
             app.state.db.close()
 
@@ -115,9 +116,12 @@ async def invalid_input(request: Request, exc: RequestValidationError):
 
 @app.get("/health")
 async def health():
+    relay = app.state.client
     return {
         "service": "mira-agent",
-        "cloudAnalysis": app.state.client is not None,
+        # A route rests after a failure, so this says whether a model can answer right now.
+        "cloudAnalysis": bool(relay) and any(r.ready for r in relay.routes),
+        "models": {r.name: r.ready for r in relay.routes} if relay else {},
         "extractiveAnalysis": True,
         "firestore": app.state.db is not None,
     }
@@ -144,16 +148,19 @@ async def assistant(question: Question, request: Request):
     limit_analysis()
     if app.state.db is None:
         question.sync = "unavailable"
-    return stream(request, respond(app.state.client, app.state.model, question))
+    return stream(
+        request, "ask mira", respond(app.state.client, app.state.model, question)
+    )
 
 
-def stream(request: Request, steps):
+def stream(request: Request, name: str, steps):
     async def events():
         async with app.state.limiter:
-            async for event in steps:
-                if await request.is_disconnected():
-                    break
-                yield encode(event)
+            with counted(name):
+                async for event in steps:
+                    if await request.is_disconnected():
+                        break
+                    yield encode(event)
 
     return StreamingResponse(
         events(), media_type="application/x-ndjson", headers=private
@@ -163,7 +170,7 @@ def stream(request: Request, steps):
 @app.post("/organise")
 async def organise(note: NoteInput, request: Request):
     limit_analysis()
-    return stream(request, analyse(app.state.client, app.state.model, note))
+    return stream(request, "organise", analyse(app.state.client, app.state.model, note))
 
 
 @app.post("/organise/resume")
@@ -172,7 +179,9 @@ async def resume_organise(reply: Reply, request: Request):
     if any(answer.task >= len(reply.state.draft.tasks) for answer in reply.answers):
         raise HTTPException(422)
     limit_analysis()
-    return stream(request, resume(app.state.client, app.state.model, reply))
+    return stream(
+        request, "organise answers", resume(app.state.client, app.state.model, reply)
+    )
 
 
 Guest = Annotated[str, Header(alias="X-Mira-Guest", pattern=r"^[0-9a-f]{64}$")]

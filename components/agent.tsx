@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AlignLeft, Check, FileText, ListChecks, MessagesSquare, RotateCw, ScanSearch, ShieldCheck, X } from "lucide-react";
 import { toast } from "sonner";
-import { analyse, type Progress, type Questions, type Reply, type RequestDraft, type Review, type Thought } from "@/lib/analysis";
+import { analyse, recall, remember, type Progress, type Questions, type Reply, type RequestDraft, type Review, type Thought } from "@/lib/analysis";
 import { draftNote, pretty, withTime } from "@/lib/organiser";
 import { useWorkspace } from "./context";
 import { Clarification } from "./clarification";
@@ -69,9 +69,10 @@ function Thoughts({ items }: { items: Thought[] }) {
 }
 
 export function AgentScreen({ request: original }: { request: RequestDraft }) {
-  const { open, project, setAnchor } = useWorkspace();
+  const { data, open, project, setAnchor } = useWorkspace();
+  const [kept, reuse] = useState(() => recall(original, data.notes));
   const [request, setRequest] = useState(original);
-  const [questions, ask] = useState<Questions | null>(null);
+  const [questions, ask] = useState<Questions | null>(kept && "type" in kept ? kept : null);
   const [reference, setReference] = useState({ date: original.date, time: original.time });
   function resume(date: string) {
     const time = date === request.date ? request.time : "";
@@ -98,7 +99,7 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   const [progress, setProgress] = useState<Progress | null>(null);
-  const [ready, setReady] = useState<Review | null>(null);
+  const [ready, setReady] = useState<Review | null>(kept && "kind" in kept ? kept : null);
   const words = request.text.split(/\s+/).length;
 
   useEffect(() => {
@@ -109,6 +110,23 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
   }, [ready, open]);
 
   useEffect(() => {
+    if (!kept) return;
+    function again() {
+      remember(original);
+      reuse(undefined);
+      ask(null);
+      setReply(undefined);
+      setReady(null);
+      // This screen may already be closed, so open it for a fresh reading.
+      open({ ...original });
+    }
+    toast("Nothing changed in this note, so this is the draft from before.", {
+      id: "kept", duration: 8000, action: { label: "Read it again", onClick: again },
+    });
+  }, [kept, open, original]);
+
+  useEffect(() => {
+    if (kept && !reply) return;
     const stop = new AbortController();
     const timeout = AbortSignal.timeout(65000);
     const signal = AbortSignal.any([stop.signal, timeout]);
@@ -120,9 +138,14 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
           if (signal.aborted) return;
           if (event.type === "reference") setReference({ date: event.date, time: event.time });
           else if (event.type === "thinking") setThoughts(items => [...items, event]);
-          else setProgress(event);
+          else {
+            // Another model starts the note again, so the first one's questions go.
+            if (event.type === "retry") setThoughts([]);
+            setProgress(event);
+          }
         }, reply);
         if (signal.aborted) return;
+        remember(original, next);
         if ("kind" in next) setReady(next);
         else ask(next);
       } catch (cause) {
@@ -139,7 +162,7 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
       }
     });
     return () => stop.abort();
-  }, [request, attempt, reply]);
+  }, [request, attempt, reply, kept, original]);
 
   return <div className="agent-screen" ref={panel} tabIndex={-1} role="region" aria-labelledby="agent-title">
         <div className="agent-top">
@@ -158,7 +181,7 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
                 ask(null);
                 setReply(value);
               }}
-              finish={review => { ask(null); open(review); }}/> : <>
+              finish={review => { remember(original, review); ask(null); open(review); }}/> : <>
             <h2 id="agent-title">{error ? "Your note is still here" : ready ? "Ready for review" : reply ? "Thinking it through again" : "Organising your note"}</h2>
             {error ? <div className="agent-failure">
               <p role="alert">{error}</p>

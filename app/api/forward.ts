@@ -49,9 +49,13 @@ export async function forward(request: NextRequest, path: "assistant" | "organis
   try {
     const body = method === "GET" ? undefined : await readBody(request, path === "organise" ? 320000 : 720000);
     if (body === null) return new Response(null, { status: 413 });
-    const upstream = await fetch(api + "/" + path, {
-      method, headers, body, redirect: "error", cache: "no-store",
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(streamed ? 60000 : 12000)]),
+    const signal = AbortSignal.any([request.signal, AbortSignal.timeout(streamed ? 60000 : 12000)]);
+    const send = () => fetch(api + "/" + path, { method, headers, body, redirect: "error", cache: "no-store", signal });
+    // After a quiet spell the reused connection may be closed already, and the request is lost.
+    // Sending it again is safe. The AI routes keep nothing and a save carries its revision.
+    const upstream = await send().catch(error => {
+      if (signal.aborted) throw error;
+      return send();
     });
     const response = new NextResponse(upstream.ok ? upstream.body : null, {
       status: upstream.status,

@@ -85,8 +85,11 @@ Edit the root `.env.local` using the [environment template](.env.example). Keep 
 
 | Variable | Purpose |
 | --- | --- |
-| `GEMINI_API_KEY` | [Create a key in AI Studio](https://aistudio.google.com/apikey) for structured cloud analysis. Leave blank to test the Python extractive fallback. |
-| `GEMINI_MODEL` | Optional model override for every request. By default Gemini 3.8 Flash reads each note and runs Ask Mira, and Gemini Helium rereads each note. |
+| `DEEPSEEK_API_KEY` | [Create a key at DeepSeek](https://platform.deepseek.com/api_keys) and add credit. DeepSeek V4.1 Flash reads and rereads each note and runs Ask Mira. |
+| `OPENROUTER_API_KEY` | Optional backup. [Create a key at OpenRouter](https://openrouter.ai/settings/keys). Without credit it reaches free models. With credit it also reaches DeepSeek at other hosts and Gemini. |
+| `GEMINI_API_KEY` | Optional backup on a third account. [Create a key in AI Studio](https://aistudio.google.com/apikey). Leave all three keys blank to test the Python extractive fallback. |
+| `GEMINI_MODEL` | Optional override of the Gemini model. By default Gemini 3.8 Flash reads and Gemini Helium rereads. |
+| `MIRA_FIRST_MODEL` | Optional. `gemini` asks Gemini first and keeps DeepSeek as its backup. |
 | `MIRA_SERVER_URL` | The Next.js server forwards requests to this origin. The local default is `http://127.0.0.1:8010`. |
 | `MIRA_INTERNAL_KEY` | Required on both hosted projects. Use the same private value for web and API. |
 | `FIRESTORE_PROJECT_ID` | Optional backup project. Use [Application Default Credentials](https://cloud.google.com/docs/authentication/provide-credentials-adc) locally, or use an emulator. |
@@ -100,7 +103,7 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). The [launcher](scripts/dev.mjs) finds the Python environment and starts Next.js and FastAPI. Restart after changing environment variables.
 
-Check [the service status](http://localhost:3000/api/status). The flags report configured services. Confirm connectivity by organising a sample and saving it, then reload. If cloud backup fails, keep the browser copy and open **Settings → Data & storage → Retry backup**. A conflict offers a choice between the two copies.
+Run `npm run check:ai` with the virtual environment active. It gives every connected model an invented note and an assistant request, and shows whether the answer was right, how long it took and what it cost. Then check [the service status](http://localhost:3000/api/status). Confirm connectivity by organising a sample and saving it, then reload. If cloud backup fails, keep the browser copy and open **Settings → Data & storage → Retry backup**. A conflict offers a choice between the two copies.
 
 To check the production build locally, run `npm run build` followed by `npm start`. In another terminal activate the virtual environment and run `npm run api`.
 
@@ -110,7 +113,9 @@ To check the production build locally, run `npm run build` followed by `npm star
 flowchart LR
     A[Paste or attach] --> B[Next.js workspace]
     B -->|POST /api/organise| C[FastAPI agent]
-    C <--> D[Structured model calls]
+    C <--> D[Model relay]
+    D --> N[DeepSeek]
+    D -.->|If it fails| O[Gemini, then free models]
     C <--> E[Calendar and facts]
     C -->|NDJSON events| F[Review draft]
     C -->|Only what the note leaves open| L[Question for you]
@@ -148,7 +153,49 @@ The model makes the decisions. Python supplies a calendar, points out facts that
 6. **Rethink with your answer.** `POST /api/organise/resume` sends your reply back to the model, which updates that task and any others that depend on it. A corrected meeting day moves every deadline that counts from it. Accepting the suggested day needs no further model call. The browser holds the draft in between. Requests use `store=False` and the Python service keeps nothing between them.
 7. **Confirm and save.** Review the summary, actions and project. **How Mira worked this out** shows the reasoning behind each task. If the note date is wrong, change it and choose **Update deadlines**. A saved note and its tasks share one update. The app accepts notes with no action items.
 
-A brief model outage or a malformed answer gets one retry. If the model stays unavailable, the [Python fallback](server/mira/extractive.py) selects sentences with fixed rules and a [small English classifier](server/mira/intent.py) trained on synthetic sentences. Review labels this an extractive draft. The browser can also prepare a simpler draft when the Python service is unreachable. Indirect assignments and multilingual deadlines need extra care in these modes.
+### Keeping a real model available
+
+[The relay](server/mira/relay.py) sends each request to DeepSeek and has other real models ready behind it. They are asked only when DeepSeek fails, so they cost nothing on a normal day.
+
+| Order | Model | Paid from |
+| --- | --- | --- |
+| 1 | DeepSeek V4.1 Flash, with every answer as a strict function call | DeepSeek credit |
+| 2 | The same model in JSON mode, in case the strict call fails | DeepSeek credit |
+| 3 | DeepSeek V4 Pro | DeepSeek credit |
+| 4 | V4.1 Flash at any other company that hosts it | OpenRouter credit |
+| 5 | Gemini 3.8 Flash and Gemini Helium directly from Google | A Google key |
+| 6 | The same Gemini models | OpenRouter credit |
+| 7 | Three free models | Nothing. They only need an OpenRouter key. |
+
+Only the first three need a DeepSeek key. The others join in when their key is set.
+
+- **Chosen by measuring.** Each setup worked through the five transcripts in [tests](tests) and was scored on every owner, date, time and question. V4.1 Flash was more accurate than V4 Pro, more than twice as fast and under a quarter of the price.
+- **Reasoning on the page.** DeepSeek's silent thinking took three times as long and often left no time for the reread. Mira's answers start with written questions and clues instead. The first thought appears after two to five seconds, and a note takes 5 to 27 seconds.
+- **Two readers.** A note of 1,200 characters or more is read twice at the same moment. Neither reading sees the other. The reread compares them and settles each difference from the note.
+- **Its own words count.** If the days Mira left open don't follow from its own clues, or a reread dropped a task, the next reread is told so. The model decides what to do about it.
+- **Strict answers.** DeepSeek has to fill in the exact schema. Pydantic then checks every field. At other companies only hosts that enforce the schema may answer.
+- **No blank or broken drafts.** An answer that is empty, cut off or in the wrong shape is thrown away, and the next model reads the note.
+- **No long waits.** A model that shows no sign of work within 12 seconds is replaced. One that failed rests for 30 seconds to 5 minutes, so the next request goes straight to a working one.
+- **No mixed plans.** If a model fails halfway through an Ask Mira plan, the next one starts from a clean copy.
+
+[Relay tests](server/test_relay.py) break each route in fourteen ways, including blank text, half an answer and a silent connection, and expect a finished draft every time.
+
+If no model can be reached at all, the [Python fallback](server/mira/extractive.py) selects sentences with fixed rules and a [small English classifier](server/mira/intent.py) trained on synthetic sentences. Review labels this an extractive draft. The browser can also prepare a simpler draft when the Python service is unreachable. Indirect assignments and multilingual deadlines need extra care in these modes.
+
+### Token use
+
+The terminal prints one `TOKENS` line for every model call and a total for every request. The counts come from the provider's own usage report. [The log](server/mira/usage.py) holds numbers and model names, never a word of a note.
+
+```text
+TOKENS:   deepseek-flash: 7,400 in (1,664 cached), 1,300 out, 0 thinking, $0.0016, 6.2s
+TOKENS:   organise total: 3 calls, 23,900 in (4,992 cached), 3,100 out, 0 thinking, $0.0047 | since start (1): …
+```
+
+The numbers above are an example. Cached tokens are part of the input and cost a fraction of the rest, so each request puts the parts that stay the same first. Mira avoids paying twice in these cases:
+
+- Organising the same note again before saving it brings back the earlier draft. **Read it again** asks for a fresh one. The draft stays in memory and is gone after a reload.
+- Your answer to a question gets a second reread only if it changed another task, added one or raised a new question. A corrected meeting day always does if it moves something.
+- Ask Mira can send one change to one record together with its answer. Larger plans and every deletion are still read back first.
 
 ### Calendar and import conventions
 
@@ -181,7 +228,7 @@ npm run build
 
 The [storage test](server/test_storage.py) requires a loopback Firestore emulator. Without it, that integration test skips. [Reflection tests](server/test_reflection.py) use a scripted model and fail if anything except the model or your answer changes a decision. [Chat tests](server/test_chat.py) cover two commitments in one reply, a declined assignment, an open vacancy, clipped evidence and unsupported corrections. [PDF tests](server/test_documents.py) check multiple pages, literal text, task details and bounds.
 
-[Assistant tests](server/test_assistant.py) play a scripted model through the real tools. They cover the read-back before every plan, refused steps, typed confirmation, workspace actions and offline requests. [Browser logic tests](tests/assistant.test.mjs) check that a plan applies in one go, reverses exactly, refuses stale records and reads in plain words.
+[Assistant tests](server/test_assistant.py) play a scripted model through the real tools. They cover the read-back before larger plans, refused steps, typed confirmation, workspace actions and offline requests. [Browser logic tests](tests/assistant.test.mjs) check that a plan applies in one go, reverses exactly, refuses stale records and reads in plain words.
 
 With both services running and a cloud key configured, these optional checks consume model quota. They use synthetic inputs.
 
@@ -210,7 +257,7 @@ Generated wording and grouping can vary. Check the quotes and dates when reviewi
 
 ## AI assistance and a correction
 
-Codex assisted with interpreting the brief, implementing the interface and service, writing tests and diagnosing model errors. The application uses a generative model for its decisions. Fixed rules and a classifier cover outages.
+Codex assisted with interpreting the brief, implementing the interface and service, writing tests and diagnosing model errors. The application uses generative models for its decisions. Fixed rules and a classifier only step in when none of them can be reached.
 
 In one test the model returned only Amina’s task from **Design review**. It mentioned the prototype and testing schedule in the summary while omitting both commands from the task list. The reread now looks for open work that no task covers. A live rerun recovered all three actions.
 
@@ -229,7 +276,7 @@ The web and Python services are separate Vercel projects connected to the same r
 | `innoverse-ai-agent` | `server` | Python 3.13, entry point `mira.api:app`, model key, matching internal key and optional Firestore configuration |
 | `innoverse-ai` | Repository root | Next.js, Python HTTPS origin in `MIRA_SERVER_URL` without a trailing slash and matching internal key |
 
-Deploy the Python service first. Hosted Firestore access uses `MIRA_WIF_PROVIDER` and workload identity restricted to the Python project. Keep direct client access to the workspace collection disabled. Then deploy the web service and check `/api/status`. Run `node tests/deployment.mjs` to verify connectivity and guest access. Confirm persistence with a sample save and reload.
+Deploy the Python service first. Hosted Firestore access uses `MIRA_WIF_PROVIDER` and workload identity restricted to the Python project. Keep direct client access to the workspace collection disabled. Then deploy the web service and check `/api/status`. Run `node tests/deployment.mjs` to verify that a real model organises a note, connectivity and guest access. Confirm persistence with a sample save and reload.
 
 ## Author
 
