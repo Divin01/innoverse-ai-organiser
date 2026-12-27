@@ -75,6 +75,18 @@ class Question(Schema):
     )
 
 
+class Named(Schema):
+    """What each half of "Tuesday, 14 January" says, before anyone decides which is right."""
+
+    weekday: Literal[
+        "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
+    ]
+    date: str = Field(description="The calendar date on its own as YYYY-MM-DD.")
+    proof: str | None = Field(
+        description="If that date is not that weekday: exact words from another part of the note that show which one is right, else null."
+    )
+
+
 class Action(Schema):
     why: Annotated[str, clip(400)] | None = Field(
         default=None,
@@ -94,6 +106,10 @@ class Action(Schema):
         max_length=100,
         description="The final timing words exactly as written, including clock time, or null.",
     )
+    named: Named | None = Field(
+        default=None,
+        description="Only when due names both a weekday and a calendar date, in any form or language. Otherwise null.",
+    )
     date: str | None = Field(
         default=None,
         description="The day you decided they mean as YYYY-MM-DD, or null when they name no single day.",
@@ -107,25 +123,45 @@ class Action(Schema):
     settled: dict[Literal["owner", "deadline"], str] = {}
 
 
+class Clue(Schema):
+    """One remark that narrows down the day of the conversation."""
+
+    quote: Annotated[str, clip(160)] = Field(description="Their exact words.")
+    means: Annotated[str, clip(160)] = Field(
+        description="What these words rule out, in a few words."
+    )
+    days: Annotated[list[str], clip(7)] = Field(
+        description="Every day they still leave possible, as YYYY-MM-DD."
+    )
+
+
 class MeetingDay(Schema):
     """When the conversation happened, which every relative deadline counts from."""
 
+    clues: Annotated[list[Clue], clip(7)] = Field(
+        default=[],
+        description="Remarks from every speaker that narrow it down. Empty when the note states the day.",
+    )
     why: Annotated[str, clip(400)] = Field(
-        description="One or two plain sentences for the reader: which clues you used and what they rule out."
+        description="One to three plain sentences for the reader: which words decide it, what they rule out and which days are left."
     )
     date: str = Field(description="The day that fits best as YYYY-MM-DD")
     options: Annotated[list[str], clip(3)] = Field(
-        description="Any other days that fit every clue equally well, otherwise empty."
+        description="Every other day that all clues leave possible, likeliest first. Empty when there are no clues."
+    )
+    decides: Annotated[str, clip(200)] | None = Field(
+        default=None,
+        description="Whose deadline for what would move on another day, in a few words without dates. Null when none would.",
     )
     quote: str | None = Field(description="The exact words that prove it, or null.")
     known: bool = Field(
-        description="False only when deadlines depend on the day and nothing reveals it."
+        description="True when the note states the day or its words leave only this one. False when more than one day is left."
     )
 
 
 class Extraction(Schema):
-    reflection: Annotated[list[Thought], clip(8)] = []
     meeting_day: MeetingDay | None = None
+    reflection: Annotated[list[Thought], clip(8)] = []
     title: str = Field(min_length=1, max_length=120)
     summary: str = Field(min_length=1, max_length=900)
     tasks: list[Action] = Field(max_length=60)
@@ -144,23 +180,30 @@ class Insight(Schema):
     excerpt: str = Field(min_length=1, max_length=400)
 
 
-class Audit(Schema):
-    """The second look: self-questioning first, then corrections."""
+class Recheck(Schema):
+    """Another look at a draft that is nearly settled: only what still has to change."""
 
-    reflection: Annotated[list[Thought], clip(8)] = []
     meeting_day: MeetingDay | None = Field(
-        default=None, description="Only if you now conclude a different day."
+        default=None,
+        description="Work it out afresh if you deduced the day yourself. Null when it was given or confirmed.",
     )
+    reflection: Annotated[list[Thought], clip(8)] = []
     summary: Annotated[str, clip(900)] | None = Field(
         default=None, description="Corrected summary only if the current one is wrong."
     )
-    project: str | None = Field(default=None, max_length=40)
     revisions: list[Revision] = Field(max_length=60)
     missed: list[Action] = Field(max_length=60)
-    highlights: Annotated[list[str], clip(3)] = Field(
-        description="Important decisions, risks or priorities. Each must be one SHORT exact contiguous quote.",
-    )
+
+
+class Audit(Recheck):
+    """The second look: self-questioning first, then corrections and key points."""
+
+    project: str | None = Field(default=None, max_length=40)
     insights: Annotated[list[Insight], clip(6)] = []
+    highlights: Annotated[list[str], clip(3)] = Field(
+        default=[],
+        description="Only when insights is empty. Each must be one SHORT exact contiguous quote.",
+    )
 
 
 class State(Schema):
@@ -168,6 +211,8 @@ class State(Schema):
 
     draft: Extraction
     audit: Audit
+    # The day this draft counts from. A different one in the reply means it was corrected.
+    day: date | None = None
     said: list[Annotated[str, clip(500)]] = Field(default=[], max_length=16)
     mode: Literal["extractive"] | None = None
 
@@ -182,7 +227,7 @@ class Answer(Schema):
 class Reply(Schema):
     note: NoteInput
     state: State
-    answers: list[Answer] = Field(min_length=1, max_length=8)
+    answers: list[Answer] = Field(default=[], max_length=8)
     round: int = Field(default=1, ge=1, le=2)
 
 

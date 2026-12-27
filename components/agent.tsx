@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlignLeft, Check, FileText, ListChecks, MessagesSquare, RotateCw, ScanSearch, ShieldCheck, X } from "lucide-react";
 import { toast } from "sonner";
 import { analyse, type Progress, type Questions, type Reply, type RequestDraft, type Review, type Thought } from "@/lib/analysis";
@@ -82,23 +82,24 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
     setProgress(null);
     setThoughts([]);
   }
-  const [reply, setReply] = useState<Reply>();
+  const [reply, setReply] = useState<Reply | undefined>(original.reply);
   const [thoughts, setThoughts] = useState<Thought[]>([]);
   const panel = useRef<HTMLDivElement>(null);
+  // Once there is a draft, leaving means going back to it.
+  const back = useCallback(() => open(reply?.fallback ?? (request.fromHome ? null : { kind: "compose" })), [open, reply, request.fromHome]);
+  useEffect(() => { panel.current?.focus(); }, [request, reply]);
   useEffect(() => {
-    panel.current?.focus();
     function escape(e: KeyboardEvent) {
-      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".picker-dialog")) open(request.fromHome ? null : { kind: "compose" });
+      if (e.key === "Escape" && !e.defaultPrevented && !document.querySelector(".picker-dialog")) back();
     }
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
-  }, [open, request]);
+  }, [back]);
   const [attempt, setAttempt] = useState(0);
   const [error, setError] = useState("");
   const [progress, setProgress] = useState<Progress | null>(null);
   const [ready, setReady] = useState<Review | null>(null);
   const words = request.text.split(/\s+/).length;
-  const back = () => open(request.fromHome ? null : { kind: "compose" });
 
   useEffect(() => {
     if (!ready) return;
@@ -126,8 +127,9 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
         else ask(next);
       } catch (cause) {
         if (stop.signal.aborted) return;
-        if (reply) {
-          // Never make someone answer twice because a request failed.
+        // Never make someone answer twice because a request failed. A corrected day has to
+        // move other deadlines, so that one offers another try instead of a half-right draft.
+        if (reply && reply.date === reply.fallback.note.date) {
           toast("Mira couldn’t rethink the draft. Your answers are in it.");
           setReady(reply.fallback);
           return;
@@ -143,13 +145,19 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
         <div className="agent-top">
           <span className="analysis-context"><FileText size={17}/>{project?.name || "New note"}</span>
           {ready ? <button className="secondary" onClick={() => open(ready)}>Review now</button>
-            : <button className="secondary" onClick={back}><X size={16}/>{error ? "Back to note" : "Cancel"}</button>}
+            : <button className="secondary" onClick={back}><X size={16}/>{!error ? "Cancel" : reply ? "Back to draft" : "Back to note"}</button>}
         </div>
         <div className="agent-body">
           <div className={"agent-centre" + (questions ? " has-questions" : "")}>
             <MiraOrb/>
             {questions ? <Clarification prompt={questions} request={request} resume={resume}
-              reply={value => { setProgress({ type: "applying" }); setThoughts([]); ask(null); setReply(value); }}
+              reply={value => {
+                setReference({ date: value.date, time: value.time ?? "" });
+                setProgress({ type: "applying" });
+                setThoughts([]);
+                ask(null);
+                setReply(value);
+              }}
               finish={review => { ask(null); open(review); }}/> : <>
             <h2 id="agent-title">{error ? "Your note is still here" : ready ? "Ready for review" : reply ? "Thinking it through again" : "Organising your note"}</h2>
             {error ? <div className="agent-failure">

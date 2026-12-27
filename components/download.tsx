@@ -1,18 +1,14 @@
 import { useState } from "react";
 import { Download } from "lucide-react";
 import { toast } from "sonner";
-import { pretty, withTime, type Note, type Task } from "@/lib/organiser";
+import { keyQuotes, pretty, withTime, type Note, type Task } from "@/lib/organiser";
 
 export function DownloadNote({ note, tasks, project }: { note: Note; tasks: Task[]; project?: string }) {
   const [busy, setBusy] = useState(false);
   async function download() {
     setBusy(true);
     try {
-      const insights = note.insights ?? [];
-      const points = [
-        ...insights.map(i => i.kind + " · " + i.text),
-        ...(note.highlights || []).filter(q => !insights.some(i => i.excerpt.includes(q) || q.includes(i.excerpt))),
-      ];
+      const points = [...(note.insights ?? []).map(i => i.kind + " · " + i.text), ...keyQuotes(note)];
       const payload = {
         title: note.title, day: note.date, time: note.time || "", project: project || "",
         summary: note.summary, original: note.text, points,

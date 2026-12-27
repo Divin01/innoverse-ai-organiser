@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addExamples, clearWorkspace, compareDue, draftNote, exampleData, focusTasks, initialiseWorkspace, isOverdue, localDateTime, newTask, projectSuggestion, samples, saveReview, timeKey, withTime } from "../lib/organiser.ts";
+import { addExamples, clearWorkspace, compareDue, draftNote, exampleData, focusTasks, initialiseWorkspace, isOverdue, keyQuotes, localDateTime, newTask, projectSuggestion, samples, saveReview, timeKey, withTime } from "../lib/organiser.ts";
 
 const reference = "2026-12-31";
 
@@ -127,4 +127,10 @@ test("require a source for a project and commit its related records once", () =>
   const linked = saveReview(saved,again.note,again.tasks,{...folder,id:"extra",name:"cedar"});
   assert.equal(linked.projects.length,4);
   assert.equal(linked.tasks[0].projectId,folder.id);
+});
+
+test("key points never repeat a quote that an insight already covers", () => {
+  const note = { ...exampleData("2027-01-08").notes[0], highlights: ["Hard no on the Rust rewrite."] };
+  assert.deepEqual(keyQuotes(note), note.highlights);
+  assert.deepEqual(keyQuotes({ ...note, insights: [{ kind: "Decision", text: "The adapter stays in Java.", excerpt: "Keep the existing Java service as-is." }] }), []);
 });

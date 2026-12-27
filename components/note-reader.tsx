@@ -1,6 +1,6 @@
 import { CalendarDays, CheckCircle2, ChevronRight, Circle, Copy, FileText, Pin, Folder, Pencil, Sparkles } from "lucide-react";
 import { toast } from "sonner";
-import { localDateTime, pretty, relative, withTime, type Note, type Task } from "@/lib/organiser";
+import { keyQuotes, localDateTime, pretty, relative, withTime, type Note, type Task } from "@/lib/organiser";
 import { DownloadNote } from "./download";
 import { useWorkspace } from "./context";
 
@@ -16,8 +16,8 @@ export function SourceQuote({ task }: { task: Task }) {
 
 export function KeyPoints({ note }: { note: Note }) {
   const insights = note.insights || [];
-  const extra = note.highlights?.filter(quote => !insights.some(i => i.excerpt.includes(quote) || quote.includes(i.excerpt)));
-  if (!insights.length && !extra?.length) return null;
+  const quotes = keyQuotes(note);
+  if (!insights.length && !quotes.length) return null;
   return <div className="reader-highlights">
     <h4><Sparkles size={16}/>Key points</h4>
     {insights.map(({kind, text, excerpt}, i) =>
@@ -25,7 +25,7 @@ export function KeyPoints({ note }: { note: Note }) {
         <summary><span data-kind={kind}>{kind}</span>{text}</summary>
         <blockquote>{excerpt}</blockquote>
       </details>)}
-    {!!extra?.length && <ul>{extra.map(quote => <li key={quote}>{quote}</li>)}</ul>}
+    {!!quotes.length && <ul>{quotes.map(quote => <li key={quote}>{quote}</li>)}</ul>}
   </div>;
 }
 

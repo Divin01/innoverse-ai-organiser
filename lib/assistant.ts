@@ -49,7 +49,7 @@ export function prepareView(data: Data, tasks: Task[], notes: Note[], now: strin
     }, priority);
   }
   for (const note of notes) {
-    const points = [...(note.insights || []).map(i => i.kind + " · " + i.text), ...(note.highlights || [])];
+    const points = [...(note.insights || []).map(i => i.kind + " · " + i.text), ...(note.insights?.length ? [] : note.highlights || [])];
     const info = [note.summary, ...points].filter(Boolean).join("\n");
     add({kind: "note", item: note}, info, {}, /note|summar|decision|risk/i.test(question) ? 5 : 0);
   }

@@ -14,7 +14,7 @@ Mira turns meeting transcripts, chat threads and rough notes into a short summar
 4. Choose **Save note**. Repeat with **Design review**. In **My tasks**, mark an item complete and check **Done** after a refresh. **Due** includes overdue work. **Today** also includes pinned items and work completed today.
 5. Open a task to see its details and linked note. Choose **Edit task** to change the description, owner, project or deadline. Open the note and select **PDF** for a printable copy. You can also export directly from review.
 
-For a multi-speaker example, try **Team transcript**. Supply a meeting date or accept the displayed default. The explicit project label preselects **Cedar**. Review the name or cancel the new project. **Save note** creates the project and links all its actions together. Subsequent notes labelled **Project Cedar** reuse the same folder. If the name is ambiguous, choose a project yourself or select **+ Create new project** during review.
+For a multi-speaker example, try **Team transcript**. Supply a meeting date, or let Mira ask if it matters. The explicit project label preselects **Cedar**. Review the name or cancel the new project. **Save note** creates the project and links all its actions together. Subsequent notes labelled **Project Cedar** reuse the same folder. If the name is ambiguous, choose a project yourself or select **+ Create new project** during review.
 
 To file an older note, open **Edit note** and choose or create a project. Its unfiled tasks and tasks in the original folder follow the note. Tasks filed separately stay where you put them.
 
@@ -132,12 +132,13 @@ flowchart LR
 
 The model makes the decisions. Python supplies a calendar, points out facts that do not add up and applies your answers. It never replaces an owner or a date that the model chose.
 
-1. **Understand.** [The agent](server/mira/agent.py) reads the whole note and writes down questions to itself before listing a task. Which day did this happen? Who finally said yes? Was the deadline moved later? You can watch these on the progress screen. The day of the meeting comes from this step, so “tomorrow” counts from the conversation and not from the day you pasted it.
-2. **Reconsider.** A second model rereads the original against the draft and doubts each answer. If an owner, date or question changes, it reads again. This stops when a full pass changes nothing, after three passes or when the 55-second budget runs out.
-3. **Point out facts.** [The review step](server/mira/review.py) tells the model about a quote that is not word for word, or a date that a plain calendar count reads differently. The model can correct itself or stand by its reading. If it stands by it, you see a short hint on that task.
-4. **Ask last.** A question reaches you only when the note does not settle it and it survived a reread. “Tuesday, 14 January” is an example when the 14th is a Thursday. The question explains the conflict and offers the likely answers. You can skip it. Mira also asks if you picked a meeting date that the note contradicts.
-5. **Rethink with your answer.** `POST /api/organise/resume` sends your reply back to the model, which updates that task and any others that depend on it. Your answer always wins. The browser holds the draft in between. Requests use `store=False` and the Python service keeps nothing between them.
-6. **Confirm and save.** Review the summary, actions and project. **How Mira worked this out** shows the reasoning behind each task. A saved note and its tasks share one update. The app accepts notes with no action items.
+1. **Find the day.** “Tomorrow” and “Friday” count from the day people spoke, so [the agent](server/mira/agent.py) works that out first. A heading, message date or “today is the 5th” states it. Otherwise the model collects remarks from every speaker, writes down which days each one leaves possible and keeps the days that survive all of them.
+2. **Understand.** It then writes down questions to itself before listing a task. Who finally said yes? Was the deadline moved later? You can watch these on the progress screen.
+3. **Reconsider.** A second model rereads the original against the draft and doubts each answer, starting with the day. If an owner, date or question changes, it reads again. This stops when a full pass changes nothing, after three passes or when the 55-second budget runs out. If no reread could finish, review says so.
+4. **Point out facts.** [The review step](server/mira/review.py) tells the model about a quote that is not word for word, or a date that a plain calendar count reads differently. The model can correct itself or stand by its reading. If it stands by it, you see a short hint on that task.
+5. **Ask last, and once.** You only see what the note leaves open, on one screen with the likely answers. If two days fit the meeting and a deadline depends on it, you pick the day. “Tuesday, 14 January” is another example when the 14th is a Thursday. The model may settle such a contradiction only by quoting other words from the note. Otherwise the question always reaches you. Mira also asks if you picked a meeting date that the note contradicts.
+6. **Rethink with your answer.** `POST /api/organise/resume` sends your reply back to the model, which updates that task and any others that depend on it. A corrected meeting day moves every deadline that counts from it. Accepting the suggested day needs no further model call. The browser holds the draft in between. Requests use `store=False` and the Python service keeps nothing between them.
+7. **Confirm and save.** Review the summary, actions and project. **How Mira worked this out** shows the reasoning behind each task. If the note date is wrong, change it and choose **Update deadlines**. A saved note and its tasks share one update. The app accepts notes with no action items.
 
 A brief model outage or a malformed answer gets one retry. If the model stays unavailable, the [Python fallback](server/mira/extractive.py) selects sentences with fixed rules and a [small English classifier](server/mira/intent.py) trained on synthetic sentences. Review labels this an extractive draft. The browser can also prepare a simpler draft when the Python service is unreachable. Indirect assignments and multilingual deadlines need extra care in these modes.
 
@@ -179,6 +180,7 @@ With both services running and a cloud key configured, these optional checks con
 ```sh
 npm run test:live
 node tests/oryx.mjs
+node tests/khanya.mjs
 node tests/rollout.mjs
 node tests/long-meeting.mjs
 ```
@@ -191,8 +193,9 @@ node tests/long-meeting.mjs
 | Launch handover | Two named actions cross the year boundary. The venue request has no exact date. |
 | Team transcript | A later message relaxes the poster deadline. The unidentified volunteer stays unnamed. |
 | [Project Oryx](tests/oryx.txt) | Six open actions with no date supplied. Mira works out the week of 4 January 2027, moves the runbook to Friday and leaves the CyberShield request without an owner. |
+| [Project Khanya](tests/khanya.txt) | No date supplied and two that fit. Mira asks whether it was Tuesday 5 or Wednesday 6 January, and which half of “Tuesday, 14 January” is right. It decides the other five tasks alone. |
 | [Client rollout](tests/rollout.txt) | Five open actions, a revised deadline and no completed migration, rejected colour change or paused room booking. |
-| [Long meeting](tests/long-meeting.mjs) | The 132-turn fixture tests a changed deadline, a budget decision and late requests. A local live run recovered eight tasks from 36,561 characters. |
+| [Long meeting](tests/long-meeting.mjs) | The 132-turn fixture tests a changed deadline, a budget decision and late requests. A local live run recovered eight tasks from 36,561 characters in 19 seconds. |
 
 Generated wording and grouping can vary. Check the quotes and dates when reviewing an unfamiliar note.
 
@@ -204,7 +207,9 @@ In one test the model returned only Amina’s task from **Design review**. It me
 
 A chat test exposed a second issue. One reply accepted the test environment for “tomorrow morning before 11:00” and confirmed a report for “Thursday afternoon”. The old validator dropped both dates. Splitting the evidence by deliverable and checking the complete time phrase recovered both. With Monday 4 January 2027 as the reference, the setup is due Tuesday at 10:59 and the report on Thursday with no invented clock time. The [regression fixture](server/test_chat.py) also checks that the person who declined the work does not receive a duplicate task.
 
-The Project Oryx transcript exposed the largest mistake. Its export lost three deadlines and one owner. The model had found them. The validators then erased them. One rule treated “by Friday afternoon instead of Wednesday” as a change to every task that shared a word with it, and another split “Thursday, 7 January” into two conflicting dates. Feeding the old validators a perfect draft still damaged four of six tasks. Claude Code helped trace this and move those decisions to the model. The meeting had also been filed under 26 December, although the note places it in the first full week of January. Monday and Tuesday of that week both fit the calendar. “We agreed yesterday” points to Tuesday, so check a relative date such as “tomorrow” when a transcript has no header.
+The Project Oryx transcript exposed the largest mistake. Its export lost three deadlines and one owner. The model had found them. The validators then erased them. One rule treated “by Friday afternoon instead of Wednesday” as a change to every task that shared a word with it, and another split “Thursday, 7 January” into two conflicting dates. Feeding the old validators a perfect draft still damaged four of six tasks. Claude Code helped trace this and move those decisions to the model. The meeting had also been filed under 26 December, although the note places it in the first full week of January. “We agreed yesterday” rules out Monday and “all day Wednesday” was still ahead, so it was Tuesday 5 January.
+
+Project Khanya then showed the opposite mistake. Tuesday 5 and Wednesday 6 January both fit every remark in it. Mira chose Wednesday without a word, which decided a deadline of “tomorrow morning”. The model now has to list the days that each remark leaves possible, and a day is only settled when one survives. In thirteen later runs it asked every time. The same review found decisions listed twice under Key points, once as an insight and once as a quote.
 
 ## Deployment
 

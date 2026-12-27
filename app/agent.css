@@ -168,6 +168,7 @@
 .question-card section + section { border-top: 1px solid var(--line); padding-top: 18px; margin-top: 18px }
 .question-card strong { display: block; font-size: 14px; margin: 10px 0 6px; font-weight: 555 }
 .question-card .question-why { font-size: 13.5px; line-height: 1.45; color: var(--body); margin: 0 0 10px }
+.question-card label + .question-why { margin-top: 8px }
 .question-card blockquote { margin: 0 0 14px; padding: 12px; background: var(--subtle); border-radius: 10px; color: var(--muted); font-size: 14px; line-height: 1.45; max-height: 6.2em; overflow-y: auto }
 .question-card input { display: block; margin-top: 9px; width: 100%; min-width: 0; border-radius: 10px; border: 1px solid var(--line); padding: 10px 12px; background: var(--paper); font-size: 16px }
 .question-card input:focus { outline: 2px solid var(--accent); outline-offset: 1px }

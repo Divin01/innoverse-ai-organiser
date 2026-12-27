@@ -3,36 +3,62 @@
 Nothing here decides what a task is, who owns it or when it is due. It gives the model a
 calendar, tells it when a quote or a date does not add up, and applies the human's answers.
 The model may stand by its reading. Then the reviewer sees a hint and the model's answer.
+
+One thing is not left to judgement. "Tuesday, 14 January" cannot be right when the 14th is a
+Thursday, so the model either quotes the words that settle it or the human is asked.
 """
 
 import re
 from datetime import date, timedelta
 
-from .extraction import Action, Audit, Extraction, NoteInput, State
+from .extraction import (
+    Action,
+    Audit,
+    Extraction,
+    MeetingDay,
+    NoteInput,
+    State,
+)
 from .meeting import exact, get_turns, locate
 from .reference import long_day
-from .timing import resolve_due, weekday_clash
+from .timing import nearest, resolve_due, weekday_clash
 
 ORIGIN = {
-    "auto": "Only today's date. Nobody checked it. Work out the real day from the note.",
+    "auto": "Only the day it was pasted. Nobody checked it. Work out the real day from the note.",
     "selected": "Picked by the human before you read the note. It may be a slip.",
-    "confirmed": "Confirmed by the human after you raised it. Accept it.",
+    "confirmed": "Confirmed by the human. It is certain.",
     None: "Given with the note. Accept it.",
 }
 
 
-def describe(note: NoteInput, worked_out: str = "") -> dict:
+def describe(
+    note: NoteInput, found: MeetingDay | None = None, given: NoteInput | None = None
+) -> dict:
     """The note, and a calendar to read dates from instead of calculating them."""
     monday = note.date - timedelta(days=note.date.weekday())
-    weeks = [monday + timedelta(weeks=i) for i in range(-1, 9)]
+    weeks = [monday + timedelta(weeks=i) for i in range(-13, 18)]
+    # Old transcripts and distant deadlines fall outside those weeks.
+    month = note.date.year * 12 + note.date.month - 1
+    months = [date(m // 12, m % 12 + 1, 1) for m in range(month - 24, month + 25)]
+    origin = ORIGIN[note.reference]
+    if found and note.reference in {"auto", "selected"}:
+        others = [d for d in map(valid_day, found.options) if d]
+        origin = (
+            f"You worked this out yourself: {found.why} "
+            + (f"You could not rule out {', '.join(others)}. " if others else "")
+            + (
+                f"The human had picked {long_day(given.date)}. "
+                if given and note.reference == "selected"
+                else ""
+            )
+            + "Doubt it once more."
+        )
     return {
         "text": note.text,
         "meeting": {
             "day": f"{long_day(note.date)} ({note.date.isoformat()})",
             "time": note.time,
-            "origin": f"You worked this day out yourself: {worked_out} Doubt it once more."
-            if worked_out
-            else ORIGIN[note.reference],
+            "origin": origin,
         },
         "calendar": [
             " ".join(
@@ -41,6 +67,7 @@ def describe(note: NoteInput, worked_out: str = "") -> dict:
             )
             for start in weeks
         ],
+        "months": " ".join(f"{day:%Y-%m} starts on {day:%a}." for day in months),
     }
 
 
@@ -53,6 +80,23 @@ def valid_day(value: str | None) -> str:
 
 def valid_time(value: str | None) -> str:
     return value if value and re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", value) else ""
+
+
+def contradiction(task: Action, note: NoteInput) -> list[str]:
+    """The date they named, then the nearest day that is the weekday they named."""
+    if task.settled.get("deadline"):
+        return []
+    named = task.named
+    if named and (day := valid_day(named.date)):
+        other = nearest(date.fromisoformat(day), named.weekday.casefold())
+        return [day, other] if other != day else []
+    return weekday_clash(task.due or "", note.date)
+
+
+def proven(task: Action, corpus: str) -> bool:
+    """Whether the model quoted other words that settle it, not the contradiction itself."""
+    proof = exact(corpus, task.named.proof or "") if task.named else ""
+    return len(proof.split()) > 1 and not exact(proof, task.due or "")
 
 
 def facts(task: Action, note: NoteInput, said: list[str]) -> list[tuple[str, str]]:
@@ -98,13 +142,13 @@ def facts(task: Action, note: NoteInput, said: list[str]) -> list[tuple[str, str
                 "Check this deadline in the original note." if day else "",
             )
         )
-    clash = weekday_clash(task.due, note.date)
+    clash = contradiction(task, note)
     read, clock = resolve_due(task.due, task.due, note.date, note.time)
     if clash:
         named, meant = (long_day(date.fromisoformat(d)) for d in clash)
         found.append(
             (
-                f'"{task.due}" names a weekday and a date that differ. The date is {named}. The nearest such weekday is {meant}. What did they mean?',
+                f'"{task.due}" contradicts itself. The date is {named}. The nearest such weekday is {meant}. Being likelier does not settle it. Copy other words from the note that do into proof, or keep one question in ask.',
                 f"The weekday and date in “{task.due}” don’t match.",
             )
         )
@@ -132,14 +176,68 @@ def objections(draft: Extraction, note: NoteInput, said: list[str]) -> list[dict
     ]
 
 
+def questions(task: Action, note: NoteInput, said: list[str]) -> list[dict]:
+    """The model's question, plus one for a contradiction it passed over without proof."""
+    asked = task.ask if task.ask and task.ask.field not in task.settled else None
+    result = []
+    if asked:
+        options = asked.options
+        if asked.field == "deadline":
+            options = [d for option in options if (d := valid_day(option))]
+        result.append(asked.model_copy(update={"options": options}).model_dump())
+    clash = contradiction(task, note)
+    if (
+        clash
+        and not (asked and asked.field == "deadline")
+        and "deadline" not in task.settled
+        and not proven(task, "\n".join([note.text, *said]))
+    ):
+        first, second = (long_day(date.fromisoformat(d)) for d in clash)
+        result.append(
+            {
+                "field": "deadline",
+                "question": f"Is this due on {first} or {second}?",
+                "why": f"The note says “{task.due}”, but that date is a {first.split()[0]}.",
+                "options": clash,
+            }
+        )
+    return result
+
+
+def meeting(
+    draft: Extraction, note: NoteInput, given: NoteInput | None, ask: bool
+) -> dict:
+    """How the day was worked out, and whether the human still has to pick it."""
+    found = draft.meeting_day
+    if not found or valid_day(found.date) != note.date.isoformat():
+        return {}
+    result = {"why": found.why}
+    picked = given.date if given and note.reference == "selected" else note.date
+    # Two days that lead to the same deadlines are not worth a question.
+    open_day = note.reference == "auto" and not found.known and found.decides
+    if ask and (open_day or picked != note.date):
+        days = [note.date.isoformat(), *map(valid_day, found.options)]
+        if picked != note.date:
+            days.insert(1, picked.isoformat())
+            result["why"] = (
+                f"You chose {long_day(picked)}, but the note points to {long_day(note.date)}. {found.why}"
+            )
+        result["options"] = list(dict.fromkeys(filter(None, days)))[:4]
+        if found.decides:
+            result["decides"] = found.decides
+    return {"meeting": result}
+
+
 def finish(
     draft: Extraction,
     audit: Audit,
     note: NoteInput,
     said: list[str] | None = None,
     *,
+    given: NoteInput | None = None,
     ask: bool = True,
     mode: str | None = None,
+    checked: bool = True,
 ) -> dict:
     """Lay out the model's decisions for review. The human's answers always win."""
     said = said or []
@@ -156,12 +254,7 @@ def finish(
             continue
         seen.add(key)
         turn = locate(note.text, excerpt, turns) if excerpt else None
-        question = task.ask if ask and task.ask else None
-        if question and question.field in task.settled:
-            question = None
-        if question and question.field == "deadline":
-            days = [d for option in question.options if (d := valid_day(option))]
-            question = question.model_copy(update={"options": days})
+        asks = questions(task, note, said) if ask else []
         checks = [hint for _, hint in facts(task, note, said) if hint]
         tasks.append(
             {
@@ -174,7 +267,7 @@ def finish(
                 **({"time": clock} if clock else {}),
                 "check": " ".join(checks)[:240],
                 **({"why": task.why} if task.why else {}),
-                **({"ask": [question.model_dump()]} if question else {}),
+                **({"ask": asks} if asks else {}),
             }
         )
         actions.append(task)
@@ -182,39 +275,47 @@ def finish(
         range(len(tasks)),
         key=lambda i: note.text.find(tasks[i]["excerpt"]) if tasks[i]["excerpt"] else 0,
     )
+    insights = [
+        {**item.model_dump(), "excerpt": quote}
+        for item in audit.insights
+        if (quote := exact(note.text, item.excerpt)) and len(quote) <= 400
+    ]
+    # Both list the key points, so a note with insights would repeat itself.
     quotes = [q for raw in audit.highlights if (q := exact(note.text, raw))]
+    highlights = [q for q in dict.fromkeys(quotes) if len(q) <= 220 and not insights]
     result = {
         "title": draft.title,
         "summary": draft.summary,
         "tasks": [tasks[i] for i in order],
         "referenceDate": note.date.isoformat(),
         "referenceTime": note.time or "",
+        **meeting(draft, note, given, ask),
         "people": list(dict.fromkeys(t.speaker for t in turns if t.speaker))[:24],
         "project": audit.project
         if audit.project and exact(note.text, audit.project)
         else "",
-        "highlights": [q for q in dict.fromkeys(quotes) if len(q) <= 220][:3],
+        "highlights": highlights[:3],
+        **({"insights": insights} if insights else {}),
         **({"mode": mode} if mode else {}),
+        **({} if checked else {"unchecked": True}),
     }
-    if audit.insights:
-        result["insights"] = [
-            {**item.model_dump(), "excerpt": quote}
-            for item in audit.insights
-            if (quote := exact(note.text, item.excerpt)) and len(quote) <= 400
-        ]
-    return hold(result, [actions[i] for i in order], audit, said, mode)
+    return hold(result, [actions[i] for i in order], audit, said, mode, draft)
 
 
-def hold(result, actions, audit, said=(), mode=None) -> dict:
-    """If something is left to ask, attach what a resumed analysis needs."""
-    if any(task.get("ask") for task in result["tasks"]):
+def hold(result, actions, audit, said=(), mode=None, draft=None) -> dict:
+    """Attach what a resumed analysis needs. Rules alone only resume for an answer."""
+    if not mode or any(task.get("ask") for task in result["tasks"]):
         keep = {"revisions": [], "missed": [], "reflection": [], "summary": None}
         keep["meeting_day"] = None
         result["state"] = State(
             draft=Extraction(
-                title=result["title"], summary=result["summary"], tasks=actions
+                title=result["title"],
+                summary=result["summary"],
+                tasks=actions,
+                meeting_day=draft.meeting_day if draft else None,
             ),
             audit=audit.model_copy(update=keep),
+            day=result["referenceDate"],
             said=list(said),
             mode=mode,
         ).model_dump(mode="json")

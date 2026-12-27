@@ -29,6 +29,15 @@ test("answers go back to Mira in full, with skipped questions left blank", () =>
   assert.equal(reply.date, "2027-01-08");
 });
 
+test("a corrected meeting day goes along with the answers and drops the old time", () => {
+  const timed = { ...prompt, review: { ...prompt.review, note: { date: "2027-01-08", time: "09:00" } } };
+  assert.deepEqual([answerQuestions(timed, {}).date, answerQuestions(timed, {}).time], ["2027-01-08", "09:00"]);
+  const reply = answerQuestions(timed, {}, "2027-01-07");
+  assert.deepEqual([reply.date, reply.time], ["2027-01-07", undefined]);
+  // The untouched draft still says which day its deadlines count from.
+  assert.equal(reply.fallback.note.date, "2027-01-08");
+});
+
 test("the fallback draft keeps every answer if Mira can’t be reached", () => {
   const { tasks, checks } = answerQuestions(prompt, { 0: "2027-01-14", 1: "The short deck" }).fallback;
   assert.equal(tasks[0].date, "2027-01-14");

@@ -26,7 +26,7 @@ for (const [i, sample] of samples.entries()) {
   console.log(sample.title, Date.now() - started, "ms", draft.tasks.map(t => [t.title,t.owner,t.date]));
   assert.deepEqual(draft.tasks.filter(t => t.time).map(t => [t.owner, t.time]), i === 0 ? [["Amina", "14:30"]] : []);
   assert.ok(draft.highlights.every(q => sample.text.includes(q)));
-  if (i === 3) assert.ok(draft.highlights.some(q => /hold|login/i.test(q)));
+  if (i === 3) assert.ok([...draft.highlights, ...(draft.insights ?? []).map(i => i.excerpt)].some(q => /hold|login/i.test(q)));
   if (sample.title === "Team transcript") {
     assert.ok(events.some(e => e.type === "reconciling"));
     assert.equal(draft.project, "Cedar");

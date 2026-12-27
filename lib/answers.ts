@@ -1,6 +1,7 @@
 import type { Details, Reply } from "./analysis";
 
-export function answerQuestions(prompt: Details, answers: Record<number, string>): Reply {
+/** `date` is the day of the meeting, which may differ from the one the draft counts from. */
+export function answerQuestions(prompt: Details, answers: Record<number, string>, date = prompt.review.note.date): Reply {
   // Bind each correction to its verified source and task id, never to a similar title.
   const checks = { ...prompt.review.checks };
   const tasks = prompt.review.tasks.map(task => {
@@ -17,7 +18,7 @@ export function answerQuestions(prompt: Details, answers: Record<number, string>
     return patch;
   });
   return {
-    state: prompt.state, round: prompt.round, date: prompt.review.note.date, time: prompt.review.note.time,
+    state: prompt.state, round: prompt.round, date, time: date === prompt.review.note.date ? prompt.review.note.time : undefined,
     fallback: { ...prompt.review, tasks, checks },
     answers: prompt.fields.map(({ task, field, question }, i) => ({ task, field, question, answer: answers[i]?.trim() ?? "" })),
   };

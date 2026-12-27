@@ -138,15 +138,19 @@ def deadline(phrase: str, anchor: date) -> str:
     return ""
 
 
+def nearest(day: date, weekday: str) -> str:
+    gap = (WEEKDAYS.index(weekday) - day.weekday() + 3) % 7 - 3
+    return (day + timedelta(days=gap)).isoformat()
+
+
 def weekday_clash(phrase: str, anchor: date) -> list[str]:
     """Both readings when a named weekday and its calendar date disagree."""
     match = PAIRED.search(phrase.casefold())
     target = deadline(match["day"], anchor) if match else ""
     if not target:
         return []
-    day = date.fromisoformat(target)
-    gap = (WEEKDAYS.index(match["weekday"]) - day.weekday() + 3) % 7 - 3
-    return [target, (day + timedelta(days=gap)).isoformat()] if gap else []
+    meant = nearest(date.fromisoformat(target), match["weekday"])
+    return [target, meant] if meant != target else []
 
 
 def clock_value(value: str) -> str:

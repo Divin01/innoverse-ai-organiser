@@ -1,3 +1,5 @@
+import type { Reply } from "./analysis";
+
 export const colours = ["violet", "blue", "amber", "mint", "rose"] as const;
 export type Colour = typeof colours[number];
 export type Project = { id: string; name: string; colour: Colour };
@@ -42,8 +44,9 @@ export type Editor =
   | { kind: "task"; task: Task; editing?: boolean }
   | { kind: "note"; note: Note; editing?: boolean }
   | { kind: "compose" }
-  | { kind: "organise"; text: string; date: string; time: string; reference: "auto" | "selected" | "confirmed"; projectId: string; fromHome: boolean }
-  | { kind: "review"; note: Note; tasks: Task[]; fromHome: boolean; source: "Mira" | "Extractive" | "Local"; suggestedProject?: string; checks?: Record<string, string>; reasons?: Record<string, string> }
+  | { kind: "organise"; text: string; date: string; time: string; reference: "auto" | "selected" | "confirmed"; projectId: string; fromHome: boolean; reply?: Reply }
+  | { kind: "review"; note: Note; tasks: Task[]; fromHome: boolean; source: "Mira" | "Extractive" | "Local"; suggestedProject?: string; checks?: Record<string, string>; reasons?: Record<string, string>;
+      day?: string; unchecked?: boolean; state?: unknown; round?: number }
   | { kind: "project"; project: Project }
   | { kind: "settings" | "search" | "help" | "notifications" | "navigation" };
 
@@ -252,6 +255,11 @@ export function visibleTasks(tasks: Task[], filter: string, sort: string, today:
   if (sort === "Due date") visible.sort(compareDue);
   if (sort === "Pinned first") visible.sort((a, b) => Number(b.pinned) - Number(a.pinned));
   return visible;
+}
+
+// Insights already cover what matters, so quotes only stand in when there are none.
+export function keyQuotes(note: Note) {
+  return note.insights?.length ? [] : note.highlights ?? [];
 }
 
 export function projectKey(name: string) {

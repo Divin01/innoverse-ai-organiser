@@ -1,0 +1,30 @@
+WhatsApp / Teams Dump — Project Khanya: Core Payments & Merchant Portal Cutover
+Exported raw captions (no date header — pasted from desktop client)
+
+[08:58:12] Sipho: Morning team, can everyone see my screen? Give me two seconds, Teams is lagging on my side.
+[08:58:40] Annelise: Morning Sipho! Yeah, we see the Jira board. Just a heads-up, I have to jump off sharp at 10:00 for the SARB compliance briefing.
+[08:59:05] Sipho: Noted, thanks Annelise. Okay, let's get straight into it. Since we agreed yesterday with the executive committee that the merchant portal go-live stays locked for 19 February 2027, we have zero wiggle room on this sprint. Also, quick reminder on budget: leadership capped our Q1 AWS and failover spend at R120,000 per month—anything above that needs CFO approval.
+[09:00:18] Lerato: Makes sense. Let's check the database indexing cleanup first. Last week we logged a ticket to purge the 42,000 duplicate ledger entries in staging. Did anyone start that?
+[09:00:45] Tshepo: Actually, I already ran the deduplication script over the weekend and verified the staging row counts on Monday morning. So the staging ledger purge is 100% finished—cross that off, nobody needs to touch it.
+[09:01:12] Sipho: Legend, thanks Tshepo! That saves us half a day. Okay, what about the disaster-recovery failover drill for the payment switch? Earlier someone had pencilled that in for this Thursday.
+[09:01:44] Annelise: Honestly, QA is running load tests on the payment switch all day Thursday, so a failover drill on Thursday will kill their benchmark run. Let's push the payment-switch failover drill out to next week Friday, 15 January. Tshepo, can you own running that failover drill?
+[09:02:10] Tshepo: Yeah, no problem. Put me down to run the payment-switch failover drill on 15 January.
+[09:02:35] Lerato: While we're looking at the switch—someone asked on Slack if we should rewrite the legacy ISO-8583 XML adapter in Rust during this cycle.
+[09:02:58] Sipho: Hard no on the Rust rewrite. We explicitly rejected rewriting the ISO-8583 adapter because it introduces at least five weeks of regression risk. Keep the existing Java service as-is.
+[09:03:22] Annelise: Agreed. Next up: the merchant webhook dead-letter queue. Right now, failed settlement webhooks aren't re-queued automatically. We need exponential backoff and dead-letter alerting deployed to staging before the external security audit. Lerato, are you taking the merchant webhook dead-letter queue?
+[09:03:55] Lerato: Eish, I really can't—I'm buried in the 3D-Secure certificate rotation tickets until Friday, so I have to pass on the webhook dead-letter queue. Maybe Bongani or Tshepo can pick it up?
+[09:04:20] Bongani: I have bandwidth! Let me check my calendar... I'll build the merchant webhook dead-letter queue with exponential backoff and push it to staging by Friday before 16:00.
+[09:04:45] Sipho: Awesome, thanks Bongani. Make sure it's in before 16:00 on Friday so QA can run overnight soak tests. And Lerato, since you're staying on the 3D-Secure certificate rotation tickets, when will the production 3DS certificate rotation PR be ready for review?
+[09:05:10] Lerato: I'll submit the production 3DS certificate rotation PR tomorrow morning before 11:00.
+[09:05:38] Tshepo: Quick question on the external penetration test with CyberVault: someone needs to send them the updated merchant API Swagger spec, but none of us on this call own vendor onboarding.
+[09:06:02] Sipho: Good catch. Leave sending the updated merchant API Swagger spec to CyberVault unassigned for now—I'll raise it at tomorrow's ops standup to see who from SecOps takes it. No exact date on that yet, just sometime next week.
+[09:06:30] Annelise: One critical item on governance: legal needs the updated POPIA cross-border data transfer addendum signed off before we open the sandbox to pilot merchants. Annelise—meaning me—I'll draft the POPIA cross-border data transfer addendum and email it to legal by Thursday, 7 January.
+[09:07:05] Bongani: Wait, what about the merchant sandbox onboarding guide for the support desk? Has anyone taken that?
+[09:07:24] Lerato: I can write the merchant sandbox onboarding guide! Let's see... I'll have the merchant sandbox onboarding guide drafted and shared with support by Tuesday, 14 January.
+[09:07:50] Sipho: Sounds good, Lerato. Oh, and someone asked if we should book the Sandton auditorium for the merchant demo day?
+[09:08:08] Annelise: Hold off on booking the Sandton auditorium until executive committee confirms Q1 event budgets next week. Do not book it yet.
+[09:08:30] Tshepo: Wait a second—before everyone drops! About that payment-switch failover drill I agreed to earlier—I just remembered I'm facilitating client API workshops all day on Friday the 15th. Can we move the payment-switch failover drill to Monday afternoon, 18 January instead, or keep it on the 15th? Actually, Sipho, are you okay if I run it on Monday afternoon, 18 January instead of Friday, 15 January?
+[09:09:02] Sipho: Totally fine, Tshepo. Let's move the payment-switch failover drill to Monday afternoon, 18 January instead of Friday.
+[09:09:20] Bongani: Also, one quick thing on my side—for that merchant webhook dead-letter queue I took earlier, can I have until Monday morning before 09:30 instead of Friday before 16:00? My afternoon tomorrow just got blocked by an urgent hotfix.
+[09:09:45] Sipho: Fine by me, Bongani—let's relax that deadline: push the merchant webhook dead-letter queue to staging by Monday morning before 09:30 instead of Friday.
+[09:10:05] Annelise: Okay, I have to drop for my 10:00 SARB call! Recap: Project Khanya stays on track for 19 Feb, no Rust rewrite, R120k monthly cloud cap, and everyone knows their owners and dates. Cheers team!

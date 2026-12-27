@@ -19,16 +19,16 @@ async function decidesAlone() {
   assert.ok(draft, JSON.stringify(events.at(-1)));
   assert.notEqual(draft.mode, "extractive");
   assert.ok(events.filter(e => e.type === "thinking").length >= 3, "Mira should question itself first");
-  // "We agreed yesterday" points to Tuesday. Monday also fits the calendar.
-  assert.ok(["2027-01-04", "2027-01-05"].includes(draft.referenceDate), draft.referenceDate);
-  const tomorrow = draft.referenceDate === "2027-01-05" ? "2027-01-06" : "2027-01-05";
+  // "We agreed yesterday" rules out Monday and "all day Wednesday" is still to come.
+  assert.equal(draft.referenceDate, "2027-01-05");
+  assert.ok(!draft.meeting.options, "The note already answers this");
   console.table(draft.tasks.map(({ title, owner, date, time }) => ({ title: title.slice(0, 60), owner, date, time })));
   assert.equal(draft.tasks.length, 6);
   for (const [what, owner, date, time] of [
     [/runbook/i, "Devin", "2027-01-08"],
     [/failover/i, "Marcus", "2027-01-15"],
     [/backoff|webhook/i, "Priya", "2027-01-08", "15:59"],
-    [/oauth|rotation/i, "Kabelo", tomorrow, "10:29"],
+    [/oauth|rotation/i, "Kabelo", "2027-01-06", "10:29"],
     [/popia/i, "Naledi", "2027-01-07"],
     [/cybershield/i, "", ""],
   ]) {

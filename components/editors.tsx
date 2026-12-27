@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Check, FileText, Pin, FolderPlus, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { CalendarDays, Check, FileText, Pin, FolderPlus, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { colours, newTask, pretty, projectKey, projectSuggestion, recordId, saveReview, withTime, type Editor, type Note, type Project, type Task } from "@/lib/organiser";
 import { DownloadNote } from "./download";
@@ -124,6 +124,14 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     else editTask(task);
   }
   function back() { open(review?.fromHome ? null : { kind: "compose" }); }
+  // "Tomorrow" counts from this day, so correcting it goes back to Mira with the draft it has.
+  function recount(draft: Review) {
+    const { text } = note;
+    const time = form.time ?? "";
+    setAnchor({ date: form.date, time });
+    open({ kind: "organise", text, date: form.date, time, reference: "confirmed", projectId: form.projectId, fromHome: draft.fromHome,
+      reply: draft.state ? { state: draft.state, round: Math.min(draft.round ?? 1, 2), date: form.date, time: time || undefined, answers: [], fallback: draft } : undefined });
+  }
   return <form className="form" onSubmit={e => {
     e.preventDefault();
     const colour = data.projects.find(p => p.id === form.projectId)?.colour || (review ? colours[data.notes.length % colours.length] : note.colour);
@@ -156,14 +164,20 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     {review && <div className="draft-caption">
       {review.source === "Local" ? <><FileText size={17}/>On-device draft</> : <><Sparkles size={17}/>Mira {review.source === "Extractive" ? "· Extractive draft" : "AI draft"}</>}
     </div>}
+    {review?.unchecked && <p className="draft-check">Mira ran out of time to reread this draft. Check the owners and dates.</p>}
     {review?.source === "Extractive" && <p className="subtle">Cloud analysis was unavailable. Mira used its smaller model. Check the task list against the original.</p>}
     <label>Title<input autoFocus={!review} required maxLength={120} value={form.title} onChange={e => set({ ...form, title: e.target.value })}/></label>
     <div className="form-row schedule-fields">
       {pendingProject ? <label>New project<input required maxLength={40} value={pendingProject.name} onChange={e => propose({ ...pendingProject, name: e.target.value })}/></label> :
         <ProjectSelect value={form.projectId} onCreate={() => { setSuggest(false); propose(makeProject("")); }} onChange={projectId => { setSuggest(false); set({ ...form, projectId }); }}/>}
-      <DatePicker label="Note date" value={form.date} readOnly={!!review} onChange={date => set({ ...form, date })}/>
+      <DatePicker label="Note date" value={form.date} onChange={date => set({ ...form, date, ...(review && date !== form.date && { time: undefined }) })}/>
       <TimePicker label="Note time" readOnly={!!review} value={form.time} onChange={time => set({ ...form, time: time || undefined })}/>
     </div>
+    {review && form.date !== note.date && <div className="project-hint" role="status"><CalendarDays size={17}/>
+      <span>These deadlines still count from <strong>{pretty(note.date, { weekday: "short", day: "numeric", month: "short" })}</strong>. Updating replaces any edits you made here.</span>
+      <button type="button" className="small-link" onClick={() => recount(review)}>Update deadlines</button>
+    </div>}
+    {review?.day && form.date === note.date && <details className="draft-reason"><summary>How Mira worked out this date</summary><p>{review.day}</p></details>}
     {suggestion && <div className="project-hint">
       <FolderPlus size={17}/><span>{suggestion.existing ? "Link to " : "Create "}<strong>{suggestion.name}</strong>?</span>
       <button type="button" className="small-link" onClick={() => {

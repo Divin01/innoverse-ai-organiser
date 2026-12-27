@@ -32,6 +32,7 @@ The brief leaves the framework, model and storage choice open. It suggests six t
 | Group chat | Keep two deliverables from the same reply separate. An accepted handoff replaces an earlier request. |
 | Attachments and PDF | Inspect a long paste or file in the note editor. Export a printable draft or saved note with task status and original text. |
 | Undated transcript | Paste [Project Oryx](../tests/oryx.txt) without choosing a date. Mira works out the meeting week, keeps all six actions and asks nothing. |
+| Unclear meeting day | Paste [Project Khanya](../tests/khanya.txt) without choosing a date. Two days fit, so Mira asks which one it was and names the deadline that depends on it. Change the note date in review and choose Update deadlines to correct it later. |
 | Conflicting date | Say “Tuesday, 14 January” in a note from January 2027. Mira asks which day was meant, then updates every task that depends on it. |
 | Launch handover | Preserve Thabo and Sarah as owners, flag the vague venue deadline and highlight the launch hold. |
 | Design review | Capture the named action and both ownerless commands. Resolve “today” and “tomorrow” from the selected date. |

@@ -14,6 +14,10 @@ const question = z.object({
   question: z.string().min(1).max(240), why: z.string().max(400),
   options: z.array(z.string().max(80)).max(4),
 });
+// How Mira worked out the day. With options, only the reader can say which one it was.
+const meeting = z.object({
+  why: z.string().max(700), options: z.array(day).max(4).optional(), decides: z.string().max(200).optional(),
+});
 const item = z.object({
   ask: z.array(question).max(3).default([]),
   why: z.string().max(400).optional(),
@@ -28,6 +32,7 @@ const item = z.object({
 });
 const result = z.object({
   referenceDate: day.optional(), referenceTime: clock.optional(),
+  meeting: meeting.optional(), unchecked: z.boolean().optional(),
   people: z.array(z.string().max(80)).max(24).default([]),
   title: z.string().trim().min(1).max(120),
   summary: z.string().trim().min(1).max(900),
@@ -57,11 +62,13 @@ export type Thought = z.infer<typeof thought>;
 
 export type Details = {
   type: "details"; review: Review; people: string[]; state: unknown; round: number;
+  day?: { why: string; options: string[]; decides?: string };
   fields: (z.infer<typeof question> & { taskId: string; task: number })[];
 };
 export type Questions = z.infer<typeof clarification> | Details;
 
-/** The human's side of the conversation. `fallback` keeps the answers if the model can't be reached. */
+/** The human's side of the conversation. A new `date` corrects the day of the meeting.
+ * `fallback` keeps the answers if the model can't be reached. */
 export type Reply = {
   state: unknown; round: number; date: string; time?: string; fallback: Review;
   answers: { task: number; field: "owner" | "deadline" | "detail"; question: string; answer: string }[];
@@ -84,8 +91,11 @@ function review(request: RequestDraft, draft: z.infer<typeof result>, round: num
   });
   const fields = draft.tasks.flatMap((item, i) =>
     item.ask.map(ask => ({ ...ask, task: i, taskId: tasks[i].id })));
-  const ready: Review = { kind: "review", note, tasks, checks, reasons, source: draft.mode === "extractive" ? "Extractive" : "Mira", suggestedProject: draft.project, fromHome };
-  return fields.length && draft.state ? { type: "details", review: ready, people: draft.people, fields, state: draft.state, round } : ready;
+  const { why, options, decides } = draft.meeting ?? {};
+  const ready: Review = { kind: "review", note, tasks, checks, reasons, source: draft.mode === "extractive" ? "Extractive" : "Mira", suggestedProject: draft.project, fromHome,
+    day: why, unchecked: draft.unchecked, state: draft.state, round };
+  if (!draft.state || (!fields.length && !options)) return ready;
+  return { type: "details", review: ready, people: draft.people, fields, state: draft.state, round, ...(why && options && { day: { why, options, decides } }) };
 }
 
 export async function analyse(request: RequestDraft, signal: AbortSignal, onProgress: (value: Progress) => void, reply?: Reply): Promise<Review | Questions> {

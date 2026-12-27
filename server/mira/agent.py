@@ -1,8 +1,9 @@
 """The model reads, questions itself and decides. It keeps going until it is settled.
 
-1. Understand: talk through the note, including which day it was, before listing any task.
+1. Understand: work out which day it was, then talk through the note before listing any task.
 2. Reconsider: reread everything and doubt the draft. Repeat while the answers still change.
-3. Ask: only a question that survived another full reread reaches the human.
+3. Ask: only what survived another full reread reaches the human, all of it at once. That
+   includes the day of the meeting when the note leaves more than one possible.
 4. Resume: the human's reply goes back to the model, which works out what else it changes.
 
 review.py supplies a calendar and points out facts. It never overrules a decision here.
@@ -13,6 +14,7 @@ import json
 import logging
 from collections.abc import AsyncIterator
 from datetime import date
+from typing import NamedTuple
 
 from google import genai
 from pydantic import ValidationError
@@ -23,14 +25,16 @@ from .extraction import (
     Audit,
     Extraction,
     InvalidDraft,
+    MeetingDay,
     NoteInput,
+    Recheck,
     Reply,
     revise,
 )
 from .extractive import fallback
-from .meeting import exact
 from .reference import anchor, long_day
 from .review import describe, finish, hold, objections, valid_day
+from .timing import resolve_due
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
 THINKING_MODEL = "gemini-3.8-flash"
@@ -61,17 +65,34 @@ themselves and correct a date minutes later. What counts is where things stood a
 
 WHICH DAY WAS IT
 Every "tomorrow" and "Friday" counts from the day people actually spoke, which is often not the
-day the note was pasted. Find the days that make every weekday, date and "next week Friday, 15
-January" true at once. Then let the small clues decide between them: "over the weekend" is said
-early in the week, "by Wednesday" is said before Wednesday, and "we agreed yesterday with the
-board" makes yesterday a working day, so today is not Monday.
+day the note was pasted. One wrong day moves every deadline, so work it out like a detective:
+1. Look for a day the note states: a heading, a message or email date, "today is the 5th". Read
+   05/01/2027 the way the other dates in the note are written. A chat can run over several days.
+   Then each "tomorrow" counts from the date of its own message, and the day is the last one.
+2. Otherwise find the week. It is the one that makes every weekday with a date and phrases like
+   "next week Friday, 15 January" true at once.
+3. Then collect every remark, from every speaker, that says something about the day itself. For
+   each one write down all the days it leaves possible:
+   - "we agreed yesterday with the board": yesterday was a working day, so today is not Monday.
+   - "I checked it on Monday morning": Monday is already over.
+   - "this Thursday", "all day Thursday" or "by Thursday": Thursday has not come yet.
+   - "over the weekend": the weekend is just behind them, so it is early in the week.
+4. Only the days that every remark leaves possible survive. If one survives, that is the day. If
+   two or more survive, the note does not say which. Never pick one by feel. Give the likeliest
+   as date and the others as options, and let the human choose. People are careless with words:
+   "they would have said tomorrow" makes a day less likely and never rules it out.
+5. known is true when the note states the day, when one day survives, or when this is a quick
+   personal note, list or email draft, which was simply written on the supplied day. known is
+   false when more than one day survives, and also when a conversation says nothing about its day.
+   The day it was pasted is then only a guess, because it proves nothing about when they spoke.
 
 WHAT IS A TASK
 - Every open commitment, request or command with a concrete next step, to the last line.
   "Jo will book a room. Print agendas. Call Sam tomorrow." is THREE tasks. A missing owner
-  or date never disqualifies one. "Someone needs to X" is a task without an owner.
+  or date never disqualifies one. "Someone needs to X" is a task without an owner, also when
+  they leave it unassigned for now or will raise it elsewhere to find somebody.
 - Not tasks: finished work, rejected or paused ideas, hypotheticals, small talk, group goals,
-  and promises to mention or raise something at another meeting.
+  and the promise itself to mention or raise something at another meeting.
 - One task per deliverable. Merge repetitions, split different outcomes. Titles start with a
   verb, make sense alone, and leave out the owner and the deadline.
 
@@ -86,6 +107,10 @@ WHEN IS IT DUE
   night, a fortnight from today, two days before the launch, month end, vendredi. Understand
   what they mean in THIS conversation, then find that day in the calendar, counting from the
   day the meeting really happened. For 7/1 or 1/7 let the other dates in the note decide.
+- Check every weekday that comes with a date against the calendar. "Tuesday, 14 January" when the
+  14th is a Thursday contradicts itself, and so does 31 June. The likelier half is a guess, not
+  an answer. Settle it only with other words in the note that show the right day, and copy them
+  into proof. Without such words, ask.
 - due is their exact words. date is your decision as YYYY-MM-DD. time is HH:MM or null.
 - A weekday is its next occurrence on or after the meeting day. "By Friday" is Friday. The
   tracker's deadlines are inclusive, so "before Friday" is Thursday and "before 16:00" is 15:59.
@@ -108,6 +133,7 @@ ASKING THE HUMAN
   why, and give the likely answers as options (YYYY-MM-DD for a deadline).
 - One unknown, one question. If other tasks hang on the same answer, ask only on the main
   task. You will work out the rest from the reply.
+- The day of the meeting is asked through meeting_day, never in a task.
 - Never ask about details nobody mentioned, windows like "next week", things people chose to
   leave open, unidentified speakers, or rejected plans. Null is a fine answer.
 """
@@ -115,24 +141,25 @@ ASKING THE HUMAN
 THINK = (
     RULES
     + """
-QUESTION YOURSELF FIRST
-Fill reflection before anything else: 2-3 entries for a short note, 4-8 for a conversation.
-Talk to yourself in first person about this note, doubting and then settling, for example:
-"Wait, Kabelo says tomorrow morning. If they met on Monday 4 January, that is Tuesday 5
-January." Spend it on what is easy to get wrong here:
-- Which day did this really happen? Test meeting.day against everything people say. Go through
-  the small clues one by one before you settle on a day.
+THE DAY COMES FIRST
+Fill meeting_day before anything else, clues first. meeting.origin says how far to trust the
+supplied day.
+- If the note states the day, or it was given or confirmed, clues is empty.
+- If nothing in a conversation narrows it down, date is the supplied day and options is empty.
+- decides names only the deadlines that would move, such as "Kabelo's pull request". It is null
+  when every deadline is the same on each day that survived.
+
+THEN QUESTION YOURSELF
+Fill reflection next: 1-3 entries for a short note, 3-7 for a conversation. Talk to yourself in
+first person about this note, doubting and then settling, for example: "Wait, Devin asked for more
+time at the end. Did anyone agree? Yes, Thandeka did, so it is Friday." Do not repeat the day of
+the meeting. Spend it on what is easy to get wrong here:
 - For each promise: was it refused, handed over, moved or relaxed later on? Where did it end?
 - Who said the final yes, and in which turn?
+- Does any date contradict itself or another one?
 - What is only mentioned once, near the end, or in passing?
 Everything after reflection must follow from it.
 
-meeting_day: the day you concluded, why, and the exact words that prove it. meeting.origin says
-how far to trust the supplied day.
-- A header, message date or a pair like "next week Friday, 15 January" settles it: known is true.
-- A quick personal note was simply written on the supplied day: known is true.
-- A transcript or chat between people is often pasted days later. If its origin was never
-  checked, it has relative deadlines, and nothing in it reveals the day, then known is false.
 Then a short descriptive title, a factual 1-3 sentence summary, and the tasks in source order.
 In each task fill why first and let the other fields follow from it.
 """
@@ -144,16 +171,17 @@ RECONSIDER = (
 You wrote the numbered draft. Put it aside and read the original again from the first line to
 the last, as if a colleague had written the draft and you had to sign it.
 
-Fill reflection first, 2-6 entries, in first person. Doubt your own answers one at a time:
-"Did Devin's deadline really stay on Wednesday?" and then settle each from the note.
+If you worked out the meeting day yourself, doubt that first and fill meeting_day afresh. Go
+through every speaker's turns again for remarks you missed, put them all in clues with the days
+each one leaves possible, and count which days survive. If you were sure, look for a second day
+that also fits. If you were unsure, look for a remark that rules one out. When the day changes,
+correct each deadline that counts from it. If the day was given or confirmed, meeting_day is null.
+
+Then fill reflection, 2-5 entries, in first person. Doubt your own answers one at a time: "Did
+Devin's deadline really stay on Wednesday?" and settle each from the note.
 things_to_check lists facts that did not add up, such as a quote that is not word for word or
 a date that a plain calendar count reads differently. Answer each one. The count is only
 arithmetic. You understand the conversation, so keep your date when it is right.
-
-If you worked out the meeting day yourself, doubt it first. Quote every phrase that counts from
-that day, such as yesterday, over the weekend, tomorrow or by Wednesday, and say which days each
-one makes unlikely. If another day fits better, give it in meeting_day and correct each deadline
-that counts from it.
 
 Then correct the draft:
 - revisions: by zero-based index, a full corrected task, or null to drop a task that is
@@ -165,10 +193,12 @@ Then correct the draft:
 - summary: only if the current one is now wrong, otherwise null.
 - project: the exact short name the note gives the project, or null. A heading such as
   "Team sync - Client Portal Rollout" names one. A person, team or generic topic does not.
-- highlights: up to 3 short exact quotes for key decisions, blockers or priorities.
-- insights: for conversations, 1-6 facts worth remembering, each with an exact quote.
-  Decision = agreed outcome, Priority = goal or constraint, Risk = blocker or hold,
-  Open question = still unresolved at the end. Prefer specific numbers and dates.
+- insights: for conversations, 1-6 facts worth remembering, each with an exact quote and each
+  a different point. Decision = agreed outcome, Priority = goal or constraint, Risk = blocker or
+  hold, Open question = still unresolved at the end. Prefer specific numbers and dates.
+- highlights: only for a note without insights, up to 3 short exact quotes. Otherwise empty, so
+  that nothing is said twice.
+Some rereads have no field for the last three. Then leave them out.
 When everything already holds, return empty revisions and missed. That is a good result.
 """
 )
@@ -182,6 +212,10 @@ about what each answer changes: that task, any other task that depends on it, th
 Put a name or date they gave into the task. Revise every task the answer touches, even when its
 date was already right, so that why explains the settled answer and no longer mentions the doubt.
 A skipped question stays open and is not asked again. Ask something new only if an answer creates a new contradiction.
+If they corrected the day of the meeting, it is certain now. Recount every deadline that counts
+from it, such as tomorrow, Friday or in three days, and rewrite its why. A deadline that names its
+own date stays where it is.
+Return insights only if an answer makes one of them wrong or settles it. Then return the full list.
 """
 )
 LOG = logging.getLogger(__name__)
@@ -206,6 +240,8 @@ def inference_schema(value):
 
 THINK_SCHEMA = inference_schema(Extraction.model_json_schema())
 RECONSIDER_SCHEMA = inference_schema(Audit.model_json_schema())
+# Later rereads leave the key points alone. Writing them again only costs time.
+RECHECK_SCHEMA = inference_schema(Recheck.model_json_schema())
 
 
 class AgentError(Exception):
@@ -268,39 +304,41 @@ async def converse(
     yield {}, raw
 
 
+def text_in(value, *keys) -> bool:
+    return isinstance(value, dict) and all(
+        isinstance(value.get(k), str) and value[k].strip() for k in keys
+    )
+
+
 def new_thoughts(partial: dict, seen: int) -> list[dict]:
-    """Self-questions that finished streaming since the last look."""
+    """Conclusions about the day and self-questions that finished streaming since the last look."""
+    # The last field may still be growing. The one after it proves that it is whole.
+    *done, growing = partial or [""]
+    ready = []
+    day = partial.get("meeting_day")
+    if "meeting_day" in done and text_in(day, "why") and day.get("clues"):
+        ready.append(("Which day did this happen?", day["why"]))
     thoughts = partial.get("reflection")
-    ready = [
-        {
-            "type": "thinking",
-            "question": t["question"][:240],
-            "answer": t["answer"][:600],
-        }
-        for t in (thoughts if isinstance(thoughts, list) else [])[:8]
-        if isinstance(t, dict)
-        and isinstance(t.get("question"), str)
-        and isinstance(t.get("answer"), str)
-        and t["question"].strip()
-        and t["answer"].strip()
+    thoughts = thoughts[:8] if isinstance(thoughts, list) else []
+    if growing == "reflection":
+        thoughts = thoughts[:-1]
+    ready += [
+        (t["question"], t["answer"])
+        for t in thoughts
+        if text_in(t, "question", "answer")
     ]
-    # The last entry may still be growing. The next field proves that it is whole.
-    if len(partial) == 1:
-        ready = ready[:-1]
-    return ready[seen:]
+    return [
+        {"type": "thinking", "question": question[:240], "answer": answer[:600]}
+        for question, answer in ready[seen:]
+    ]
 
 
 async def reread(
-    client, model, note, draft, prompt, seconds, extra
-) -> AsyncIterator[dict | Audit]:
+    client, model, note, given, draft, prompt, seconds, extra, brief
+) -> AsyncIterator[dict | Recheck]:
     """One more look at the draft. Yields thoughts, then the corrections."""
     payload = {
-        "original": describe(
-            note,
-            draft.meeting_day.why
-            if note.reference == "auto" and draft.meeting_day
-            else "",
-        ),
+        "original": describe(note, draft.meeting_day, given),
         "summary": draft.summary,
         "draft": [
             {"index": i, **task.model_dump(exclude={"settled"})}
@@ -310,8 +348,9 @@ async def reread(
     }
     seen = 0
     raw = ""
+    schema = RECHECK_SCHEMA if brief else RECONSIDER_SCHEMA
     async for partial, raw in converse(
-        client, model, prompt, payload, RECONSIDER_SCHEMA, LEVEL, seconds
+        client, model, prompt, payload, schema, LEVEL, seconds
     ):
         for thought in new_thoughts(partial, seen):
             seen += 1
@@ -331,10 +370,17 @@ def decision(task: Action | None) -> tuple | None:
     )
 
 
+class Settled(NamedTuple):
+    draft: Extraction
+    audit: Audit
+    note: NoteInput  # Dated on the day the model worked out.
+    checked: bool  # At least one full reread finished.
+
+
 async def settle(
     client,
     model,
-    note,
+    given,
     draft,
     deadline,
     *,
@@ -342,11 +388,13 @@ async def settle(
     extra=None,
     said=(),
     limit=REREADS,
-) -> AsyncIterator[dict | tuple[Extraction, Audit, NoteInput]]:
+) -> AsyncIterator[dict | Settled]:
     """Reread until a full pass changes nothing, so a question is never the first resort."""
     now = asyncio.get_running_loop().time
-    audit = Audit(revisions=[], missed=[], highlights=[])
+    audit = Audit(revisions=[], missed=[])
     extra = extra or {}
+    checked = False
+    note = place(given, draft.meeting_day)
     for turn in range(limit):
         seconds = min(30, deadline - now())
         if seconds < 8:
@@ -357,7 +405,15 @@ async def settle(
         try:
             async with asyncio.timeout(seconds):
                 async for step in reread(
-                    client, model, note, draft, prompt, seconds, extra | checks
+                    client,
+                    model,
+                    note,
+                    given,
+                    draft,
+                    prompt,
+                    seconds,
+                    extra | checks,
+                    checked,
                 ):
                     if not isinstance(step, Audit):
                         yield step
@@ -367,56 +423,47 @@ async def settle(
                         for edit in step.revisions
                         if 0 <= edit.index < len(draft.tasks)
                     )
-                    day = draft.meeting_day
+                    before = draft.meeting_day
                     draft = revise(draft, step)
+                    draft.meeting_day = step.meeting_day or before
                     # Every relative deadline hangs on this day, so it is doubted too.
-                    if note.reference == "auto" and step.meeting_day:
-                        moved, _ = place(note, step)
-                        changed = changed or moved.date != note.date
-                        note, day = moved, step.meeting_day
-                    draft.meeting_day = day
-                    audit = step.model_copy(
-                        update={
-                            "project": step.project or audit.project,
-                            "highlights": step.highlights or audit.highlights,
-                            "insights": step.insights or audit.insights,
-                        }
-                    )
+                    moved = place(given, draft.meeting_day)
+                    changed = changed or moved.date != note.date
+                    if before and step.meeting_day and given.reference == "auto":
+                        changed = changed or before.known != step.meeting_day.known
+                    note = moved
+                    audit = combine(audit, step)
+                    checked = True
         except Exception as exc:  # noqa: BLE001 - a failed reread keeps the last good draft
             LOG.warning("Reread %d unavailable (%s)", turn + 1, type(exc).__name__)
             break
         if not changed:
             break
-    yield draft, audit, note
+    yield Settled(draft, audit, note, checked)
 
 
-def place(note: NoteInput, draft: Extraction | Audit) -> tuple[NoteInput, dict | None]:
-    """Use the day the model worked out. Pause only if the human picked a different one."""
-    found = draft.meeting_day
-    if not found or note.reference not in {"auto", "selected"}:
-        return note, None
-    day = valid_day(found.date)
-    quote = exact(note.text, found.quote) if found.quote else ""
-    if note.reference == "auto" and not found.known:
-        fits = [valid_day(d) for d in (found.date, *found.options)]
-        fits = [d for d in dict.fromkeys(fits) if d and d != note.date.isoformat()]
-        return note, {
-            "type": "clarify",
-            "dates": fits[:3],
-            "excerpt": quote[:240],
-            **({"reason": found.why} if fits else {}),
+def combine(earlier: Audit, latest: Audit) -> Audit:
+    """A later pass returns key points only when they changed."""
+    return latest.model_copy(
+        update={
+            "project": latest.project or earlier.project,
+            "highlights": latest.highlights or earlier.highlights,
+            "insights": latest.insights or earlier.insights,
         }
-    if not day or day == note.date.isoformat() or not found.known:
-        return note, None
-    real = date.fromisoformat(day)
-    if note.reference == "auto":
-        return note.model_copy(update={"date": real, "time": None}), None
-    return note, {
-        "type": "clarify",
-        "dates": [d for d in (day, *map(valid_day, found.options)) if d][:3],
-        "excerpt": quote[:240],
-        "reason": f"You chose {long_day(note.date)}, but the note points to {long_day(real)}. {found.why}",
-    }
+    )
+
+
+def place(note: NoteInput, found: MeetingDay | None) -> NoteInput:
+    """Count from the day the model worked out. A day the human confirmed never moves."""
+    day = valid_day(found.date) if found else ""
+    if (
+        not day
+        or note.reference not in {"auto", "selected"}
+        or day == note.date.isoformat()
+        or (note.reference == "selected" and not found.known)
+    ):
+        return note
+    return note.model_copy(update={"date": date.fromisoformat(day), "time": None})
 
 
 async def generate(
@@ -454,23 +501,28 @@ async def generate(
                 yield {"type": "actions", "summary": summary, "count": total}
     yield {"type": "checking"}
     draft = Extraction.model_validate_json(raw)
-    supplied = note.date
-    note, pause = place(note, draft)
-    if pause:
-        yield pause
-        return
-    if note.date != supplied:
-        yield {
-            "type": "reference",
-            "date": note.date.isoformat(),
-            "time": note.time or "",
-        }
+    if note.reference not in {"auto", "selected"}:
+        draft.meeting_day = None
+    day = place(note, draft.meeting_day)
+    if day.date != note.date:
+        yield {"type": "reference", "date": day.date.isoformat(), "time": ""}
     yield {"type": "reconciling"}
     async for step in settle(client, reviewer, note, draft, deadline):
         if isinstance(step, dict):
             yield step
-        else:
-            yield {"type": "result", "draft": finish(*step)}
+            continue
+        if step.note.date != day.date:
+            yield {
+                "type": "reference",
+                "date": step.note.date.isoformat(),
+                "time": step.note.time or "",
+            }
+        yield {
+            "type": "result",
+            "draft": finish(
+                step.draft, step.audit, step.note, given=note, checked=step.checked
+            ),
+        }
 
 
 def failure(exc: Exception) -> str:
@@ -601,7 +653,21 @@ async def resume(
             }
         )
     said = said[-16:]
-    if client and any(answer.answer.strip() for answer in reply.answers):
+    before = reply.state.day
+    moved = before is not None and before != note.date
+    if moved:
+        answers.append(
+            {
+                "about": "every deadline that counts from the day of the meeting",
+                "question": f"Was this meeting on {long_day(before)}?",
+                "answer": f"No, it was on {long_day(note.date)}.",
+            }
+        )
+    if moved or (draft.meeting_day and not draft.meeting_day.known):
+        # The human settled it, so the doubt is no longer worth explaining.
+        draft.meeting_day = None
+    checked = False
+    if client and (moved or any(a.answer.strip() for a in reply.answers)):
         yield {"type": "applying"}
         reviewer = REVIEW_MODEL if model == DEFAULT_MODEL else model
         deadline = asyncio.get_running_loop().time() + 40
@@ -619,18 +685,22 @@ async def resume(
             if isinstance(step, dict):
                 yield step
                 continue
-            draft, latest, _ = step
-            audit = latest.model_copy(
-                update={
-                    "project": latest.project or audit.project,
-                    "highlights": latest.highlights or audit.highlights,
-                    "insights": latest.insights or audit.insights,
-                }
-            )
+            draft, audit, checked = step.draft, combine(audit, step.audit), step.checked
+    if moved and not checked:
+        recount(draft, before, note.date)
     yield {
         "type": "result",
         "draft": finish(draft, audit, note, said, ask=reply.round < 2, mode=mode),
     }
+
+
+def recount(draft: Extraction, before: date, day: date) -> None:
+    """Without a model, move only the deadlines that plainly counted from the old day."""
+    for task in draft.tasks:
+        words = task.due or ""
+        counted, _ = resolve_due(words, words, before, None)
+        if counted and counted == task.date and not task.settled.get("deadline"):
+            task.date = resolve_due(words, words, day, None)[0] or task.date
 
 
 def encode(event: dict) -> bytes:
