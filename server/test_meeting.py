@@ -4,8 +4,8 @@ from .mira.extraction import (
     Action,
     Audit,
     Extraction,
-    MeetingReview,
     NoteInput,
+    Question,
     apply_audit,
     uncovered_promises,
     verified,
@@ -22,11 +22,9 @@ def note(text):
 
 
 def action(
-    source, quote, *, owner=None, timing=None, uncertain=None, title="Confirm the order"
+    source, quote, *, owner=None, timing=None, ask=None, title="Confirm the order"
 ):
-    task = Action(
-        title=title, owner=owner, excerpt=quote, due=timing, uncertain=uncertain
-    )
+    task = Action(title=title, owner=owner, excerpt=quote, due=timing, ask=ask)
     return verified(
         Extraction(title="Follow up", summary="Open items", tasks=[task]), note(source)
     )["tasks"][0]
@@ -74,10 +72,15 @@ def test_same_sentence_second_verb_and_relaxed_deadline():
     )
     assert a["owner"] == "Oscar Li" and not a["date"] and a["check"]
     assert action(text, "send the invitation to Jules.")["owner"] == "Oscar Li"
-    b = action(
-        text, "I'll create the poster by tonight", timing="tonight", uncertain="both"
-    )
-    assert not b["owner"] and not b["date"]
+    assert [q["field"] for q in a["ask"]] == ["deadline"]
+    assert "No rush on the poster" in a["ask"][0]["why"]
+    # A model that already understood "no rush" is not overruled by the old wording.
+    b = action(text, "I'll create the poster by tonight", title="Create the poster")
+    assert not b["date"] and b["check"] and not b.get("ask")
+    # Nor does it get to ask about something the source already proves.
+    doubt = Question(field="owner", question="Who is this?", why="Unsure", options=[])
+    c = action(text, "send the invitation to Jules.", ask=doubt)
+    assert c["owner"] == "Oscar Li" and not c.get("ask")
 
 
 def test_ambiguous_quote_does_not_select_a_speaker():
@@ -101,10 +104,11 @@ def test_second_commitment_and_unnamed_speaker_recovered():
 def test_exact_project_and_insight_validation():
     n = note("Project: Finch\nJo Lim: We decided to use the north gate.")
     assert len(get_turns(n.text)) == 1
-    a = Audit(project="Fiction", revisions=[], missed=[], highlights=[])
-    m = MeetingReview(
+    a = Audit(
+        project="Fiction",
         revisions=[],
         missed=[],
+        highlights=[],
         insights=[
             {"kind": "Risk", "text": "Weather", "excerpt": "never mentioned"},
             {
@@ -114,9 +118,7 @@ def test_exact_project_and_insight_validation():
             },
         ],
     )
-    out = apply_audit(
-        Extraction(title="Meeting", summary="Venue", tasks=[]), a, n, meeting=m
-    )
+    out = apply_audit(Extraction(title="Meeting", summary="Venue", tasks=[]), a, n)
     assert not out["project"]
     assert [insight["kind"] for insight in out["insights"]] == ["Decision"]
 

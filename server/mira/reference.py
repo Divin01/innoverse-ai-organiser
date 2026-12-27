@@ -1,11 +1,11 @@
 """Resolve the meeting date before inference, without retaining a server session."""
 
 import re
-from datetime import date
+from datetime import date, timedelta
 
-from .extraction import NoteInput
-from .meeting import get_turns
-from .timing import DATED, NAMED, WEEKDAY, deadline
+from .extraction import MeetingDay, NoteInput, calendar_day
+from .meeting import exact, get_turns
+from .timing import DATED, NAMED, WEEKDAY, WEEKDAYS, deadline
 
 HEADING = re.compile(
     r"\b(?:sync|standup|meeting|transcript|minutes|call|notes|catch[- ]?up|review|workshop)\b",
@@ -52,6 +52,88 @@ def heading_dates(note: NoteInput) -> list[str]:
     return days
 
 
+# Phrases that tie a relative day to a calendar date also date the meeting itself.
+TIED = re.compile(
+    rf"\b(?P<lead>next week|this|today|tomorrow|yesterday),?\s+(?:(?P<weekday>{WEEKDAY}),?\s+)?(?:the\s+)?(?P<day>{DATED}|{NAMED})\b|"
+    rf"\b(?P<after>{WEEKDAY}) next week,?\s+(?:the\s+)?(?P<then>{DATED}|{NAMED})\b",
+    re.IGNORECASE,
+)
+
+
+def long_day(day: date) -> str:
+    return f"{day:%A} {day.day} {day:%B %Y}"
+
+
+def meeting_window(note: NoteInput) -> tuple[date, date, re.Match] | None:
+    """Work out when the conversation happened from what it says about dates.
+
+    "Next week Friday, 15 January" can only be said in the week before.
+    """
+    window = None
+    for match in TIED.finditer(note.text):
+        lead = (match["lead"] or "next week").casefold()
+        weekday = (match["weekday"] or match["after"] or "").casefold()
+        words = match["day"] or match["then"]
+        years = (
+            [""]
+            if re.search(r"\d{4}", words)
+            else [f" {note.date.year + offset}" for offset in (0, 1, -1)]
+        )
+        days = [
+            date.fromisoformat(value)
+            for year in years
+            if (value := deadline(words + year, date.min))
+        ]
+        days = [d for d in days if not weekday or WEEKDAYS[d.weekday()] == weekday]
+        if not days or (lead == "this" and not weekday):
+            continue
+        day = min(days, key=lambda d: abs(d - note.date))
+        monday = day - timedelta(days=day.weekday())
+        first, last = {
+            "next week": (monday - timedelta(days=7), monday - timedelta(days=1)),
+            "this": (monday, day),
+            "today": (day, day),
+            "tomorrow": (day - timedelta(days=1),) * 2,
+            "yesterday": (day + timedelta(days=1),) * 2,
+        }[lead]
+        if window and (first > window[1] or last < window[0]):
+            return None  # The note disagrees with itself, so it proves nothing.
+        if window:
+            first, last = max(first, window[0]), min(last, window[1])
+            match = window[2]
+        window = first, last, match
+    return window
+
+
+def snippet(text: str, start: int, end: int) -> str:
+    """A short readable quote around a match, cut at word boundaries."""
+    first = max(text.rfind("\n", 0, start) + 1, start - 58)
+    last = text.find("\n", end)
+    last = min(last if last >= 0 else len(text), end + 56)
+    quote = text[first:last].strip()
+    if first and not text[first - 1].isspace():
+        quote = "…" + quote.partition(" ")[2]
+    if last < len(text) and not text[last].isspace():
+        quote = quote.rpartition(" ")[0] + "…"
+    return quote.strip()
+
+
+def disputed_day(note: NoteInput, proposed: MeetingDay | None) -> dict | None:
+    """Pause when the model finds quoted proof that the meeting was on another day."""
+    if note.reference not in {"auto", "selected"} or not proposed:
+        return None
+    day, quote = calendar_day(proposed.date), exact(note.text, proposed.quote)
+    if not day or not quote or day == note.date.isoformat():
+        return None
+    start = note.text.index(quote)
+    return {
+        "type": "clarify",
+        "dates": [day],
+        "excerpt": snippet(note.text, start, min(start + len(quote), start + 36)),
+        "reason": f"You chose {long_day(note.date)}, but the note reads as if the meeting was on {long_day(date.fromisoformat(day))}.",
+    }
+
+
 def anchor(note: NoteInput) -> tuple[NoteInput, dict | None]:
     if note.reference == "confirmed":
         return note, None
@@ -76,18 +158,22 @@ def anchor(note: NoteInput) -> tuple[NoteInput, dict | None]:
         flags=re.IGNORECASE,
     )
     relative = RELATIVE.search(undated)
+    window = None if days else meeting_window(note)
+    if window and not window[0] <= note.date <= window[1]:
+        first, last, match = window
+        options = [first + timedelta(days=i) for i in range((last - first).days + 1)]
+        span = (
+            f"between {long_day(first)} and {long_day(last)}"
+            if first != last
+            else f"on {long_day(first)}"
+        )
+        return note, {
+            "type": "clarify",
+            "dates": [d.isoformat() for d in options[:3]],
+            "excerpt": snippet(note.text, match.start(), match.end()),
+            "reason": f"You chose {long_day(note.date)}, but the note says “{match[0]}”. That puts the meeting {span}.",
+        }
     if conflict or (note.reference == "auto" and meeting and relative and not days):
-        quote = ""
-        if relative:
-            start = max(
-                note.text.rfind("\n", 0, relative.start()) + 1, relative.start() - 58
-            )
-            end = note.text.find("\n", relative.end())
-            end = min(end if end >= 0 else len(note.text), relative.end() + 56)
-            quote = note.text[start:end].strip()
-            if start and not note.text[start - 1].isspace():
-                quote = "…" + quote.partition(" ")[2]
-            if end < len(note.text) and not note.text[end].isspace():
-                quote = quote.rpartition(" ")[0] + "…"
-        return note, {"type": "clarify", "dates": days[:3], "excerpt": quote.strip()}
+        quote = snippet(note.text, relative.start(), relative.end()) if relative else ""
+        return note, {"type": "clarify", "dates": days[:3], "excerpt": quote}
     return note, None

@@ -25,8 +25,15 @@ WEEKDAY = r"(?:mon|tues|wednes|thurs|fri|satur|sun)day"
 ORDINAL = r"\d{1,2}(?:st|nd|rd|th)?"
 NAMED = rf"(?:{MONTH} {ORDINAL}|{ORDINAL} {MONTH})"
 DATED = rf"(?:\d{{4}}-\d\d-\d\d|{NAMED},? \d{{4}})"
+# "Thursday, 7 January" is one deadline. Reading it as two loses the date.
+SPOKEN = rf"(?:next week |this |next )?{WEEKDAY},? (?:the )?(?:{DATED}|{NAMED})"
+PAIRED = re.compile(
+    rf"(?:next week |this |next )?(?P<weekday>{WEEKDAY}),? (?:the )?(?P<day>{DATED}|{NAMED})"
+)
+NEXT_WEEK = rf"(?:next week(?: on)? {WEEKDAY}|{WEEKDAY} next week)"
 DAY = (
-    rf"(?:(?:today|tomorrow|the day after tomorrow)(?: (?:morning|afternoon|evening))?(?:, {WEEKDAY})?|"
+    rf"(?:{SPOKEN}|{NEXT_WEEK}(?: (?:morning|afternoon|evening))?|"
+    rf"(?:today|tomorrow|the day after tomorrow)(?: (?:morning|afternoon|evening))?(?:, {WEEKDAY})?|"
     rf"tonight|next week|(?:this |next )?{WEEKDAY}(?: (?:morning|afternoon|evening))?|{DATED}|{NAMED}|in \w+ (?:days?|weeks?))"
 )
 CLOCK = (
@@ -39,8 +46,24 @@ PHRASE = (
     rf"{DAY}(?:,? (?:at |by |before )?{CLOCK})?|{CLOCK}(?:,? (?:on |by )?{DAY})?|"
     rf"{DURATION}|as soon as possible|before \w+)"
 )
+# A window, not a day. Nobody may turn one of these into an exact deadline.
+VAGUE = re.compile(
+    r"\b(?:(?:next|this|coming) (?:week|month|quarter|year)|soon|asap|as soon as possible|sometime|eventually|whenever|later)\b",
+    re.IGNORECASE,
+)
 TIMING = re.compile(rf"(?<![\w:]){PHRASE}(?![\w:]|\s*[ap]\.?m\b)", re.IGNORECASE)
 ENDING = re.compile(rf"\s+({PHRASE})$", re.IGNORECASE)
+
+
+WEEKDAYS = [
+    "monday",
+    "tuesday",
+    "wednesday",
+    "thursday",
+    "friday",
+    "saturday",
+    "sunday",
+]
 
 
 def number(value: str) -> int:
@@ -59,6 +82,19 @@ def deadline(phrase: str, anchor: date) -> str:
         if not target or target <= anchor.isoformat():
             return ""
         return (date.fromisoformat(target) - timedelta(days=1)).isoformat()
+    paired = PAIRED.fullmatch(value)
+    if paired:
+        target = deadline(paired["day"], anchor)
+        if (
+            not target
+            or WEEKDAYS[date.fromisoformat(target).weekday()] != paired["weekday"]
+        ):
+            return ""
+        return target
+    if re.fullmatch(rf"{NEXT_WEEK}(?: (?:morning|afternoon|evening))?", value):
+        index = WEEKDAYS.index(re.search(WEEKDAY, value)[0])
+        monday = anchor - timedelta(days=anchor.weekday())
+        return (monday + timedelta(days=7 + index)).isoformat()
     relative = re.fullmatch(
         rf"(today|tomorrow|the day after tomorrow)(?: (?:morning|afternoon|evening))?(?:, ({WEEKDAY}))?",
         value,
@@ -69,18 +105,9 @@ def deadline(phrase: str, anchor: date) -> str:
         value
     )
     # A bare weekday means its next occurrence, including the note day itself.
-    weekdays = [
-        "monday",
-        "tuesday",
-        "wednesday",
-        "thursday",
-        "friday",
-        "saturday",
-        "sunday",
-    ]
     weekday = re.sub(r" (morning|afternoon|evening)$", "", value.removeprefix("this "))
-    if weekday in weekdays:
-        offset = (weekdays.index(weekday) - anchor.weekday()) % 7
+    if weekday in WEEKDAYS:
+        offset = (WEEKDAYS.index(weekday) - anchor.weekday()) % 7
     days = re.fullmatch(
         rf"in ({COUNT}) (day|week)s?",
         value,
@@ -91,7 +118,7 @@ def deadline(phrase: str, anchor: date) -> str:
     try:
         if offset is not None:
             resolved = anchor + timedelta(days=offset)
-            if relative and relative[2] and weekdays[resolved.weekday()] != relative[2]:
+            if relative and relative[2] and WEEKDAYS[resolved.weekday()] != relative[2]:
                 return ""
             return resolved.isoformat()
         if re.fullmatch(NAMED, value):
@@ -109,6 +136,17 @@ def deadline(phrase: str, anchor: date) -> str:
     except OverflowError:
         pass
     return ""
+
+
+def weekday_clash(phrase: str, anchor: date) -> list[str]:
+    """Both readings when a named weekday and its calendar date disagree."""
+    match = PAIRED.search(phrase.casefold())
+    target = deadline(match["day"], anchor) if match else ""
+    if not target:
+        return []
+    day = date.fromisoformat(target)
+    gap = (WEEKDAYS.index(match["weekday"]) - day.weekday() + 3) % 7 - 3
+    return [target, (day + timedelta(days=gap)).isoformat()] if gap else []
 
 
 def clock_value(value: str) -> str:

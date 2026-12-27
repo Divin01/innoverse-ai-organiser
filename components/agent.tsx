@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { AlignLeft, Check, FileText, ListChecks, RotateCw, ScanSearch, ShieldCheck, X } from "lucide-react";
-import { analyse, type Progress, type Questions, type RequestDraft, type Review } from "@/lib/analysis";
+import { AlignLeft, Check, FileText, ListChecks, MessagesSquare, RotateCw, ScanSearch, ShieldCheck, X } from "lucide-react";
+import { toast } from "sonner";
+import { analyse, type Progress, type Questions, type Reply, type RequestDraft, type Review, type Thought } from "@/lib/analysis";
 import { draftNote, pretty, withTime } from "@/lib/organiser";
 import { useWorkspace } from "./context";
 import { Clarification } from "./clarification";
@@ -37,14 +38,15 @@ function MiraOrb() {
 }
 
 function Activity({ progress, ready }: { progress: Progress | null; ready: boolean }) {
-  const index = ready ? steps.length : !progress ? 0 : progress.type === "actions" ? 2 : ["checking", "reconciling", "resolving"].includes(progress.type) ? 3 : 1;
+  const index = ready ? steps.length : !progress ? 0 : progress.type === "actions" ? 2 : ["checking", "reconciling", "resolving", "applying"].includes(progress.type) ? 3 : 1;
   return <ol className="activity" aria-label="Analysis steps">
     {steps.map(({ label, icon: Icon }, i) => {
       const status = i < index ? "done" : i === index ? "current" : "pending";
       return <li key={label} data-step={status} aria-current={i === index ? "step" : undefined}>
         <span className="step-symbol">{i < index ? <Check size={16}/> : <Icon size={17}/>}</span>
         <div>
-          {i === 3 && progress?.type === "resolving" ? "Recheck unclear details against the original note" :
+          {i === 3 && progress?.type === "applying" ? "Rethink the draft with your answers" :
+            i === 3 && progress?.type === "resolving" ? "Recheck unclear details against the original note" :
             i === 3 && progress?.type === "reconciling" ? "Review decisions, handovers and open questions" : label}
           {i === 1 && progress?.type === "actions" && <p>{progress.summary}</p>}
           {i === 1 && progress?.type === "retry" && <p>Rechecking the response against your note</p>}
@@ -54,6 +56,16 @@ function Activity({ progress, ready }: { progress: Progress | null; ready: boole
       </li>;
     })}
   </ol>;
+}
+
+function Thoughts({ items }: { items: Thought[] }) {
+  if (!items.length) return null;
+  return <section className="thoughts" aria-label="Questions Mira asked itself">
+    <h3><MessagesSquare size={15}/>Mira is questioning itself</h3>
+    <dl>{items.slice(-2).map(({ question, answer }) => <div key={question + answer}>
+      <dt>{question}</dt><dd>{answer}</dd>
+    </div>)}</dl>
+  </section>;
 }
 
 export function AgentScreen({ request: original }: { request: RequestDraft }) {
@@ -68,7 +80,10 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
     setRequest({ ...request, date, time, reference: "confirmed" });
     ask(null);
     setProgress(null);
+    setThoughts([]);
   }
+  const [reply, setReply] = useState<Reply>();
+  const [thoughts, setThoughts] = useState<Thought[]>([]);
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
     panel.current?.focus();
@@ -103,19 +118,26 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
         const next = await analyse(request, signal, event => {
           if (signal.aborted) return;
           if (event.type === "reference") setReference({ date: event.date, time: event.time });
+          else if (event.type === "thinking") setThoughts(items => [...items, event]);
           else setProgress(event);
-        });
+        }, reply);
         if (signal.aborted) return;
         if ("kind" in next) setReady(next);
         else ask(next);
       } catch (cause) {
         if (stop.signal.aborted) return;
+        if (reply) {
+          // Never make someone answer twice because a request failed.
+          toast("Mira couldn’t rethink the draft. Your answers are in it.");
+          setReady(reply.fallback);
+          return;
+        }
         const code = timeout.aborted ? "timeout" : cause instanceof Error ? cause.message : "";
         setError(errors[code] ?? "Mira couldn’t finish the analysis. Please try again.");
       }
     });
     return () => stop.abort();
-  }, [request, attempt]);
+  }, [request, attempt, reply]);
 
   return <div className="agent-screen" ref={panel} tabIndex={-1} role="region" aria-labelledby="agent-title">
         <div className="agent-top">
@@ -127,8 +149,9 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
           <div className={"agent-centre" + (questions ? " has-questions" : "")}>
             <MiraOrb/>
             {questions ? <Clarification prompt={questions} request={request} resume={resume}
+              reply={value => { setProgress({ type: "applying" }); setThoughts([]); ask(null); setReply(value); }}
               finish={review => { ask(null); open(review); }}/> : <>
-            <h2 id="agent-title">{error ? "Your note is still here" : ready ? "Ready for review" : "Organising your note"}</h2>
+            <h2 id="agent-title">{error ? "Your note is still here" : ready ? "Ready for review" : reply ? "Thinking it through again" : "Organising your note"}</h2>
             {error ? <div className="agent-failure">
               <p role="alert">{error}</p>
               <div>
@@ -138,6 +161,7 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
                 })}>Create on-device draft</button>
                 <button className="primary" onClick={() => {
                   setProgress(null);
+                  setThoughts([]);
                   setError("");
                   setAttempt(n => n + 1);
                 }}><RotateCw size={16}/>Try again</button>
@@ -145,6 +169,7 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
             </div> : <>
               <p className="agent-meta">{words.toLocaleString()} {words === 1 ? "word" : "words"}<span>·</span>{withTime(pretty(reference.date, { day: "numeric", month: "long", year: "numeric" }), reference.time)}</p>
               <div role="status" aria-live="polite"><Activity progress={progress} ready={!!ready}/></div>
+              <Thoughts items={thoughts}/>
               <p className="agent-hint">You’ll review everything before it’s saved.</p>
             </>}
             </>}

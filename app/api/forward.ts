@@ -22,8 +22,9 @@ async function readBody(request: Request, limit: number) {
 }
 
 // Only known private endpoints are reachable. Never forward user-supplied headers.
-export async function forward(request: NextRequest, path: "assistant" | "organise" | "workspace" | "health" | "export") {
+export async function forward(request: NextRequest, path: "assistant" | "organise" | "organise/resume" | "workspace" | "health" | "export") {
   const { method } = request;
+  const analysis = path === "organise" || path === "organise/resume";
   const origin = request.headers.get("origin");
   if ((origin && URL.parse(origin)?.host !== request.headers.get("host")) || request.headers.get("sec-fetch-site") === "cross-site") {
     return new Response(null, { status: 403 });
@@ -50,12 +51,12 @@ export async function forward(request: NextRequest, path: "assistant" | "organis
     if (body === null) return new Response(null, { status: 413 });
     const upstream = await fetch(api + "/" + path, {
       method, headers, body, redirect: "error", cache: "no-store",
-      signal: AbortSignal.any([request.signal, AbortSignal.timeout(path === "organise" ? 60000 : path === "assistant" ? 22000 : 12000)]),
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(analysis ? 60000 : path === "assistant" ? 22000 : 12000)]),
     });
     const response = new NextResponse(upstream.ok ? upstream.body : null, {
       status: upstream.status,
       headers: {
-        "Content-Type": path === "organise" ? "application/x-ndjson" : path === "export" ? "application/pdf" : "application/json",
+        "Content-Type": analysis ? "application/x-ndjson" : path === "export" ? "application/pdf" : "application/json",
         "Cache-Control": "private, no-store, no-transform",
         "X-Accel-Buffering": "no",
         "X-Content-Type-Options": "nosniff",

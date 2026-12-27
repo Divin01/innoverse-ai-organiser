@@ -1,13 +1,5 @@
 """Synthetic chat, no provider credentials or personal transcript required."""
 
-import asyncio
-import json
-from types import SimpleNamespace
-from unittest.mock import AsyncMock
-
-import pytest
-
-from .mira.agent import resolve_flags
 from .mira.extraction import Action, Extraction, NoteInput, project_name, verified
 from .mira.extractive import fallback
 from .mira.meeting import get_turns
@@ -79,21 +71,18 @@ def test_two_commitments_same_turn_and_explicit_vacancy():
             owner=None,
             excerpt=REPLY,
             due="tomorrow",
-            uncertain="both",
         ),
         Action(
             title="Send the latency report",
             owner=None,
             excerpt=REPLY,
             due=None,
-            uncertain="both",
         ),
         Action(
             title="Rotate keys",
             owner="Ana",
             excerpt=CHAT.splitlines()[1],
             due="before Friday",
-            uncertain="owner",
         ),
     ]
     result = verified(Extraction(title="Finch", summary="Review", tasks=tasks), NOTE)[
@@ -108,49 +97,3 @@ def test_two_commitments_same_turn_and_explicit_vacancy():
         t["excerpt"] in CHAT and not t.get("ask") and not t["check"] for t in result
     )
     assert "latency" not in result[0]["excerpt"] and "11:00" not in result[1]["excerpt"]
-
-
-@pytest.mark.parametrize(
-    "quote, accepted",
-    [
-        (REPLY.split(".")[0], True),
-        ("I will set up the test environment tomorrow", False),
-    ],
-)
-def test_recheck_requires_evidence(quote, accepted):
-    task = {
-        "title": "Set up the test environment",
-        "owner": "",
-        "date": "",
-        "excerpt": "the test environment",
-        "ask": ["owner", "deadline"],
-    }
-    payload = {
-        "revisions": [
-            {
-                "index": 0,
-                "replacement": {
-                    "title": task["title"],
-                    "owner": "Kim",
-                    "due": "tomorrow",
-                    "excerpt": quote,
-                },
-            }
-        ],
-        "insights": [],
-        "missed": [],
-    }
-    create = AsyncMock(
-        return_value=SimpleNamespace(
-            status="completed", output_text=json.dumps(payload)
-        )
-    )
-    client = SimpleNamespace(
-        aio=SimpleNamespace(interactions=SimpleNamespace(create=create))
-    )
-    result = {"tasks": [task]}
-    asyncio.run(resolve_flags(client, "test", NOTE, result))
-    assert create.await_count == 1
-    assert (result["tasks"][0]["owner"] == "Kim") == accepted
-    if not accepted:
-        assert result["tasks"] == [task]

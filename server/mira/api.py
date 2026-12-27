@@ -19,10 +19,10 @@ from google.auth import identity_pool
 from google.auth.exceptions import GoogleAuthError
 from google.cloud import firestore
 
-from .agent import DEFAULT_MODEL, analyse, encode
+from .agent import DEFAULT_MODEL, analyse, encode, resume
 from .assistant import Question, respond
 from .documents import Document, render
-from .extraction import NoteInput
+from .extraction import InvalidDraft, NoteInput, Reply, examine
 from .storage import GuestStorage, Write
 
 if not os.getenv("VERCEL"):
@@ -147,13 +147,10 @@ async def assistant(question: Question):
         return JSONResponse(result, headers=private)
 
 
-@app.post("/organise")
-async def organise(note: NoteInput, request: Request):
-    limit_analysis()
-
+def stream(request: Request, steps):
     async def events():
         async with app.state.limiter:
-            async for event in analyse(app.state.client, app.state.model, note):
+            async for event in steps:
                 if await request.is_disconnected():
                     break
                 yield encode(event)
@@ -161,6 +158,26 @@ async def organise(note: NoteInput, request: Request):
     return StreamingResponse(
         events(), media_type="application/x-ndjson", headers=private
     )
+
+
+@app.post("/organise")
+async def organise(note: NoteInput, request: Request):
+    limit_analysis()
+    return stream(request, analyse(app.state.client, app.state.model, note))
+
+
+@app.post("/organise/resume")
+async def resume_organise(reply: Reply, request: Request):
+    """Continue a paused analysis with the human's answers."""
+    # The browser returns the paused draft, so check it before the headers are sent.
+    if any(answer.task >= len(reply.state.draft.tasks) for answer in reply.answers):
+        raise HTTPException(422)
+    try:
+        examine(reply.state.draft, reply.note)
+    except InvalidDraft:
+        raise HTTPException(422) from None
+    limit_analysis()
+    return stream(request, resume(app.state.client, app.state.model, reply))
 
 
 Guest = Annotated[str, Header(alias="X-Mira-Guest", pattern=r"^[0-9a-f]{64}$")]

@@ -197,6 +197,7 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
       </div>
       <SourceQuote task={t}/>
       {review.checks?.[t.id] && <p className="draft-check">{review.checks[t.id]}</p>}
+      {review.reasons?.[t.id] && <details className="draft-reason"><summary>How Mira worked this out</summary><p>{review.reasons[t.id]}</p></details>}
     </div>) : <TaskList tasks={related}/>}
     {!(review ? tasks : related).length && <p className="subtle">No action items. You can save the note on its own.</p>}
     </div>

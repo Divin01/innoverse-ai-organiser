@@ -109,9 +109,8 @@ def collect(*results):
         item = next(outputs)
         if isinstance(item, Exception):
             raise item
-        if kwargs.get("stream"):
-            return Stream(item)
-        return SimpleNamespace(status="completed", output_text=json.dumps(item))
+        assert kwargs["stream"] is True
+        return Stream(item if isinstance(item, str) else json.dumps(item))
 
     async def run():
         client = SimpleNamespace(

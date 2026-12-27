@@ -320,33 +320,61 @@ def candidates(text: str, turns: list[Turn]):
             yield source, line
 
 
-def relaxed_deadline(text: str, turn: Turn, title: str, excerpt: str) -> bool:
-    """Require both timing language and the same topic in a later passage."""
-    ignored = set(VERBS.split("|")) | {
-        "today",
-        "tonight",
-        "tomorrow",
-        "will",
-        "should",
-        "their",
-        "this",
-        "that",
-        "before",
-        "after",
-        "from",
-        "have",
-        "with",
-        "group",
-        "team",
-    }
-    terms = set(re.findall(r"[^\W\d_]{4,}", title.casefold())) - ignored
-    if not terms:
-        return False
-    after = text[text.find(excerpt, turn.start) + len(excerpt) :]
-    for passage in re.split(r"\n+|(?<=[.!?])\s+", after):
-        if re.search(
-            r"(?i)\b(no rush|take (?:all )?your time|not confirmed|haven['’]t confirmed|deadline (?:has )?changed|new deadline|instead of|moved to|as soon as possible|can we .+ before|not due|deadline is unclear)\b",
-            passage,
-        ) and terms.intersection(re.findall(r"[^\W\d_]{4,}", passage.casefold())):
-            return True
-    return False
+CHANGE = re.compile(
+    r"(?i)\b(no rush|take (?:all )?your time|not confirmed|haven['’]t confirmed|deadline (?:has )?changed|new deadline|instead of|moved to|"
+    r"postpon\w+|push(?:ed)? .{0,80}(?:back|out) to|as soon as possible|can we .+ before|not due|deadline is unclear)\b"
+)
+# Words shared by unrelated tasks. "Friday" or "have" never identifies a topic.
+COMMON = set(VERBS.split("|")) | set(
+    re.findall(
+        r"\w+",
+        """today tonight tomorrow yesterday monday tuesday wednesday thursday friday saturday
+        sunday january february march april june july august september october november december
+        morning afternoon evening week month will should would could their this that these those
+        before after until from have with into when what then than them they your also just group
+        team""",
+    )
+)
+
+
+def topic(text: str) -> set[str]:
+    return set(re.findall(r"[^\W\d_]{4,}", text.casefold())) - COMMON
+
+
+def later_change(text: str, quotes: list[str], titles: list[str], index: int) -> str:
+    """Return a later passage that moves this task's deadline, and only this task's.
+
+    One change of plan belongs to the task it describes best. Matching on any shared
+    word let a moved runbook erase the deadlines of every other task in the meeting.
+    """
+    terms = [topic(title) for title in titles]
+    end = max(text.find(quote) + len(quote) for quote in quotes)
+    for passage in re.split(r"\n+|(?<=[.!?])\s+", text[end:]):
+        if not CHANGE.search(passage):
+            continue
+        words = topic(HEADER.sub("", passage))
+        shared = [len(words & group) for group in terms]
+        if shared[index] and shared[index] == max(shared):
+            return passage.strip()
+    return ""
+
+
+FLEXIBLE = str.maketrans(
+    {c: "['’‘]" for c in "'’‘"}
+    | {c: '["“”]' for c in '"“”'}
+    | {c: "[-–—]" for c in "-–—"}
+)
+
+
+def exact(text: str, quote: str) -> str:
+    """Return the source's own characters for a quote whose punctuation was normalised."""
+    if quote in text:
+        return quote
+    words = [
+        "".join(
+            c.translate(FLEXIBLE) if ord(c) in FLEXIBLE else re.escape(c) for c in word
+        )
+        for word in quote.split()
+    ]
+    match = re.search(r"\s+".join(words), text) if words else None
+    return match[0] if match else ""

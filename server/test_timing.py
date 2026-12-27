@@ -81,9 +81,7 @@ def test_missing_and_uncertain_days_prompt_review():
     note = NoteInput(text=text, date=DAY.isoformat(), time="09:25")
     item = verified(draft, note)["tasks"][0]
     assert item["time"] == "10:00" and not item["date"] and item["check"]
-    task.uncertain = "date"
-    unclear = verified(draft, note)["tasks"][0]
-    assert not unclear.get("time") and not unclear["date"] and unclear["check"]
+    assert [q["field"] for q in item["ask"]] == ["deadline"]
 
 
 @pytest.mark.parametrize("bad", ["24:00", "9:30", "13:72", "14:30Z"])

@@ -68,7 +68,7 @@ def test_unknown_speaker_and_missing_date_pause_then_resume_once():
         assert task["date"] == due
         assert (
             not task["owner"]
-            and task["ask"] == ["owner"]
+            and [q["field"] for q in task["ask"]] == ["owner"]
             and draft["people"] == ["Ana"]
         )
 
