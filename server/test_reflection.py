@@ -303,6 +303,48 @@ def test_a_long_title_is_shortened_and_not_thrown_away():
     assert not any(e["type"] == "retry" for e in events)
 
 
+@pytest.mark.parametrize("word", ["null", " NULL. ", "None", "n/a", "", None])
+def test_the_word_null_never_replaces_the_summary(word):
+    first = draft(*FOUND, summary="The team fixed every deadline.")
+    events = organise(Model(first, {**NOTHING, "summary": word}), meeting())
+    assert events[-1]["draft"]["summary"] == "The team fixed every deadline."
+    assert outcome(events) == DECIDED
+
+
+def test_the_word_null_is_not_an_owner_or_a_reason():
+    unowned = {**FOUND[3], "owner": "null", "due": "None", "date": "null", "why": "null"}  # fmt: skip
+    events = organise(Model(draft(unowned), {**NOTHING, "project": "null"}), meeting())
+    assert outcome(events) == [("", "", None)]
+    assert "why" not in events[-1]["draft"]["tasks"][0]
+
+
+def test_a_missing_summary_is_written_by_the_reread_or_taken_from_the_key_points():
+    blank = draft(RUNBOOK, summary="null")
+    model = Model(blank, {**NOTHING, "summary": "Devin has until Friday."})
+    events = organise(model, meeting())
+    told = [p["problem"] for p in model.requests[1]["things_to_check"]]
+    assert any("summary is empty" in problem for problem in told)
+    assert events[-1]["draft"]["summary"] == "Devin has until Friday."
+    # The readers' progress never shows an empty one either.
+    assert not any(e.get("summary") == "null" for e in events)
+    point = {"kind": "Decision", "text": "The runbook moved to Friday.", "excerpt": AGREED}  # fmt: skip
+    events = organise(Model(blank, {**NOTHING, "insights": [point]}), meeting())
+    assert events[-1]["draft"]["summary"] == "The runbook moved to Friday."
+    # A failed reread leaves nothing but the title. No answer is thrown away for this.
+    events = organise(Model(blank, ValueError("offline")), meeting())
+    assert events[-1]["draft"]["summary"] == "Kickoff"
+    assert not any(e["type"] == "retry" for e in events)
+
+
+def test_a_long_key_point_ends_on_a_whole_word():
+    text = "The cloud budget is capped and any new cluster needs written approval. " * 6
+    point = {"kind": "Priority", "text": text, "excerpt": AGREED}
+    events = organise(Model(draft(RUNBOOK), {**NOTHING, "insights": [point]}), meeting())  # fmt: skip
+    [shown] = events[-1]["draft"]["insights"]
+    assert len(shown["text"]) <= 300 and shown["text"].endswith("…")
+    assert text.startswith(shown["text"][:-1] + " ")
+
+
 def test_the_meeting_day_is_only_asked_when_it_is_the_humans_call():
     # They picked a day the note contradicts.
     found = draft(*FOUND, meeting_day=TUESDAY)

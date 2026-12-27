@@ -29,6 +29,7 @@ from .extraction import (
     NoteInput,
     Recheck,
     Reply,
+    blank,
     revise,
 )
 from .extractive import fallback
@@ -592,7 +593,8 @@ async def generate(
                 )
                 if (
                     isinstance(summary, str)
-                    and 0 < len(summary) <= 900
+                    and not blank(summary)
+                    and len(summary) <= 900
                     and count < total <= 60
                 ):
                     count = total

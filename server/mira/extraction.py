@@ -5,9 +5,16 @@ With the model available, agent.py and review.py leave every decision to it.
 
 import re
 from datetime import date
-from typing import Annotated, Literal
+from typing import Annotated, Literal, get_args
 
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, field_validator
+from pydantic import (
+    BaseModel,
+    BeforeValidator,
+    ConfigDict,
+    Field,
+    field_validator,
+    model_validator,
+)
 
 from .intent import VERBS
 from .meeting import (
@@ -51,23 +58,60 @@ class NoteInput(Schema):
 
 
 def clip(limit: int):
-    """Commentary may run long. Shorten it instead of rejecting a whole analysis."""
+    """Shorten a quote or a list that runs long instead of rejecting a whole analysis."""
     return BeforeValidator(lambda v: v[:limit] if isinstance(v, (str, list)) else v)
+
+
+def shorten(limit: int):
+    """The same for sentences people read. They end on a whole word."""
+
+    def cut(value):
+        if not isinstance(value, str) or len(value := value.strip()) <= limit:
+            return value
+        return value[: limit - 1].rsplit(None, 1)[0].rstrip(" ,;:–—-") + "…"
+
+    return BeforeValidator(cut)
+
+
+def blank(value) -> bool:
+    """Models sometimes write the word null where they mean to leave a field empty."""
+    return isinstance(value, str) and value.strip(" .\"'").casefold() in {
+        "",
+        "null",
+        "none",
+        "n/a",
+    }
+
+
+class Filled(Schema):
+    """Filled in by the model. A field that may stay empty is empty when it says so in words."""
+
+    @model_validator(mode="before")
+    @classmethod
+    def leave_empty(cls, data):
+        if not isinstance(data, dict):
+            return data
+        optional = {
+            name
+            for name, field in cls.model_fields.items()
+            if type(None) in get_args(field.annotation)
+        }
+        return {k: None if k in optional and blank(v) else v for k, v in data.items()}
 
 
 class Thought(Schema):
     """One question the model asks itself, answered from the note."""
 
-    question: Annotated[str, clip(240)]
-    answer: Annotated[str, clip(600)]
+    question: Annotated[str, shorten(240)]
+    answer: Annotated[str, shorten(600)]
 
 
 class Question(Schema):
     """Something only the human can settle."""
 
     field: Literal["owner", "deadline", "detail"]
-    question: Annotated[str, clip(240)] = Field(min_length=1)
-    why: Annotated[str, clip(400)] = Field(
+    question: Annotated[str, shorten(240)] = Field(min_length=1)
+    why: Annotated[str, shorten(400)] = Field(
         description="What in the note conflicts or is missing."
     )
     options: Annotated[list[Annotated[str, clip(80)]], clip(4)] = Field(
@@ -75,7 +119,7 @@ class Question(Schema):
     )
 
 
-class Named(Schema):
+class Named(Filled):
     """What each half of "Tuesday, 14 January" says, before anyone decides which is right."""
 
     weekday: Literal[
@@ -87,12 +131,12 @@ class Named(Schema):
     )
 
 
-class Action(Schema):
-    why: Annotated[str, clip(400)] | None = Field(
+class Action(Filled):
+    why: Annotated[str, shorten(400)] | None = Field(
         default=None,
         description="Understand this one first: who asked, who finally agreed, what changed later and how the day follows from the meeting day.",
     )
-    title: Annotated[str, clip(300)] = Field(min_length=1)
+    title: Annotated[str, shorten(300)] = Field(min_length=1)
     excerpt: Annotated[str, clip(900)] = Field(
         min_length=1,
         description="The one verbatim passage that best shows this task as finally agreed.",
@@ -135,7 +179,7 @@ class Clue(Schema):
     )
 
 
-class MeetingDay(Schema):
+class MeetingDay(Filled):
     """When the conversation happened, which every relative deadline counts from."""
 
     clues: Annotated[list[Clue], clip(7)] = Field(
@@ -146,14 +190,14 @@ class MeetingDay(Schema):
         default=[],
         description="Take the days of the first clue and cross out each one that any other clue leaves out. What remains, as YYYY-MM-DD. Empty without clues.",
     )
-    why: Annotated[str, clip(400)] = Field(
+    why: Annotated[str, shorten(400)] = Field(
         description="One to three plain sentences for the reader: which words decide it, what they rule out and which days are left."
     )
     date: str = Field(description="The day that fits best as YYYY-MM-DD")
     options: Annotated[list[str], clip(3)] = Field(
         description="Every other day in left, likeliest first. Empty when only one is left or there are no clues."
     )
-    decides: Annotated[str, clip(200)] | None = Field(
+    decides: Annotated[str, shorten(200)] | None = Field(
         default=None,
         description="Whose deadline for what would move on another day, in a few words without dates. Null when none would.",
     )
@@ -163,15 +207,21 @@ class MeetingDay(Schema):
     )
 
 
-class Extraction(Schema):
+class Extraction(Filled):
     meeting_day: MeetingDay | None = None
     reflection: Annotated[list[Thought], clip(8)] = []
-    title: Annotated[str, clip(120)] = Field(min_length=1)
-    summary: Annotated[str, clip(900)] = Field(min_length=1)
+    title: Annotated[str, shorten(120)] = Field(min_length=1)
+    # Empty is allowed here, so that the reread can write it. finish() never returns it empty.
+    summary: Annotated[str, shorten(900)]
     tasks: list[Action] = Field(max_length=60)
 
+    @field_validator("summary")
+    @classmethod
+    def real_summary(cls, value: str) -> str:
+        return "" if blank(value) else value
 
-class Revision(Schema):
+
+class Revision(Filled):
     index: int
     replacement: Action | None = Field(
         description="Full corrected task, or null to remove an incorrect task."
@@ -180,11 +230,11 @@ class Revision(Schema):
 
 class Insight(Schema):
     kind: Literal["Decision", "Priority", "Risk", "Open question"]
-    text: Annotated[str, clip(200)] = Field(min_length=1)
+    text: Annotated[str, shorten(300)] = Field(min_length=1)
     excerpt: Annotated[str, clip(400)] = Field(min_length=1)
 
 
-class Recheck(Schema):
+class Recheck(Filled):
     """Another look at a draft that is nearly settled: only what still has to change."""
 
     meeting_day: MeetingDay | None = Field(
@@ -192,7 +242,7 @@ class Recheck(Schema):
         description="Work it out afresh if you deduced the day yourself. Null when it was given or confirmed.",
     )
     reflection: Annotated[list[Thought], clip(8)] = []
-    summary: Annotated[str, clip(900)] | None = Field(
+    summary: Annotated[str, shorten(900)] | None = Field(
         default=None, description="Corrected summary only if the current one is wrong."
     )
     revisions: list[Revision] = Field(max_length=60)

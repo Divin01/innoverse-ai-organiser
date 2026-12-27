@@ -41,7 +41,7 @@ const result = z.object({
   mode: z.enum(["extractive", "cloud"]).optional(),
   project: z.string().max(40).optional(),
   insights: z.array(z.object({ kind: z.enum(["Decision", "Priority", "Risk", "Open question"]),
-    text: z.string().min(1).max(200), excerpt: z.string().min(1).max(400) })).max(6).optional(),
+    text: z.string().min(1).max(300), excerpt: z.string().min(1).max(400) })).max(6).optional(),
   highlights: z.array(z.string().min(1).max(220)).max(3).default([]),
   // Returned untouched with the answers. The server keeps nothing between requests.
   state: z.unknown().optional(),

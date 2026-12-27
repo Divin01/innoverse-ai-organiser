@@ -222,6 +222,9 @@ def objections(draft: Extraction, note: NoteInput, said: list[str]) -> list[dict
         ]
     if problem := day_doubt(draft.meeting_day):
         found.append({"index": "meeting_day", "problem": problem})
+    if not draft.summary:
+        problem = "The summary is empty. Write it: 1-3 factual sentences about the whole note."
+        found.append({"index": "summary", "problem": problem})
     return found
 
 
@@ -334,7 +337,10 @@ def finish(
     highlights = [q for q in dict.fromkeys(quotes) if len(q) <= 220 and not insights]
     result = {
         "title": draft.title,
-        "summary": draft.summary,
+        # It is the first thing people read. The model's key points stand in for a missing one.
+        "summary": draft.summary
+        or " ".join(item["text"] for item in insights[:2])
+        or draft.title,
         "tasks": [tasks[i] for i in order],
         "referenceDate": note.date.isoformat(),
         "referenceTime": note.time or "",
