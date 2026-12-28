@@ -2,7 +2,7 @@
 *.log
 .env*
 .venv
-test_*.py
+tests
 *adminsdk*.json
 *credentials*.json
 *service-account*.json

@@ -14,8 +14,8 @@ from fastapi import HTTPException
 from fastapi.testclient import TestClient
 from google.cloud import firestore
 
-from .main import app
-from .mira.storage import GuestStorage, Save
+from ..main import app
+from ..mira.storage import GuestStorage, Save
 
 NOTE = {
     "id": "sync",

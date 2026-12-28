@@ -5,9 +5,9 @@ from datetime import date
 import pytest
 from pydantic import ValidationError
 
-from .mira.extraction import Action, Extraction, NoteInput, verified
-from .mira.extractive import fallback
-from .mira.timing import resolve_due
+from ..mira.extraction import Action, Extraction, NoteInput, verified
+from ..mira.extractive import fallback
+from ..mira.timing import resolve_due
 
 DAY = date(2026, 12, 31)
 

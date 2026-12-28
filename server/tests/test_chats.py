@@ -11,10 +11,10 @@ from fastapi.testclient import TestClient
 from google.api_core.exceptions import PermissionDenied
 from google.auth.exceptions import GoogleAuthError
 
-from .main import app
-from .mira.chats import PAGE, Chats, Conversation
-from .mira.firebase import Firebase
-from .mira.storage import GuestStorage
+from ..main import app
+from ..mira.chats import PAGE, Chats, Conversation
+from ..mira.firebase import Firebase
+from ..mira.storage import GuestStorage
 from .test_storage import TASK, drop, need_emulator, refused, save, with_emulator
 
 GUEST = {"X-Mira-Guest": secrets.token_hex(32)}

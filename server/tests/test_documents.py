@@ -3,7 +3,7 @@ from io import BytesIO
 from fastapi.testclient import TestClient
 from pypdf import PdfReader
 
-from .main import app
+from ..main import app
 
 
 def test_download_paginated_literal_note():

@@ -7,9 +7,9 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from .mira.agent import DEFAULT_MODEL, THINKING_MODEL
-from .mira.assistant import DECLARED, FINISH, ROUNDS, Question, respond
-from .mira.desk import TOOLS, Desk, View, Workspace
+from ..mira.agent import DEFAULT_MODEL, THINKING_MODEL
+from ..mira.assistant import DECLARED, FINISH, ROUNDS, Question, respond
+from ..mira.desk import TOOLS, Desk, View, Workspace
 
 NOW = "2027-01-06 10:00"
 WORKSPACE = {

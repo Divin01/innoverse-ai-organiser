@@ -16,15 +16,15 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from .main import app
-from .mira import agent
-from .mira.agent import DEFAULT_MODEL, analyse, resume
-from .mira.extraction import Extraction, NoteInput, Reply, verified
-from .mira.reference import anchor
+from ..main import app
+from ..mira import agent
+from ..mira.agent import DEFAULT_MODEL, analyse, resume
+from ..mira.extraction import Extraction, NoteInput, Reply, verified
+from ..mira.reference import anchor
 from .test_agent import Stream
 
 ORYX, KHANYA = (
-    (Path(__file__).parents[1] / "tests" / name).read_text(encoding="utf-8").strip()
+    (Path(__file__).parents[2] / "tests" / name).read_text(encoding="utf-8").strip()
     for name in ("oryx.txt", "khanya.txt")
 )
 AGREED = "Let's relax that deadline: finish the production schema migration runbook by Friday afternoon instead of Wednesday."

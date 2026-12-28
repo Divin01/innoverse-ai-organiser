@@ -6,14 +6,14 @@ from pathlib import Path
 
 import pytest
 
-from .mira.agent import DEFAULT_MODEL, analyse
-from .mira.extraction import Action, Extraction, NoteInput, open_requests, verified
-from .mira.meeting import actor_in, get_turns
-from .mira.reference import anchor
-from .mira.timing import resolve_due
+from ..mira.agent import DEFAULT_MODEL, analyse
+from ..mira.extraction import Action, Extraction, NoteInput, open_requests, verified
+from ..mira.meeting import actor_in, get_turns
+from ..mira.reference import anchor
+from ..mira.timing import resolve_due
 
 ROLLOUT = (
-    (Path(__file__).parents[1] / "tests" / "rollout.txt")
+    (Path(__file__).parents[2] / "tests" / "rollout.txt")
     .read_text(encoding="utf-8")
     .strip()
 )

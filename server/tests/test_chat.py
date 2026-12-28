@@ -1,9 +1,9 @@
 """Synthetic chat, no provider credentials or personal transcript required."""
 
-from .mira.extraction import Action, Extraction, NoteInput, project_name, verified
-from .mira.extractive import fallback
-from .mira.meeting import get_turns
-from .mira.reference import anchor
+from ..mira.extraction import Action, Extraction, NoteInput, project_name, verified
+from ..mira.extractive import fallback
+from ..mira.meeting import get_turns
+from ..mira.reference import anchor
 
 REPLY = "Sure, I'll set up the test environment tomorrow morning before 11:00. And yes still on track for the latency report on Thursday afternoon"
 CHAT = f"""WhatsApp Group: Project Finch — Infra

@@ -1,6 +1,6 @@
 """Held-out, synthetic multi-speaker cases. No recordings or customer text."""
 
-from .mira.extraction import (
+from ..mira.extraction import (
     Action,
     Audit,
     Extraction,
@@ -9,11 +9,11 @@ from .mira.extraction import (
     uncovered_promises,
     verified,
 )
-from .mira.extractive import fallback
-from .mira.intent import commitment
-from .mira.intent_weights import WEIGHTS
-from .mira.meeting import get_turns
-from .train_intent import train
+from ..mira.extractive import fallback
+from ..mira.intent import commitment
+from ..mira.intent_weights import WEIGHTS
+from ..mira.meeting import get_turns
+from ..train_intent import train
 
 
 def note(text):

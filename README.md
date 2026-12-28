@@ -183,7 +183,7 @@ Only the first three need a DeepSeek key. The others join in when their key is s
 - **No long waits.** A model that shows no sign of work within 12 seconds is replaced. One that failed rests for 30 seconds to 5 minutes, so the next request goes straight to a working one.
 - **No mixed plans.** If a model fails halfway through an Ask Mira plan, the next one starts from a clean copy.
 
-[Relay tests](server/test_relay.py) break each route in fourteen ways, including blank text, half an answer and a silent connection, and expect a finished draft every time.
+[Relay tests](server/tests/test_relay.py) break each route in fourteen ways, including blank text, half an answer and a silent connection, and expect a finished draft every time.
 
 If no model can be reached at all, the [Python fallback](server/mira/extractive.py) selects sentences with fixed rules and a [small English classifier](server/mira/intent.py) trained on synthetic sentences. Review labels this an extractive draft. The browser can also prepare a simpler draft when the Python service is unreachable. Indirect assignments and multilingual deadlines need extra care in these modes.
 
@@ -251,15 +251,15 @@ ruff check server
 npm run build
 ```
 
-The [storage tests](server/test_storage.py) and part of the [chat history tests](server/test_chats.py) need the Firestore emulator and skip without it. With Java 21 installed, this starts it, runs everything and stops it again. It never touches a live project:
+The [storage tests](server/tests/test_storage.py) and part of the [chat history tests](server/tests/test_chats.py) need the Firestore emulator and skip without it. With Java 21 installed, this starts it, runs everything and stops it again. It never touches a live project:
 
 ```sh
 npx firebase-tools emulators:exec --project demo-mira "python -m pytest server -q"
 ```
 
-[Reflection tests](server/test_reflection.py) use a scripted model and fail if anything except the model or your answer changes a decision. [Chat tests](server/test_chat.py) cover two commitments in one reply, a declined assignment, an open vacancy, clipped evidence and unsupported corrections. [PDF tests](server/test_documents.py) check multiple pages, literal text, task details and bounds.
+[Reflection tests](server/tests/test_reflection.py) use a scripted model and fail if anything except the model or your answer changes a decision. [Chat tests](server/tests/test_chat.py) cover two commitments in one reply, a declined assignment, an open vacancy, clipped evidence and unsupported corrections. [PDF tests](server/tests/test_documents.py) check multiple pages, literal text, task details and bounds.
 
-[Assistant tests](server/test_assistant.py) play a scripted model through the real tools. They cover the read-back before larger plans, refused steps, typed confirmation, workspace actions, chats that go on days later and offline requests. [Browser logic tests](tests/assistant.test.mjs) check that a plan applies in one go, reverses exactly, refuses stale records and reads in plain words. The tests for [saving](tests/sync.test.mjs) and [past chats](tests/chats.test.mjs) cover changes from two tabs, a lost connection and a deletion while a save is under way.
+[Assistant tests](server/tests/test_assistant.py) play a scripted model through the real tools. They cover the read-back before larger plans, refused steps, typed confirmation, workspace actions, chats that go on days later and offline requests. [Browser logic tests](tests/assistant.test.mjs) check that a plan applies in one go, reverses exactly, refuses stale records and reads in plain words. The tests for [saving](tests/sync.test.mjs) and [past chats](tests/chats.test.mjs) cover changes from two tabs, a lost connection and a deletion while a save is under way.
 
 With both services running and a cloud key configured, these optional checks consume model quota. They use synthetic inputs.
 
@@ -292,7 +292,7 @@ Codex assisted with interpreting the brief, implementing the interface and servi
 
 In one test the model returned only Amina’s task from **Design review**. It mentioned the prototype and testing schedule in the summary while omitting both commands from the task list. The reread now looks for open work that no task covers. A live rerun recovered all three actions.
 
-A chat test exposed a second issue. One reply accepted the test environment for “tomorrow morning before 11:00” and confirmed a report for “Thursday afternoon”. The old validator dropped both dates. Splitting the evidence by deliverable and checking the complete time phrase recovered both. With Monday 4 January 2027 as the reference, the setup is due Tuesday at 10:59 and the report on Thursday with no invented clock time. The [regression fixture](server/test_chat.py) also checks that the person who declined the work does not receive a duplicate task.
+A chat test exposed a second issue. One reply accepted the test environment for “tomorrow morning before 11:00” and confirmed a report for “Thursday afternoon”. The old validator dropped both dates. Splitting the evidence by deliverable and checking the complete time phrase recovered both. With Monday 4 January 2027 as the reference, the setup is due Tuesday at 10:59 and the report on Thursday with no invented clock time. The [regression fixture](server/tests/test_chat.py) also checks that the person who declined the work does not receive a duplicate task.
 
 The Project Oryx transcript exposed the largest mistake. Its export lost three deadlines and one owner. The model had found them. The validators then erased them. One rule treated “by Friday afternoon instead of Wednesday” as a change to every task that shared a word with it, and another split “Thursday, 7 January” into two conflicting dates. Feeding the old validators a perfect draft still damaged four of six tasks. Claude Code helped trace this and move those decisions to the model. The meeting had also been filed under 26 December, although the note places it in the first full week of January. “We agreed yesterday” rules out Monday and “all day Wednesday” was still ahead, so it was Tuesday 5 January.
 

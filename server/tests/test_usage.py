@@ -8,9 +8,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from .mira import usage
-from .mira.agent import DEFAULT_MODEL, THINK_SCHEMA, resume
-from .mira.review import calendar, describe
+from ..mira import usage
+from ..mira.agent import DEFAULT_MODEL, THINK_SCHEMA, resume
+from ..mira.review import calendar, describe
 from .test_assistant import Scripted, call, question, talk
 from .test_reflection import (
     DEMO,

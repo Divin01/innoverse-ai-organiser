@@ -9,10 +9,10 @@ from types import SimpleNamespace
 import httpx
 import pytest
 
-from .mira import agent, relay
-from .mira.agent import DEFAULT_MODEL, THINK_SCHEMA, analyse, resume
-from .mira.assistant import respond
-from .mira.relay import (
+from ..mira import agent, relay
+from ..mira.agent import DEFAULT_MODEL, THINK_SCHEMA, analyse, resume
+from ..mira.assistant import respond
+from ..mira.relay import (
     FLASH,
     FREE,
     HOSTED,

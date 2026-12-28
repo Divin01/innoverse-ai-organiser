@@ -6,10 +6,10 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from .main import app
-from .mira.agent import DEFAULT_MODEL, analyse
-from .mira.extraction import Extraction, InvalidDraft, NoteInput, verified
-from .mira.timing import deadline
+from ..main import app
+from ..mira.agent import DEFAULT_MODEL, analyse
+from ..mira.extraction import Extraction, InvalidDraft, NoteInput, verified
+from ..mira.timing import deadline
 
 DAY = "2026-12-31"
 TEXT = "Amina will send the agenda to Leo tomorrow."
@@ -142,7 +142,7 @@ def test_stream_and_correction():
 
 
 def test_uncovered_bullet_and_cancellation():
-    from .mira.extraction import uncovered_requests
+    from ..mira.extraction import uncovered_requests
 
     assert (
         uncovered_requests("- Confirm the test schedule.", [])[0].title
@@ -160,7 +160,7 @@ def test_uncovered_bullet_and_cancellation():
 
 
 def test_spoken_commitment_without_an_assignee():
-    from .mira.extraction import uncovered_requests
+    from ..mira.extraction import uncovered_requests
 
     requests = uncovered_requests(
         "It works. I need to check the numbers tomorrow. Also, email Sam.", []
