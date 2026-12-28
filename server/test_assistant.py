@@ -274,6 +274,21 @@ def test_earlier_turns_keep_their_records_and_outcome():
     assert seen["earlier turns"][0]["plan status"] == "applied"
 
 
+def test_a_chat_that_goes_on_later_says_when_each_turn_was():
+    turns = [
+        {"day": day, "question": "Add milk for tomorrow", "answer": "Ready."}
+        for day in ("2026-12-28", NOW[:10])
+    ]
+    client = Scripted([call("finish", answer="It was due on 29 December.")])
+    talk(client, question("Was that done?", earlier=turns, chats=True))
+    seen = json.loads(client.sent[0]["input"][0]["content"][0]["text"])
+    assert [t.get("asked on") for t in seen["earlier turns"]] == [
+        "Monday 2026-12-28",
+        None,
+    ]
+    assert seen["settings"]["past chats"] == "kept"
+
+
 def test_the_loop_ends_and_drops_a_plan_it_could_not_finish():
     client = Scripted(*[[call("edit_tasks", tasks=["T1"], pinned=True)]] * ROUNDS)
     reply = talk(client, question("Do something odd"))
@@ -409,6 +424,9 @@ def test_workspace_actions_stand_alone_and_respect_their_state():
     ]:
         reply = desk(sync=state).run("manage_workspace", {"action": action})
         assert ("planned" in reply) is allowed, (state, action, reply)
+    for kept in (True, False):
+        reply = desk(chats=kept).run("manage_workspace", {"action": "delete_chats"})
+        assert ("planned" in reply) is kept
     switch = {"action": "switch_profile", "name": "work"}
     d = desk()
     d.run("manage_workspace", switch)
@@ -424,6 +442,14 @@ def test_opening_and_exporting_need_no_plan():
     assert d.show == {"open": "item", "kind": "note", "id": "sync", "edit": True}
     d.run("export_note", {"note": "N1", "format": "pdf"})
     assert d.files == [{"note": "sync", "format": "pdf"}] and not d.changes()
+    # Past chats can only be opened where they are kept. A new chat is always possible.
+    d = desk()
+    assert "Firebase" in d.run("show", {"open": "past chats"})["error"] and not d.show
+    d.run("show", {"open": "new chat"})
+    assert d.show == {"open": "new chat"}
+    d = desk(chats=True)
+    d.run("show", {"open": "past chats"})
+    assert d.show == {"open": "past chats"}
 
 
 # Without the model

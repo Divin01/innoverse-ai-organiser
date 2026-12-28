@@ -242,11 +242,12 @@ class OrganiseNote(Args):
 class Show(Args):
     """Open something for the person, or filter and sort what is open. It changes nothing
     saved, so it needs no confirmation. Use it only when they ask to see, open, sort or go
-    to something."""
+    to something. past chats lists their earlier conversations with you, which you can't read
+    yourself."""
 
     open: Literal[
         "here", "home", "tasks", "notes", "calendar", "project", "item", "new note",
-        "search", "notifications", "settings", "help",
+        "search", "notifications", "settings", "help", "past chats", "new chat",
     ] = Field(description="here keeps the open page, to filter, sort or lay it out.")  # fmt: skip
     project: str = Field(default="", description="Project id or name, with project.")
     item: str = Field(default="", description="Task or note id, with item.")
@@ -279,13 +280,14 @@ class SetDarkMode(Args):
 class ManageWorkspace(Args):
     """Plan a profile, sync or whole-workspace action. It has to be the only step.
     clear_workspace removes every note, task and project and cannot be undone. add_examples
-    adds the example projects. enable_sync keeps an encrypted copy in Firebase. delete_sync
-    turns that off and deletes the copy. use_cloud_copy and keep_browser_copy settle a sync
-    conflict. The last two need a profile name."""
+    adds the example projects. enable_sync saves the profile and its chats in Firebase, which
+    is on unless they turned it off. delete_sync turns that off and deletes the saved copy.
+    use_cloud_copy and keep_browser_copy settle a sync conflict. delete_chats deletes all past
+    chats of this profile. The last two need a profile name."""
 
     action: Literal[
-        "clear_workspace", "add_examples", "enable_sync", "delete_sync",
-        "use_cloud_copy", "keep_browser_copy", "switch_profile", "create_profile",
+        "clear_workspace", "add_examples", "enable_sync", "delete_sync", "use_cloud_copy",
+        "keep_browser_copy", "delete_chats", "switch_profile", "create_profile",
     ]  # fmt: skip
     name: str = ""
 
@@ -422,11 +424,11 @@ def due(task: Task) -> str:
 class Desk:
     def __init__(
         self, workspace: Workspace, view: View, now: str, message: str = "",
-        profiles: list[str] | None = None, sync: str = "off",
+        profiles: list[str] | None = None, sync: str = "off", chats: bool = False,
     ):  # fmt: skip
         self.today, self.time = now.split(" ")
         self.view, self.message = view, message
-        self.profiles, self.sync = profiles or [], sync
+        self.profiles, self.sync, self.chats = profiles or [], sync, chats
         self.starter = workspace.starter
         self.original: dict[Kind, dict[str, Any]] = {
             kind: {row.id: row for row in getattr(workspace, kind)}
@@ -848,7 +850,7 @@ class Desk:
             if blank:
                 reason = "The workspace is already empty."
             elif issue:
-                reason = "They have to resolve the backup issue in Settings first."
+                reason = "They have to settle the saving issue in Settings first."
         elif action == "add_examples":
             if not blank and (
                 self.starter == "added" or {"sync", "sprint", "week"} & set(self.notes)
@@ -860,6 +862,9 @@ class Desk:
         elif action == "delete_sync":
             if self.sync != "saved":
                 reason = f"There is no synced copy to delete. Sync is {self.sync}."
+        elif action == "delete_chats":
+            if not self.chats:
+                reason = "No past chats are kept for this profile."
         elif self.sync != "conflict":
             reason = "There is no sync conflict to resolve."
         if self.sync == "busy" and not reason:
@@ -872,6 +877,8 @@ class Desk:
     # Things that open at once or wait behind a button
 
     def show_view(self, args: Show):
+        if args.open == "past chats" and not self.chats:
+            raise Refused("Past chats are only kept while saving to Firebase is on.")
         view: dict[str, Any] = {"open": args.open}
         if args.open == "project":
             view["project"] = self.one("projects", args.project).id

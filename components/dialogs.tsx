@@ -88,19 +88,19 @@ function Settings() {
     <details className="data-panel" open={issue || undefined}>
       <summary><Database size={16}/>Data &amp; storage<ChevronRight size={16}/></summary>
       <div className="data-controls">
-      <BackupSettings backup={backup}/>
+      <BackupSettings backup={backup} data={data}/>
     {!isBlank(data) && data.starter !== "added" && !data.notes.some(n => ["sync", "sprint", "week"].includes(n.id)) &&
       <button type="button" className="secondary" disabled={backup.pending} onClick={addStarter}>Add example workspace</button>}
     {isBlank(data) ? <button type="button" className="secondary" disabled={backup.pending} onClick={addStarter}>Restore example workspace</button> :
       <div className="notice workspace-clear">
         {remove ? <>
           <strong>Clear {profiles.current.name}’s workspace?</strong>
-          <p>Remove {data.notes.length} notes, {data.tasks.length} tasks and {data.projects.length} projects, including your own work. {backup.state.mode === "saved" && "This also clears the synced copy. "}Your settings will stay. This cannot be undone.</p>
+          <p>Remove {data.notes.length} notes, {data.tasks.length} tasks and {data.projects.length} projects, including your own work. {backup.state.mode === "saved" && "The copy in Firebase is cleared too. "}Your settings{backup.chats && " and past chats"} will stay. This cannot be undone.</p>
           <div><button type="button" onClick={() => setRemove(false)}>Cancel</button>
             <button type="button" className="danger" disabled={backup.pending || ["error","conflict"].includes(backup.state.mode)} onClick={clear}>Confirm clear</button>
           </div>
         </> : <button className="danger" type="button" onClick={() => setRemove(true)}>Clear workspace</button>}
-        {["error","conflict"].includes(backup.state.mode) && <p>Resolve the backup issue before clearing.</p>}
+        {["error","conflict"].includes(backup.state.mode) && <p>Settle the saving issue above before clearing.</p>}
       </div>}
       </div>
     </details>

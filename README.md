@@ -24,6 +24,8 @@ To file an older note, open **Edit note** and choose or create a project. Its un
 
 Open the smiling button on **My tasks**, **Notes**, **Calendar** or a project. Home keeps the composer in focus, but an open chat follows you there. The assistant sits beside the page on wide screens and opens as a drawer on smaller ones. The conversation stays when you change page, filter or day.
 
+Every conversation is kept with its profile. The clock icon opens **Past chats**, grouped by day. Open one to read what was asked, answered and confirmed, or go on from where it stopped. **New chat** starts a fresh one. You can delete a single chat or all of them.
+
 Mira is an agent, not a lookup. It can do what you can do in the app, in any language, and combine several steps in one request. You see the whole plan and confirm it before anything is saved.
 
 | Try this | What to check |
@@ -40,15 +42,15 @@ Mira is an agent, not a lookup. It can do what you can do in the app, in any lan
 | Tasks | Add, rename, describe, assign, schedule, file, pin, complete, reopen, delete | Open, filter, sort |
 | Notes | Rename, edit the summary, date or project, delete | Read, open, organise pasted text, offer a PDF or copy button |
 | Projects | Create, rename, recolour, remove | Open |
-| Workspace | Dark mode, profiles, sync, example workspace, clear | Go to any page, search, settings, help |
+| Workspace | Dark mode, profiles, saving, example workspace, clear, delete past chats | Go to any page, search, settings, help, past chats, new chat |
 
-You can also type “yes” to confirm a plan that **Undo** can reverse. Deletions and workspace actions always need the button. Clearing a workspace, replacing a synced copy or switching profile cannot be undone from the chat. A plan is refused if one of its items changed in the meantime. **Quick lookup** marks the simpler answers available when the model can’t be reached.
+You can also type “yes” to confirm a plan that **Undo** can reverse. Deletions and workspace actions always need the button. Clearing a workspace, replacing a saved version, deleting chats or switching profile cannot be undone from the chat. A plan is refused if one of its items changed in the meantime. **Quick lookup** marks the simpler answers available when the model can’t be reached.
 
-Each message sends the workspace to Mira’s own Python service, which keeps nothing. The AI service receives the question, up to 60 tasks and 20 note summaries, the last six exchanges and whatever Mira looks up, including the full text of a note it opens. The app keeps the conversation in memory only.
+Each message sends the workspace to Mira’s own Python service, which keeps nothing. The AI service receives the question, up to 60 tasks and 20 note summaries, the last six exchanges and whatever Mira looks up, including the full text of a note it opens. In a chat that goes on days later, Mira is told when each earlier message was written, so an old “tomorrow” keeps its meaning.
 
 ## Run locally
 
-The tested environment uses Node.js 22.14, npm and Python 3.13. The browser and Python service run together. A model key enables cloud analysis. Firestore is optional.
+The tested environment uses Node.js 22.14, npm and Python 3.13. The browser and Python service run together. A model key enables cloud analysis. Firebase is optional.
 
 ### 1. Get the repository
 
@@ -92,8 +94,9 @@ Edit the root `.env.local` using the [environment template](.env.example). Keep 
 | `MIRA_FIRST_MODEL` | Optional. `gemini` asks Gemini first and keeps DeepSeek as its backup. |
 | `MIRA_SERVER_URL` | The Next.js server forwards requests to this origin. The local default is `http://127.0.0.1:8010`. |
 | `MIRA_INTERNAL_KEY` | Required on both hosted projects. Use the same private value for web and API. |
-| `FIRESTORE_PROJECT_ID` | Optional backup project. Use [Application Default Credentials](https://cloud.google.com/docs/authentication/provide-credentials-adc) locally, or use an emulator. |
-| `FIRESTORE_EMULATOR_HOST` | For isolated integration tests, use `127.0.0.1:8087` with a running emulator and `FIRESTORE_PROJECT_ID=demo-mira`. |
+| `FIRESTORE_PROJECT_ID` | Optional. The Firebase project that saves profiles and chats. Without it, the page says **This browser only**. |
+| `GOOGLE_APPLICATION_CREDENTIALS` | The full path of a service account key for that project, stored outside this folder. Create one in the Firebase console under **Project settings → Service accounts**. |
+| `FIRESTORE_EMULATOR_HOST` | For tests, `127.0.0.1:8087` with `FIRESTORE_PROJECT_ID=demo-mira`. |
 
 ### 4. Start and verify
 
@@ -103,7 +106,7 @@ npm run dev
 
 Open [localhost:3000](http://localhost:3000). The [launcher](scripts/dev.mjs) finds the Python environment and starts Next.js and FastAPI. Restart after changing environment variables.
 
-Run `npm run check:ai` with the virtual environment active. It gives every connected model an invented note and an assistant request, and shows whether the answer was right, how long it took and what it cost. Then check [the service status](http://localhost:3000/api/status). Confirm connectivity by organising a sample and saving it, then reload. If cloud backup fails, keep the browser copy and open **Settings → Data & storage → Retry backup**. A conflict offers a choice between the two copies.
+Run `npm run check:ai` with the virtual environment active. It gives every connected model an invented note and an assistant request, and shows whether the answer was right, how long it took and what it cost. Then check [the service status](http://localhost:3000/api/status). Confirm connectivity by organising a sample and saving it, then reload. The top of the page shows where your work is saved. If Firebase can't be reached, the browser keeps everything and Mira tries again by itself.
 
 To check the production build locally, run `npm run build` followed by `npm start`. In another terminal activate the virtual environment and run `npm run api`.
 
@@ -121,7 +124,7 @@ flowchart LR
     C -->|Only what the note leaves open| L[Question for you]
     L -->|POST /api/organise/resume| C
     F -->|Save| G[Browser profile]
-    G -->|GET and PUT /api/workspace| H[Encrypted Firestore snapshot]
+    G -->|GET and PUT /api/workspace| H[("Firestore: profiles with their work and chats")]
     F -->|POST /api/export| I[PDF renderer]
     G --> I
     G -->|Request and workspace| J[POST /api/assistant]
@@ -129,6 +132,7 @@ flowchart LR
     J <--> D
     J --> K[Answer or full plan]
     K -->|You confirm| G
+    K -->|PUT /api/workspace/chats| H
 ```
 
 | Layer | Responsibility |
@@ -138,7 +142,8 @@ flowchart LR
 | [Agent](server/mira/agent.py), [review step](server/mira/review.py) and [schemas](server/mira/extraction.py) | Reason about the note, reread until the draft settles and resume from your answers. Every quote is matched to the source. [Client validation](lib/analysis.ts) checks the response before opening review. |
 | [Workspace](lib/organiser.ts) | A task carries its source note ID, optional evidence, owner, deadline, pin and completion state. Project IDs link notes and tasks. Home, Calendar and My tasks read the same records. |
 | [Assistant panel](components/assistant.tsx), [agent loop](server/mira/assistant.py) and [tools](server/mira/desk.py) | The model calls functions on a draft copy of the workspace, sees what each step would change, reads its plan back and answers. No tool can save. The browser [applies the plan](lib/assistant.ts) after you confirm, if every record is still the one it was made for. |
-| [Backup](components/backup.tsx) and [storage](server/mira/storage.py) | Save one versioned snapshot per profile. A Firestore transaction rejects stale revisions and recognises a retry after a lost acknowledgement. |
+| [Saving](components/backup.tsx), [changes](lib/sync.ts) and [storage](server/mira/storage.py) | Send only the records that changed. A Firestore transaction rejects an outdated revision and recognises a retry after a lost answer. Edits from two tabs are brought together, and you only choose if the same record changed in both. |
+| [Past chats](components/history.tsx), [recorder](lib/chats.ts) and [chat storage](server/mira/chats.py) | Keep each question with its answer, plan and outcome. Requests go out in order, so the latest outcome wins and a deleted chat stays deleted. |
 | [PDF renderer](server/mira/documents.py) | Generate an A4 document in memory with a summary, key points, task status, owner, due date, original text and page numbers. Export performs no model calls or database writes. |
 
 ### How a draft is checked
@@ -207,11 +212,31 @@ The numbers above are an example. Cached tokens are part of the input and cost a
 
 ### Profiles and privacy
 
-Each new browser starts with its own example dashboard using Divin Daniel’s public avatar, three projects, three notes and seven tasks. Create a profile from **Settings** or the sidebar avatar. The first and last initials identify each new workspace. Select an existing profile to switch back. Under **Data & storage**, **Clear workspace** requires confirmation and clears the active profile, including its synced records. **Restore example workspace** is explicit.
+Each new browser starts with its own example dashboard using Divin Daniel’s public avatar, three projects, three notes and seven tasks. Create a profile from **Settings** or the sidebar avatar. The first and last initials identify each new workspace. Select an existing profile to switch back. Under **Data & storage**, **Clear workspace** requires confirmation and clears the active profile, including its saved records. Past chats stay until you delete them. **Restore example workspace** is explicit.
 
-Profiles are for convenience on one browser. Anyone using that browser can switch between them. The browser stores a local copy. When backup is configured, the server uses an HttpOnly guest cookie and separate profile keys for encrypted snapshots up to 700 KB each. An encrypted directory in `mira_profiles` keeps profile names separate from their contents in `mira_workspaces`. Firestore saves the profile and directory entry in one transaction. With the guest cookie intact, the app can restore synced profiles if the local cache is lost. Clearing all site data removes access to backups. There is no account recovery or cross-device sign-in.
+Profiles are for convenience on one browser. Anyone using that browser can switch between them. When Firebase is configured, every profile is saved there as you work, and the browser keeps a copy so that you can go on without a connection. **Stop saving in Firebase** deletes the saved copy and the chats of that profile and keeps the rest in the browser.
 
-Use synthetic notes on the public site. Organising sends the current text and date context to the configured model service. Export sends the selected note and actions to the Python service. Saved work can also be backed up to Firestore. The app never trains the local classifier on guest notes.
+An HttpOnly guest cookie opens the saved work. If the browser's copy is lost, the app restores every profile with it. Clearing all site data removes the cookie too, and with it the access. There is no account recovery or cross-device sign-in.
+
+Use synthetic notes on the public site. Organising sends the current text and date context to the configured model service. Export sends the selected note and actions to the Python service. Saved work and chats are stored as readable records, so whoever manages the Firebase project can read them. The app never trains the local classifier on guest notes.
+
+### What is saved in Firebase
+
+Everything is in Firestore, which is part of Firebase’s free plan. Firebase Storage is not used. **Settings → Data & storage** shows a **Workspace ID**, which is the name to look for in the [Firebase console](https://console.firebase.google.com/).
+
+```text
+guests/{workspace ID}                         active profile, its name, last change
+  profiles/{default or profile ID}            name, theme, counts, order, revision
+    projects/{ID}  notes/{ID}  tasks/{ID}     one document each, with created and updated times
+    chats/{chat}                              title, number of questions, when it began and was last used
+      messages/{message}                      question, answer, plan and what became of it
+```
+
+The browser has no access to the database. [Firestore rules](firestore.rules) refuse everyone, and only the Python service signs in. The workspace ID is made from the cookie with a one-way hash, so knowing it opens nothing.
+
+A save sends only the records that changed. The list of past chats reads titles only, 40 at a time and the latest first, and a conversation is read when someone opens it. Every query runs on the indexes that Firestore creates by itself.
+
+A record that was edited by hand in the console and no longer fits is skipped, not deleted. Earlier versions kept one encrypted copy per profile in `mira_workspaces` and `mira_profiles`. Mira converts it when its owner returns and then removes it.
 
 ## Testing and samples
 
@@ -226,9 +251,15 @@ ruff check server
 npm run build
 ```
 
-The [storage test](server/test_storage.py) requires a loopback Firestore emulator. Without it, that integration test skips. [Reflection tests](server/test_reflection.py) use a scripted model and fail if anything except the model or your answer changes a decision. [Chat tests](server/test_chat.py) cover two commitments in one reply, a declined assignment, an open vacancy, clipped evidence and unsupported corrections. [PDF tests](server/test_documents.py) check multiple pages, literal text, task details and bounds.
+The [storage tests](server/test_storage.py) and part of the [chat history tests](server/test_chats.py) need the Firestore emulator and skip without it. With Java 21 installed, this starts it, runs everything and stops it again. It never touches a live project:
 
-[Assistant tests](server/test_assistant.py) play a scripted model through the real tools. They cover the read-back before larger plans, refused steps, typed confirmation, workspace actions and offline requests. [Browser logic tests](tests/assistant.test.mjs) check that a plan applies in one go, reverses exactly, refuses stale records and reads in plain words.
+```sh
+npx firebase-tools emulators:exec --project demo-mira "python -m pytest server -q"
+```
+
+[Reflection tests](server/test_reflection.py) use a scripted model and fail if anything except the model or your answer changes a decision. [Chat tests](server/test_chat.py) cover two commitments in one reply, a declined assignment, an open vacancy, clipped evidence and unsupported corrections. [PDF tests](server/test_documents.py) check multiple pages, literal text, task details and bounds.
+
+[Assistant tests](server/test_assistant.py) play a scripted model through the real tools. They cover the read-back before larger plans, refused steps, typed confirmation, workspace actions, chats that go on days later and offline requests. [Browser logic tests](tests/assistant.test.mjs) check that a plan applies in one go, reverses exactly, refuses stale records and reads in plain words. The tests for [saving](tests/sync.test.mjs) and [past chats](tests/chats.test.mjs) cover changes from two tabs, a lost connection and a deletion while a save is under way.
 
 With both services running and a cloud key configured, these optional checks consume model quota. They use synthetic inputs.
 
@@ -276,7 +307,9 @@ The web and Python services are separate Vercel projects connected to the same r
 | `innoverse-ai-agent` | `server` | Python 3.13, entry point `mira.api:app`, model key, matching internal key and optional Firestore configuration |
 | `innoverse-ai` | Repository root | Next.js, Python HTTPS origin in `MIRA_SERVER_URL` without a trailing slash and matching internal key |
 
-Deploy the Python service first. Hosted Firestore access uses `MIRA_WIF_PROVIDER` and workload identity restricted to the Python project. Keep direct client access to the workspace collection disabled. Then deploy the web service and check `/api/status`. Run `node tests/deployment.mjs` to verify that a real model organises a note, connectivity and guest access. Confirm persistence with a sample save and reload.
+Deploy the Python service first, then the web service, and check `/api/status`. Run `node tests/deployment.mjs` to verify that a real model organises a note and that a guest can save a task and two chats, read them back and remove everything. Add `--no-ai` to leave out the model and spend nothing. Confirm persistence with a sample save and reload.
+
+No Google key is stored on Vercel. `MIRA_WIF_PROVIDER` names a workload identity provider that only trusts the Python project, and Google exchanges Vercel's short-lived token for access to Firestore. Publish the rules with `npx firebase-tools deploy --only firestore:rules --project PROJECT_ID`.
 
 ## Author
 
@@ -284,4 +317,4 @@ Deploy the Python service first. Hosted Firestore access uses `MIRA_WIF_PROVIDER
 
 ## Next improvements
 
-Extend the test set to multilingual meetings, add OCR for scanned documents and define a retention policy for abandoned guest backups. Shared request quotas would complement the current per-process limits.
+Extend the test set to multilingual meetings, add OCR for scanned documents and define a retention policy for abandoned guest workspaces and chats. Shared request quotas would complement the current per-process limits.

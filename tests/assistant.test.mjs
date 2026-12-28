@@ -79,7 +79,7 @@ test("the plan reads in plain words and folds what merely follows", () => {
   ]);
   assert.ok(isDestructive(plan) && !isEmpty(plan));
   const small = makePlan(data, [edit("tasks", "a", { date: "2026-12-26" })]);
-  assert.deepEqual(describe(small, data, today)[0].lines, ["Due: Yesterday · 15:00 → Tomorrow · 15:00"]);
+  assert.deepEqual(describe(small, data, today)[0].lines, ["Due: Yesterday, 24 Dec · 15:00 → Tomorrow, 26 Dec · 15:00"]);
   assert.ok(!isDestructive(small));
   const clear = makePlan(data, [], { action: "clear_workspace" });
   assert.match(describe(clear, data, today, "Aya")[0].lines[0], /3 notes, 7 tasks and 3 projects.*cannot be undone/);

@@ -1,6 +1,7 @@
 import { motion } from "motion/react";
 import { ArrowRight, Bell, CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Menu, Moon, Pencil, Plus, Search, Sun } from "lucide-react";
 import { dateKey, dateOf, focusTasks, localDateTime, onScreen, pretty, shift, type Task } from "@/lib/organiser";
+import { saveStatus } from "./backup";
 import { useWorkspace } from "./context";
 import Landscape from "./landscape";
 import { Composer } from "./composer";
@@ -127,9 +128,9 @@ export function Content({ hour }: { hour: number }) {
           </time>
         </button>
         <div className="toolbar-actions push">
-          {backup.state.mode !== "off" && <button className="sync-indicator" onClick={() => open({ kind: "settings" })}>
-            <span data-sync={backup.state.mode}/>{backup.pending ? "Syncing" : backup.state.mode === "saved" ? "Synced" : "Check sync"}
-          </button>}
+          <button className="sync-indicator" title="Where your work is saved" onClick={() => open({ kind: "settings" })}>
+            <span data-sync={backup.pending ? "saving" : backup.state.mode}/>{saveStatus(backup)}
+          </button>
           <IconButton className="mobile-only" icon={Search} label="Search workspace" onClick={() => open({ kind: "search" })}/>
           <IconButton icon={data.dark ? Sun : Moon} label={data.dark ? "Use light mode" : "Use dark mode"} onClick={() => update(d => ({ ...d, dark: !d.dark }))}/>
           <IconButton icon={Bell} label="Notifications" className={data.tasks.some(t => !t.completed && t.date && t.date <= today) ? "has-alert" : ""}

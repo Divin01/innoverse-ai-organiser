@@ -21,11 +21,11 @@ const change = z.discriminatedUnion("list", [
   z.object({ list: z.literal("settings"), fields: z.object({ dark: z.boolean() }) }),
 ]);
 const command = z.object({
-  action: z.enum(["clear_workspace", "add_examples", "enable_sync", "delete_sync", "use_cloud_copy", "keep_browser_copy", "switch_profile", "create_profile"]),
+  action: z.enum(["clear_workspace", "add_examples", "enable_sync", "delete_sync", "use_cloud_copy", "keep_browser_copy", "delete_chats", "switch_profile", "create_profile"]),
   name: text.max(50).optional(),
 });
 const show = z.object({
-  open: z.enum(["here", "home", "tasks", "notes", "calendar", "project", "item", "new note", "search", "notifications", "settings", "help"]),
+  open: z.enum(["here", "home", "tasks", "notes", "calendar", "project", "item", "new note", "search", "notifications", "settings", "help", "past chats", "new chat"]),
   project: text.optional(), kind: z.enum(["task", "note"]).optional(), id: text.optional(), edit: z.boolean().optional(),
   day: day.optional(), layout: z.enum(["grid", "list"]).optional(), sidebar: z.enum(["collapsed", "expanded"]).optional(),
   filter: z.enum(["All", "Today", "Due", "Open", "Done"]).optional(),
@@ -51,11 +51,11 @@ export type Change = z.infer<typeof change>;
 export type Command = z.infer<typeof command>;
 export type Show = z.infer<typeof show>;
 export type Status = "waiting" | "applied" | "dismissed" | "undone" | "stale" | "replaced";
-export type Turn = { question: string; answer: string; items: string[]; plan: string[]; status: Status | "" };
+export type Turn = { day: string; question: string; answer: string; items: string[]; plan: string[]; status: Status | "" };
 export type Question = {
   question: string; now: string; workspace: unknown; earlier: Turn[]; confirmable: boolean;
   view: { screen: string; label: string; project: string; day: string; items: string[] };
-  profile: string; profiles: string[]; sync: "off" | "saved" | "busy" | "conflict" | "error";
+  profile: string; profiles: string[]; sync: "off" | "saved" | "busy" | "conflict" | "error"; chats: boolean;
 };
 
 /** Send one message and report each step until Mira answers. */
@@ -117,7 +117,7 @@ export const isEmpty = (plan: Plan) => !plan.command && plan.dark === undefined 
 /** Something is lost for good or removed, so the button says so and only a click confirms it. */
 export function isDestructive(plan: Plan) {
   return [...plan.projects, ...plan.notes, ...plan.tasks].some(s => !s.after)
-    || !!plan.command && ["clear_workspace", "delete_sync", "use_cloud_copy", "keep_browser_copy"].includes(plan.command.action);
+    || !!plan.command && ["clear_workspace", "delete_sync", "use_cloud_copy", "keep_browser_copy", "delete_chats"].includes(plan.command.action);
 }
 
 /** Completion is recorded when the person confirms, not when Mira suggested it. */
@@ -171,13 +171,17 @@ export type Row = { key: string; kind: "add" | "edit" | "delete"; label: string;
 const count = (n: number, word: string) => n + " " + word + (n === 1 ? "" : "s");
 
 /** Say what will happen in plain words, as the person would check it before confirming. */
-export function describe(plan: Plan, data: Data, today: string, profile = ""): Row[] {
+export function describe(plan: Plan, data: Data, today: string, profile = "", chats = false): Row[] {
   const rows: Row[] = [];
   const names = new Map([...data.projects, ...plan.projects.flatMap(s => s.after ?? s.before ?? [])].map(p => [p.id, p.name]));
   const folder = (id: string) => names.get(id) || "No project";
-  const when = (item: { date: string; time?: string }) => !item.date ? "No date" : withTime(
-    ["Today", "Tomorrow", "Yesterday"].find(name => name === relative(item.date, today)) ??
-      pretty(item.date, { weekday: "short", day: "numeric", month: "short", ...(item.date.slice(0, 4) !== today.slice(0, 4) && { year: "numeric" }) }), item.time);
+  function when({ date, time }: { date: string; time?: string }) {
+    if (!date) return "No date";
+    // The exact day follows, because the same words are read again later in a past chat.
+    const near = ["Today", "Tomorrow", "Yesterday"].find(name => name === relative(date, today));
+    return withTime((near ? near + ", " : "") + pretty(date, { ...(!near && { weekday: "short" }), day: "numeric", month: "short",
+      ...(date.slice(0, 4) !== today.slice(0, 4) && { year: "numeric" }) }), time);
+  }
   const removed = new Set(plan.projects.filter(s => !s.after).map(s => s.before!.id));
   // Tasks that only follow their note or lose a deleted folder are counted, not listed one by one.
   const followers = new Map<string, { tasks: number; notes: number }>();
@@ -245,12 +249,13 @@ export function describe(plan: Plan, data: Data, today: string, profile = ""): R
     const { action, name = "" } = plan.command;
     const contents = [count(data.notes.length, "note"), count(data.tasks.length, "task"), count(data.projects.length, "project")];
     const [title, line, kind = "edit"] = ({
-      clear_workspace: ["Clear " + (profile ? profile + "’s" : "this") + " workspace", "Removes " + contents[0] + ", " + contents[1] + " and " + contents[2] + ", including any synced copy. This cannot be undone.", "delete"],
+      clear_workspace: ["Clear " + (profile ? profile + "’s" : "this") + " workspace", "Removes " + contents[0] + ", " + contents[1] + " and " + contents[2] + ", also from the saved copy. " + (chats ? "Past chats stay. " : "") + "This cannot be undone.", "delete"],
       add_examples: ["Add the example workspace", "Adds sample projects, notes and tasks. Your own work stays.", "add"],
-      enable_sync: ["Turn on sync", "Keeps a separate encrypted copy of this profile in Firebase."],
-      delete_sync: ["Turn off sync and delete the cloud copy", "Your work stays in this browser. The cloud copy cannot be restored.", "delete"],
-      use_cloud_copy: ["Restore the cloud copy", "Replaces what is in this browser. This cannot be undone.", "delete"],
-      keep_browser_copy: ["Keep the browser copy", "Replaces the cloud copy. This cannot be undone.", "delete"],
+      enable_sync: ["Save this profile in Firebase", "Keeps its projects, notes, tasks and chats there as you work."],
+      delete_sync: ["Stop saving and delete the copy in Firebase", "Your work stays in this browser. The saved copy and its past chats cannot be restored.", "delete"],
+      use_cloud_copy: ["Use the version in Firebase", "Replaces what is in this browser. This cannot be undone.", "delete"],
+      keep_browser_copy: ["Keep the version in this browser", "Replaces the version in Firebase. This cannot be undone.", "delete"],
+      delete_chats: ["Delete all past chats", "Removes every saved chat of this profile, including the messages above. Your notes, tasks and projects stay. This cannot be undone.", "delete"],
       switch_profile: ["Switch to " + name, "Opens that profile’s workspace. This chat ends."],
       create_profile: ["Create the profile " + name, "Opens a new empty workspace. This chat ends and your other profiles stay as they are.", "add"],
     } satisfies Record<Command["action"], [string, string, Row["kind"]?]>)[action] as [string, string, Row["kind"]?];

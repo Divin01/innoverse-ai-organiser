@@ -44,6 +44,7 @@
 .ask-portrait .mira-face { width: 69px; height: 69px; transform: rotate(-6deg); box-shadow: inset 0 1px 4px #fff8, 0 12px 24px #5937ce28 }
 .ask-start h2 { font-size: clamp(22px,2vw,26px); font-weight: 665; line-height: 1.2; letter-spacing: -.035em; text-wrap: balance }
 .ask-start > p { margin-top: 8px; font-size: 14px; color: var(--muted); text-wrap: balance }
+.ask-start .small-link { margin-top: 18px }
 .ask-prompts,.ask-sources { display: grid; gap: 8px; margin-top: 27px }
 .ask-prompts button,.ask-sources button { border: 1px solid var(--line); border-radius: 14px; text-align: left; gap: 11px; font-weight: 540; padding: 14px; font-size: 14px; color: var(--body); min-width: 0; line-height: 1.35 }
 .ask-prompts button:hover,.ask-sources button:hover { color: var(--accent-ink); background: var(--subtle) }
@@ -52,6 +53,7 @@
 .ask-turn { flex: none; min-width: 0; overflow-wrap: anywhere; margin-bottom: 6px }
 .ask-turn + .ask-turn { margin-top: 24px }
 .ask-turn p { white-space: pre-wrap }
+.ask-day { width: fit-content; margin: 0 auto 16px; font-size: 12.5px; font-weight: 560; color: var(--muted) }
 .ask-user { width: fit-content; margin: 0 0 22px auto; padding: 11px 15px; max-width: 91%; border-radius: 18px 18px 4px 18px; background: var(--active); color: var(--ink) }
 .ask-name { font-size: 14px; font-weight: 665; gap: 8px; margin-bottom: 10px }
 .ask-name .mira-face { width: 26px; height: 26px }
@@ -78,7 +80,7 @@
 .ask-plan .ask-actions span svg { color: var(--accent-ink) }
 .ask-plan .ask-actions .small-link { margin: 0 }
 .ask-plan .risky { background: #c23a40; box-shadow: none }
-.ask-turn .ask-problem { margin-top: 10px; font-size: 13px; color: var(--danger) }
+.ask-problem { margin-top: 10px; font-size: 13px; color: var(--danger) }
 .ask-choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 13px }
 .ask-choices button { padding: 8px 13px; border: 1px solid var(--line); border-radius: 12px; text-align: left; font-size: 14px; font-weight: 560; line-height: 1.35; color: var(--accent-ink) }
 .ask-choices button:hover { background: var(--subtle) }
@@ -92,6 +94,24 @@
 .ask-footer button { flex: none; display: grid; place-items: center; width: 35px; height: 35px; border-radius: 12px; color: white; background: var(--accent) }
 .ask-footer button:disabled { opacity: 1; background: var(--hover); color: var(--muted) }
 .ask-footer small { display: block; margin-top: 10px; line-height: 1.35; text-align: center; font-size: 12px; color: var(--muted); text-wrap: balance }
+.past-chats { gap: 20px }
+.past-chats > * { flex: none; margin-top: 0 }
+.past-chats > .empty { margin-block: auto; border: 0; background: none }
+.past-chats h3 { font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--muted) }
+.past-chats .empty h3 { font-size: 17px; font-weight: 680; color: var(--body) }
+.past-chats ul { list-style: none; margin: 5px -11px 0; padding: 0 }
+.past-chats li { display: flex; align-items: center; gap: 4px; padding-right: 7px; border-radius: 12px }
+.past-chats li:is(:hover,:focus-within) { background: var(--subtle) }
+.past-chats button:disabled { opacity: 1 }
+.past-open { flex: 1; min-width: 0; padding: 10px 4px 10px 11px; border-radius: 12px }
+.past-open strong,.past-open small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap }
+.past-open strong { font-size: 14.5px; font-weight: 590 }
+.past-open small { margin-top: 1px; font-size: 12.5px; color: var(--muted) }
+.past-confirm { flex: 1; display: flex; align-items: center; gap: 16px; padding: 9px 4px 9px 11px; min-height: 60px; font-size: 14px }
+.past-confirm p { flex: 1; text-wrap: balance }
+.past-confirm button { flex: none; height: 32px; font-weight: 640; color: var(--accent-ink) }
+.past-more { display: grid; justify-items: start; gap: 8px; padding-top: 14px; border-top: 1px solid var(--line) }
+.past-more .past-confirm { width: 100%; padding-inline: 0 }
 @media (max-width:540px) {
   .ask-panel { --pad: 17px }
   .ask-launch { right: 16px; bottom: 17px }

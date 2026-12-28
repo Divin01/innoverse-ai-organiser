@@ -14,16 +14,18 @@ from fastapi import Depends, FastAPI, Header, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, Response, StreamingResponse
 from google.api_core.exceptions import GoogleAPICallError, RetryError
-from google.auth import identity_pool
 from google.auth.exceptions import GoogleAuthError
-from google.cloud import firestore
+from pydantic import AwareDatetime
 
 from .agent import DEFAULT_MODEL, analyse, encode, resume
 from .assistant import Question, respond
+from .chats import Chats, Conversation
+from .chats import Key as ChatKey
 from .documents import Document, render
 from .extraction import NoteInput, Reply
+from .firebase import Firebase
 from .relay import connect
-from .storage import GuestStorage, Write
+from .storage import GuestStorage, Save
 from .usage import request as counted
 from .usage import show as show_usage
 
@@ -35,15 +37,6 @@ log = logging.getLogger(__name__)
 private = {"Cache-Control": "no-store", "X-Accel-Buffering": "no"}
 
 
-class VercelIdentity(identity_pool.SubjectTokenSupplier):
-    token = ""
-
-    def get_subject_token(self, context, request):
-        if not self.token:
-            raise GoogleAuthError("Workload identity unavailable")
-        return self.token
-
-
 async def internal_only(request: Request):
     expected = os.getenv("MIRA_INTERNAL_KEY")
     supplied = request.headers.get("x-mira-service", "").encode()
@@ -51,10 +44,10 @@ async def internal_only(request: Request):
         not expected or not secrets.compare_digest(supplied, expected.encode())
     ):
         raise HTTPException(403)
-    if app.state.identity:
-        app.state.identity.token = request.headers.get(
-            "x-vercel-oidc-token"
-        ) or os.getenv("VERCEL_OIDC_TOKEN", "")
+    if identity := app.state.firebase.identity:
+        identity.token = request.headers.get("x-vercel-oidc-token") or os.getenv(
+            "VERCEL_OIDC_TOKEN", ""
+        )
 
 
 @asynccontextmanager
@@ -64,40 +57,13 @@ async def lifespan(app: FastAPI):
     app.state.model = os.getenv("GEMINI_MODEL", DEFAULT_MODEL)
     app.state.limiter = asyncio.Semaphore(6)
     app.state.requests = deque()
-    app.state.db = None
-    app.state.identity = None
-    if (
-        os.getenv("FIRESTORE_PROJECT_ID")
-        or os.getenv("GOOGLE_APPLICATION_CREDENTIALS")
-        or os.getenv("FIRESTORE_EMULATOR_HOST")
-    ):
-        try:
-            provider = os.getenv("MIRA_WIF_PROVIDER")
-            credentials = None
-            if provider:
-                app.state.identity = VercelIdentity()
-                credentials = identity_pool.Credentials(
-                    audience="//iam.googleapis.com/" + provider,
-                    subject_token_type="urn:ietf:params:oauth:token-type:jwt",
-                    subject_token_supplier=app.state.identity,
-                    scopes=["https://www.googleapis.com/auth/datastore"],
-                )
-            app.state.db = firestore.AsyncClient(
-                project=os.getenv("FIRESTORE_PROJECT_ID", "mira-c5664"),
-                credentials=credentials,
-            )
-        except (GoogleAuthError, OSError, ValueError) as exc:
-            log.warning(
-                "Firestore unavailable (%s). Browser storage remains active.",
-                type(exc).__name__,
-            )
+    app.state.firebase = Firebase()
     try:
         yield
     finally:
         if app.state.client:
             await app.state.client.aclose()
-        if app.state.db:
-            app.state.db.close()
+        app.state.firebase.close()
 
 
 app = FastAPI(
@@ -123,7 +89,7 @@ async def health():
         "cloudAnalysis": bool(relay) and any(r.ready for r in relay.routes),
         "models": {r.name: r.ready for r in relay.routes} if relay else {},
         "extractiveAnalysis": True,
-        "firestore": app.state.db is not None,
+        "firestore": app.state.firebase.store is not None,
     }
 
 
@@ -146,7 +112,7 @@ def limit_analysis():
 @app.post("/assistant")
 async def assistant(question: Question, request: Request):
     limit_analysis()
-    if app.state.db is None:
+    if app.state.firebase.store is None:
         question.sync = "unavailable"
     return stream(
         request, "ask mira", respond(app.state.client, app.state.model, question)
@@ -185,27 +151,29 @@ async def resume_organise(reply: Reply, request: Request):
 
 
 Guest = Annotated[str, Header(alias="X-Mira-Guest", pattern=r"^[0-9a-f]{64}$")]
-
-
 Profile = Annotated[
     str | None, Header(alias="X-Mira-Profile", pattern=r"^[0-9a-f]{32}$")
 ]
 
 
-async def workspace(guest: str, profile: str, change: Write | None = None):
-    if app.state.db is None:
-        return JSONResponse({"enabled": False}, status_code=503, headers=private)
-    storage = GuestStorage(app.state.db, guest, profile)
+def saved_work(
+    guest: Guest,
+    profile: Profile = None,
+    background: Annotated[bool, Header(alias="X-Mira-Background")] = False,
+) -> GuestStorage | None:
+    store = app.state.firebase.store
+    return store and GuestStorage(store, guest, profile or "", active=not background)
+
+
+Storage = Annotated[GuestStorage | None, Depends(saved_work)]
+
+
+@asynccontextmanager
+async def firestore():
+    """Ten seconds to answer. The log gets the kind of failure, never a word of a note."""
     try:
         async with asyncio.timeout(10):
-            if change:
-                return await storage.save(change)
-            snapshot, profiles = await asyncio.gather(
-                storage.read(), storage.profiles()
-            )
-            return {**snapshot, "profiles": profiles}
-    except HTTPException:
-        raise
+            yield
     except (
         GoogleAuthError,
         GoogleAPICallError,
@@ -215,15 +183,61 @@ async def workspace(guest: str, profile: str, change: Write | None = None):
         ValueError,
         KeyError,
     ) as exc:
-        log.warning("Firestore operation failed (%s)", type(exc).__name__)
+        log.warning("Firestore failed (%s)", type(exc).__name__)
         raise HTTPException(503) from None
 
 
 @app.get("/workspace")
-async def read(guest: Guest, profile: Profile = None):
-    return await workspace(guest, profile or "")
+async def read_workspace(storage: Storage):
+    if storage is None:
+        return {"enabled": False}
+    async with firestore():
+        saved, profiles = await asyncio.gather(storage.read(), storage.profiles())
+    return {"enabled": True, "guest": storage.id, **saved, "profiles": profiles}
 
 
 @app.put("/workspace")
-async def write(guest: Guest, change: Write, profile: Profile = None):
-    return await workspace(guest, profile or "", change)
+async def save_workspace(storage: Storage, change: Save):
+    if storage is None:
+        raise HTTPException(503)
+    async with firestore():
+        return await storage.save(change)
+
+
+def past_chats(storage: Storage) -> Chats:
+    if storage is None:
+        raise HTTPException(503)
+    return Chats(storage)
+
+
+PastChats = Annotated[Chats, Depends(past_chats)]
+
+
+@app.get("/workspace/chats")
+async def list_chats(chats: PastChats, before: AwareDatetime | None = None):
+    async with firestore():
+        return await chats.recent(before)
+
+
+@app.delete("/workspace/chats")
+async def delete_chats(chats: PastChats):
+    async with firestore():
+        return await chats.delete()
+
+
+@app.get("/workspace/chats/{chat}")
+async def read_chat(chats: PastChats, chat: ChatKey):
+    async with firestore():
+        return await chats.read(chat)
+
+
+@app.put("/workspace/chats/{chat}")
+async def save_chat(chats: PastChats, chat: ChatKey, change: Conversation):
+    async with firestore():
+        return await chats.save(chat, change)
+
+
+@app.delete("/workspace/chats/{chat}")
+async def delete_chat(chats: PastChats, chat: ChatKey):
+    async with firestore():
+        return await chats.delete(chat)

@@ -41,7 +41,9 @@ The brief leaves the framework, model and storage choice open. It suggests six t
 | Missing information | Show Unassigned and No due date when appropriate. Allow saving a summary with zero actions. |
 | Cancellation or model failure | Keep the input available. Save only once the user confirms the reviewed draft. |
 | Navigation and layout | Keep the sidebar visible during analysis on desktop. Keep toolbars and dialog actions accessible while the content scrolls. Let Home scroll naturally. |
-| Persistence | A task links back to its original note. Completion, edits and pins survive reload. A guest can restore a synced workspace with its cookie intact. |
-| Conflicting saves | Reject an outdated revision and let the user choose which copy to keep. |
+| Persistence | A task links back to its original note. Completion, edits and pins survive reload. Every profile is saved in Firebase as readable records, also one that isn’t open. A guest gets the workspace back with its cookie intact. |
+| Past chats | Ask Mira something, confirm a plan and reload. **Past chats** shows the conversation with its outcome. Go on with it, then delete it. Another profile has its own list. |
+| Conflicting saves | Change different tasks in two tabs and both changes stay. If the same task changed in both, the user chooses which version to keep. |
+| Lost connection | Work goes on without Firebase. Everything is sent when it answers again. |
 
 Each guest browser has its own set of profiles. The device’s local day determines Today. Accounts, team collaboration, audio transcription, external calendar integrations and automatic reminders are outside the current scope. See [storage limits](../README.md#profiles-and-privacy).

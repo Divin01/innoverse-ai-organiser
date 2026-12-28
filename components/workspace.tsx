@@ -11,7 +11,8 @@ import { Sidebar, MobileNav } from "./navigation";
 import { WorkspaceDialog } from "./dialogs";
 import { Content } from "./content";
 import { Context, type NoteReference, type Profile, type Profiles } from "./context";
-import { revisionKey, useBackup, workspaceSchema } from "./backup";
+import { workspaceSchema } from "@/lib/sync";
+import { isBehind, isOff, useBackup } from "./backup";
 
 const workspaceKey = (id: string) => "mira.workspace.v1" + (id && "." + id);
 const directory = "mira.profiles.v1";
@@ -24,11 +25,31 @@ function readData(id: string) {
   try {
     const raw = localStorage.getItem(key);
     const data = raw ? workspaceSchema.parse(JSON.parse(raw)) : empty;
-    const offline = localStorage.getItem(revisionKey(id)) === "off" || (data.name && !localStorage.getItem(revisionKey(id)));
-    return { data: offline ? initialiseWorkspace(data, dateKey(new Date())) : data, error: false };
+    // Otherwise Firebase is asked first, so a returning guest never starts with the examples.
+    return { data: isOff(id) ? initialiseWorkspace(data, dateKey(new Date())) : data, error: false };
   } catch {
     return { data: empty, error: true };
   }
+}
+
+/** Saves a profile that isn't open. Its last changes may be older than its copy in Firebase, or
+ *  were made while the connection was gone. */
+function Unsaved({ profile, done }: { profile: Profile; done: () => void }) {
+  const [start] = useState(() => readData(profile.id));
+  const [data, setData] = useState(start.data);
+  const { state, pending } = useBackup(data, restored => {
+    setData(restored);
+    localStorage.setItem(workspaceKey(profile.id), JSON.stringify(restored));
+  }, start.error, profile);
+  const finished = !pending && !(state.mode === "error" && state.temporary);
+  useEffect(() => { if (finished) done(); }, [finished, done]);
+  return null;
+}
+
+/** One profile after the other, so that nothing stays behind in this browser. */
+function OtherProfiles({ profiles }: { profiles: Profile[] }) {
+  const [left, setLeft] = useState(() => profiles.filter(p => isBehind(p, readData(p.id).data)));
+  return left[0] ? <Unsaved key={left[0].id} profile={left[0]} done={() => setLeft(left.slice(1))}/> : null;
 }
 
 function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
@@ -38,11 +59,13 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
   const [data, setData] = useState(start.data);
   const [compact, setCompact] = useState(false);
   const [editor, open] = useState<Editor | null>(null);
-  const backup = useBackup(data, (restored, fromCloud) => {
+  const backup = useBackup(data, (restored, opened) => {
     setData(restored);
+    // Changes that only come in from another tab must not close what someone is writing.
+    if (!opened) return;
     open(null);
-    if (fromCloud) toast.success("Workspace restored");
-  }, start.error, id, profiles.discover);
+    toast.success("Workspace restored");
+  }, start.error, profiles.current, profiles.discover);
   const [now, setNow] = useState(() => new Date());
   const today = dateKey(now);
   const [{ screen, projectId, view }, setPlace] = useState<{ screen: Screen; projectId: string; view: View }>({ screen: "Home", projectId: "", view: plainView });
@@ -151,6 +174,7 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
         </main>
         <MobileNav/>
       </div>
+      {backup.guest && <OtherProfiles profiles={profiles.list.filter(p => p.id !== id)}/>}
       {editor && editor.kind !== "organise" && <WorkspaceDialog key={editor.kind} editor={editor}/>}
       <Toaster position="bottom-center" theme={data.dark ? "dark" : "light"} closeButton offset={28} mobileOffset={{ bottom: 90 }} />
     </MotionConfig>

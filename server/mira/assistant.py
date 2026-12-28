@@ -45,6 +45,7 @@ class Turn(BaseModel):
     """One earlier exchange, as the person saw it."""
 
     model_config = ConfigDict(extra="ignore")
+    day: date | None = None
     question: Annotated[str, clip(1200)]
     answer: Annotated[str, clip(1200)] = ""
     items: Annotated[list[str], clip(8)] = []
@@ -63,6 +64,8 @@ class Question(BaseModel):
     profile: str = Field(default="", max_length=80)
     profiles: list[str] = Field(default_factory=list, max_length=200)
     sync: Literal["off", "saved", "busy", "conflict", "error", "unavailable"] = "off"
+    # Whether this chat and earlier ones are kept for the person to look back at.
+    chats: bool = False
     # A waiting plan that can't be undone is only ever confirmed with its button.
     confirmable: bool = False
     earlier: Annotated[list[Turn], clip(6)] = []
@@ -146,6 +149,7 @@ def briefing(query: Question, desk: Desk) -> str:
             "other profiles": [p for p in query.profiles if p != query.profile],
             "dark mode": desk.was_dark,
             "sync": query.sync,
+            "past chats": "kept" if query.chats else "not kept",
         },
         "projects": [
             {"id": desk.label("projects", p.id), "name": p.name, "colour": p.colour}
@@ -176,6 +180,12 @@ def briefing(query: Question, desk: Desk) -> str:
         },
         "earlier turns": [
             {
+                # A chat can go on days later, and its "tomorrow" counts from the day it was said.
+                **(
+                    {"asked on": turn.day.strftime("%A %Y-%m-%d")}
+                    if turn.day and turn.day != today
+                    else {}
+                ),
                 "request": turn.question,
                 "answer": turn.answer,
                 "about": ids(turn.items),
@@ -420,7 +430,7 @@ async def respond(client, model: str, query: Question):
     def desk():
         return Desk(
             query.workspace, query.view, query.now, query.question,
-            query.profiles, query.sync,
+            query.profiles, query.sync, query.chats,
         )  # fmt: skip
 
     agent = THINKING_MODEL if model == DEFAULT_MODEL else model

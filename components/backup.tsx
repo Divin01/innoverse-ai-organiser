@@ -1,219 +1,234 @@
-import { useEffect, useEffectEvent, useState } from "react";
-import type { Profile } from "./context";
-import { Cloud } from "lucide-react";
+import { useEffect, useEffectEvent, useRef, useState } from "react";
+import { CloudCheck, CloudOff, CloudUpload } from "lucide-react";
 import { toast } from "sonner";
-import { z } from "zod";
-import { colours, dateKey, initialiseWorkspace, isBlank, type Data } from "@/lib/organiser";
+import { dateKey, initialiseWorkspace, isBlank, recordId, type Data } from "@/lib/organiser";
+import { changes, loadWorkspace, marks, merge, saveWorkspace, type Marks } from "@/lib/sync";
+import type { Profile } from "./context";
 
-const text = z.string();
-const day = z.union([z.iso.date(), z.literal("")]);
-const time = z.iso.time({ precision: -1 }).optional();
-const colour = z.enum(colours);
-export const workspaceSchema = z.object({
-  starter: z.enum(["added", "cleared"]).optional(),
-  name: text, dark: z.boolean(),
-  projects: z.array(z.object({ id: text, name: text, colour })),
-  notes: z.array(z.object({ id: text, title: text, text, date: day, time, colour, projectId: text, summary: text, highlights: z.array(text).optional(),
-    insights: z.array(z.object({ kind: z.enum(["Decision", "Priority", "Risk", "Open question"]), text, excerpt: text })).optional() })),
-  tasks: z.array(z.object({
-    id: text, title: text, projectId: text, owner: text, date: day, time, completed: day, completedTime: time, pinned: z.boolean(),
-    description: text.optional(), noteId: text.optional(), excerpt: text.optional(), speaker: text.optional(), timestamp: text.optional(),
-  })),
-});
-const snapshot = z.object({
-  profiles: z.array(z.object({ id: z.string().regex(/^[a-f0-9]{32}$/), name: z.string().min(1).max(50) })).default([]),
-  data: workspaceSchema.nullable(), revision: z.number().int().nonnegative() });
-export const revisionKey = (profile: string) => "mira.backup.revision" + (profile && "." + profile);
+/** Holds "off" once someone stopped saving, and otherwise what Firebase last confirmed. */
+const savedKey = (profile: string) => "mira.backup.revision" + (profile && "." + profile);
+export const isOff = (profile: string) => localStorage.getItem(savedKey(profile)) === "off";
+
+function confirmed(profile: string): Marks {
+  try {
+    const found = JSON.parse(localStorage.getItem(savedKey(profile)) || "{}");
+    return typeof found === "object" ? found : {};
+  } catch { return {}; }
+}
+
+/** Whether this browser holds something of a profile that Firebase doesn't have yet. */
+export const isBehind = ({ id, name }: Profile, data: Data) => !isOff(id) && !!changes(confirmed(id), { ...data, name });
+
 type State =
-  | { mode: "off" | "checking" }
-  | { mode: "saving" | "saved" | "deleting"; revision: number; saved?: Data }
-  | { mode: "conflict"; remote: Data; revision: number }
+  // Nothing goes to Firebase, because someone stopped it or this server has none.
+  | { mode: "off"; available: boolean }
+  | { mode: "checking"; tries: number }
+  // The content stays as it is until Firebase answers. Later edits wait for the next save.
+  | { mode: "saving"; revision: number; data: Data; save: string; tries: number }
+  | { mode: "saved"; revision: number; data: Data }
+  | { mode: "deleting"; revision: number; save: string }
+  | { mode: "conflict"; revision: number; data: Data }
   | { mode: "error"; detail: string; temporary: boolean };
 
-function backupError(error: unknown): Extract<State, { mode: "error" }> {
-  const code = error instanceof Error ? error.message : "";
-  const explanation: Record<string, string> = {
-    large: "This workspace exceeds the 700 KB backup limit.",
-    conflict: "The backup changed. Check the saved version before continuing.",
-    route: "Mira couldn’t reach the backup service. Your changes stay in this browser.",
-    denied: "Mira couldn’t access your backup. Keep this browser’s cookies and retry.",
-    invalid: "Mira couldn’t verify the backup data. Your browser copy was kept.",
-    unavailable: "Cloud backup is temporarily unavailable. Your changes stay in this browser.",
-  };
-  const detail = !navigator.onLine ? "You’re offline. Mira will check the backup when you reconnect."
-    : explanation[code] || "Mira couldn’t connect to cloud backup. Your changes stay in this browser.";
-  return { mode: "error", detail, temporary: ["route", "unavailable"].includes(code) || error instanceof TypeError };
+const reasons: Record<string, string> = {
+  large: "One of your notes is too large to save in Firebase. It stays in this browser.",
+  denied: "Mira couldn’t open your saved work. Keep this browser’s cookies and try again.",
+  outdated: "This page is out of date. Reload it to keep saving.",
+  conflict: "Another tab keeps changing this profile. Close it and try again.",
+};
+
+function explain(cause: unknown): Extract<State, { mode: "error" }> {
+  const code = cause instanceof Error ? cause.message : "";
+  return { mode: "error", temporary: !["large", "denied", "outdated"].includes(code),
+    detail: !navigator.onLine ? "You’re offline. Your changes are safe in this browser and will be saved when you reconnect."
+      : reasons[code] ?? "Mira can’t reach Firebase right now. Your changes are safe in this browser and will be saved as soon as it answers." };
 }
 
-async function backupRequest(profile: string, change?: { data: Data | null; revision: number }) {
-  const headers = new Headers({ "Content-Type": "application/json" });
-  if (profile) headers.set("x-mira-profile", profile);
-  const response = await fetch("/api/workspace", change ? {
-    method: "PUT", body: JSON.stringify(change), headers,
-  } : { headers, cache: "no-store" });
-  if (response.status === 409) throw new Error("conflict");
-  if (response.status === 413) throw new Error("large");
-  if (response.status === 404 || response.status === 405) throw new Error("route");
-  if (response.status === 401 || response.status === 403) throw new Error("denied");
-  if (response.status === 422) throw new Error("invalid");
-  if (!response.ok) throw new Error("unavailable");
-  try {
-    return await response.json();
-  } catch {
-    throw new Error("invalid");
-  }
-}
-
-function initial(data: Data, profile: string): State {
-  const key = revisionKey(profile);
-  try {
-    const preference = localStorage.getItem(key);
-    if (preference === "off") return { mode: "off" };
-    if (profile || preference !== null || (isBlank(data) && !data.name)) {
-      return { mode: "checking" };
-    }
-  } catch { /* Browser storage is unavailable. */ }
-  return { mode: "off" };
-}
-
-export function useBackup(data: Data, restore: (data: Data, fromCloud: boolean) => void, storageError: boolean, profile: string, discover: (list: Profile[]) => void) {
-  const key = revisionKey(profile);
-  const [state, set] = useState<State>(() => storageError ? { mode: "off" } : initial(data, profile));
+/** Firebase holds the profile. The browser keeps a copy so that work goes on without a connection.
+ *  Leave out `discover` for a profile that isn't open. Its problems wait until someone opens it. */
+export function useBackup(data: Data, restore: (data: Data, opened: boolean) => void, storageError: boolean, { id, name }: Profile, discover?: (list: Profile[]) => void) {
+  const [state, set] = useState<State>(() => storageError || isOff(id) ? { mode: "off", available: !storageError } : { mode: "checking", tries: 0 });
+  const [known, setKnown] = useState<Marks>(() => confirmed(id));
+  const [guest, setGuest] = useState("");
+  const told = useRef(false);
+  // The examples that someone new got while Firebase didn't answer. Untouched, they make way for saved work.
+  const filler = useRef<Data | null>(null);
+  const background = !discover;
   const onRestore = useEffectEvent(restore);
-  const onDiscover = useEffectEvent(discover);
-  // Keep an in-flight write stable. Later edits are queued against its returned revision.
-  const current = state.mode === "saving" && state.saved ? state.saved : data;
-  const pending = state.mode === "saving" || state.mode === "deleting" || state.mode === "checking" || (state.mode === "saved" && state.saved !== current);
+  const onDiscover = useEffectEvent((list: Profile[]) => discover?.(list));
+  const tell = useEffectEvent((text: string) => { if (discover) toast.error(text, { id: "cloud" }); });
+  const current = state.mode === "saving" ? state.data : data;
+  const pending = ["checking", "saving", "deleting"].includes(state.mode) || (state.mode === "saved" && state.data !== data);
+
+  // Written together with the workspace itself, so the two always belong to the same tab.
+  useEffect(() => {
+    if (storageError || isOff(id)) return;
+    try { localStorage.setItem(savedKey(id), JSON.stringify(known)); } catch { /* The workspace reports a full browser. */ }
+  }, [data, known, id, storageError]);
 
   useEffect(() => {
-    if (state.mode === "saved" && state.saved === current) return;
-    if (state.mode === "off" || state.mode === "error" || state.mode === "conflict") return;
+    if (state.mode === "off" || state.mode === "error" || state.mode === "conflict" || (state.mode === "saved" && state.data === current)) return;
     let active = true;
-    let retryTimer: number | undefined;
-    async function sync(retried = false) {
+    let again: number | undefined;
+
+    async function check(tries: number) {
+      if (isOff(id)) return set({ mode: "off", available: true });
+      const found = await loadWorkspace(id, background);
+      if (!active) return;
+      const today = dateKey(new Date());
+      if (!found.enabled) {
+        const local = initialiseWorkspace(current, today);
+        if (local !== current) onRestore(local, false);
+        return set({ mode: "off", available: false });
+      }
+      setGuest(found.guest);
+      if (found.profiles.length) onDiscover(found.profiles);
+      const mine = { ...current, name }, theirs = found.data;
+      // This browser has nothing of its own yet, so whatever was saved comes back.
+      const opened = !!theirs && (current === filler.current || (isBlank(current) && !current.starter));
+      const merged = !theirs ? mine : opened ? theirs : merge(known, mine, theirs);
+      if (!merged) {
+        tell("An item was changed in two places. Choose a version in Settings.");
+        return set({ mode: "conflict", revision: found.revision, data: theirs! });
+      }
+      const next = initialiseWorkspace(merged, today);
+      const same = !changes(marks(mine), next);
+      if (!same) onRestore(next, opened);
+      setKnown(theirs && found.revision ? marks(theirs) : {});
+      set({ mode: "saving", revision: found.revision, data: same ? current : next, save: recordId(), tries });
+    }
+
+    async function step(retried = false) {
       try {
-        if (state.mode === "checking") {
-          if (localStorage.getItem(key) === null || location.hostname === "localhost" || location.hostname === "127.0.0.1") {
-            const status = await fetch("/api/status", { cache: "no-store" });
-            if (status.ok && !(await status.json()).firestore) {
-              if (active) {
-                const local = initialiseWorkspace(current, dateKey(new Date()));
-                if (local !== current) onRestore(local, false);
-                set({ mode: "off" });
-              }
-              return;
-            }
+        if (state.mode === "checking") await check(state.tries);
+        else if (state.mode === "saved") set({ mode: "saving", revision: state.revision, data: current, save: recordId(), tries: 0 });
+        else if (state.mode === "saving") {
+          const part = changes(known, { ...state.data, name });
+          if (!part) {
+            told.current = false;
+            return set({ mode: "saved", revision: state.revision, data: state.data });
           }
-          const parsed = snapshot.safeParse(await backupRequest(profile));
-          if (!parsed.success) throw new Error("invalid");
-          const remote = parsed.data;
+          const revision = await saveWorkspace(id, { revision: state.revision, save: state.save, data: part.data }, background);
           if (!active) return;
-          if (remote.profiles.length) onDiscover(remote.profiles);
-          const blank = isBlank(current) && !current.starter && !current.name;
-          if (remote.data && !blank && JSON.stringify(remote.data) !== JSON.stringify(workspaceSchema.parse(current))) {
-            set({ mode: "conflict", remote: remote.data, revision: remote.revision });
-            toast("Backup differs from this browser. Choose a copy in Settings.", { id: "cloud" });
-          } else {
-            // Always read the guest snapshot first. A deliberately cleared workspace
-            // carries its marker in the same transaction as its empty collections.
-            const source = remote.data && blank ? remote.data : current;
-            const next = initialiseWorkspace(source, dateKey(new Date()));
-            localStorage.setItem(key, String(remote.revision));
-            if (next !== current) onRestore(next, source === remote.data && next === source);
-            set({ mode: !remote.data || next !== source ? "saving" : "saved", revision: remote.revision, saved: next });
-          }
-        } else if (state.mode === "saved") {
-          set({ mode: "saving", revision: state.revision, saved: current });
-        } else if (state.mode === "saving" || state.mode === "deleting") {
-          const removing = state.mode === "deleting";
-          const result = await backupRequest(profile, { data: removing ? null : workspaceSchema.parse(current), revision: state.revision });
+          // Back to the start of this step, in case a large workspace has more to send.
+          setKnown(part.known);
+          set({ ...state, revision, save: recordId() });
+        } else if (state.mode === "deleting") {
+          await saveWorkspace(id, { revision: state.revision, save: state.save, data: null });
           if (!active) return;
-          if (removing) {
-            localStorage.setItem(key, "off");
-            set({ mode: "off" });
-          } else {
-            localStorage.setItem(key, String(result.revision));
-            set({ mode: "saved", revision: result.revision, saved: current });
-          }
+          localStorage.setItem(savedKey(id), "off");
+          setKnown({});
+          set({ mode: "off", available: true });
         }
-      } catch (err) {
+      } catch (cause) {
         if (!active) return;
-        const failure = backupError(err);
-        // Keep the same snapshot and revision for a transient failure. A successful
-        // write with a lost response is idempotent on the server.
+        const stale = cause instanceof Error && cause.message === "conflict";
+        if (stale && state.mode === "deleting") tell("Another tab just changed this profile. Try again to delete it.");
+        // Another tab saved first. Read its version and bring both together.
+        if (stale && (state.mode === "deleting" || (state.mode === "saving" && state.tries < 3))) {
+          return set({ mode: "checking", tries: state.mode === "saving" ? state.tries + 1 : 0 });
+        }
+        // Nobody should start in an empty workspace because of this. The next attempt follows at once.
+        const local = id || background ? current : initialiseWorkspace(current, dateKey(new Date()));
+        if (local !== current) {
+          filler.current = local;
+          return onRestore(local, false);
+        }
+        const failure = explain(cause);
+        // The same save can go out twice. Firebase recognises it if only the answer was lost.
         if (failure.temporary && !retried && navigator.onLine && state.mode !== "deleting") {
-          retryTimer = window.setTimeout(() => sync(true), 1200);
+          again = window.setTimeout(() => step(true), 1200);
           return;
         }
         set(failure);
-        toast.error(failure.detail, { id: "cloud" });
+        if (!told.current) tell(failure.detail);
+        told.current = true;
       }
     }
-    const timer = window.setTimeout(sync, state.mode === "saved" ? 70 : 0);
-    return () => { active = false; window.clearTimeout(timer); window.clearTimeout(retryTimer); };
-  }, [state, current, key, profile]);
+    const timer = window.setTimeout(step, state.mode === "saved" ? 70 : 0);
+    return () => { active = false; window.clearTimeout(timer); window.clearTimeout(again); };
+  }, [state, current, known, id, name, background]);
 
   useEffect(() => {
     if (state.mode !== "error" || !state.temporary) return;
     const retry = () => {
-      if (navigator.onLine) {
-        toast.dismiss("cloud");
-        set({ mode: "checking" });
-      }
+      if (!navigator.onLine) return;
+      toast.dismiss("cloud");
+      set({ mode: "checking", tries: 0 });
     };
+    const timer = window.setInterval(retry, 30000);
     window.addEventListener("online", retry);
     window.addEventListener("focus", retry);
     return () => {
+      window.clearInterval(timer);
       window.removeEventListener("online", retry);
       window.removeEventListener("focus", retry);
     };
   }, [state]);
 
   return {
-    state, pending, storageError,
-    connect: () => { toast.dismiss("cloud"); set({ mode: "checking" }); },
-    remove: () => { if (state.mode === "saved") set({ mode: "deleting", revision: state.revision }); },
+    state, pending, storageError, guest,
+    /** Whether conversations with Mira are kept as well. */
+    chats: !!guest && state.mode !== "off" && state.mode !== "deleting",
+    connect: () => {
+      toast.dismiss("cloud");
+      if (isOff(id)) localStorage.removeItem(savedKey(id));
+      set({ mode: "checking", tries: 0 });
+    },
+    remove: () => { if (state.mode === "saved") set({ mode: "deleting", revision: state.revision, save: recordId() }); },
     resolve: (remote: boolean) => {
       if (state.mode !== "conflict") return;
-      if (remote) {
-        localStorage.setItem(key, String(state.revision));
-        restore(state.remote, true);
-        set({ mode: "saved", revision: state.revision, saved: state.remote });
-      } else {
-        set({ mode: "saving", revision: state.revision, saved: data });
-      }
+      setKnown(state.revision ? marks(state.data) : {});
+      if (remote) restore(state.data, true);
+      set({ mode: "saving", revision: state.revision, data: remote ? state.data : data, save: recordId(), tries: 0 });
     },
   };
 }
+export type Backup = ReturnType<typeof useBackup>;
 
-export function BackupSettings({ backup }: { backup: ReturnType<typeof useBackup> }) {
+/** One or two words for the top of the page. */
+export function saveStatus({ state, pending, storageError }: Backup) {
+  if (storageError) return "Not saved";
+  if (state.mode === "off") return "This browser only";
+  if (state.mode === "conflict") return "Choose a version";
+  if (state.mode === "error") return "Not saved yet";
+  if (state.mode === "deleting") return "Deleting";
+  return state.mode === "checking" ? "Connecting" : pending ? "Saving" : "Saved";
+}
+
+const count = (n: number, word: string) => n + " " + word + (n === 1 ? "" : "s");
+
+export function BackupSettings({ backup, data }: { backup: Backup; data: Data }) {
   const [confirm, setConfirm] = useState(false);
-  const { state, pending, storageError } = backup;
-  const [available, setAvailable] = useState(false);
-  useEffect(() => {
-    const request = new AbortController();
-    fetch("/api/status", { signal: request.signal, cache: "no-store" })
-      .then(response => response.ok ? response.json() : null)
-      .then(status => setAvailable(status?.firestore === true))
-      .catch(() => {});
-    return () => request.abort();
-  }, []);
+  const { state, pending, storageError, guest } = backup;
   if (storageError) return <p className="notice">Browser storage couldn’t be opened. Changes will only last in this tab.</p>;
-  if (state.mode === "off" && !available) return <p className="notice">This workspace is saved in this browser on this device. Clearing site data removes your notes and tasks.</p>;
+  if (state.mode === "off") return <div className="notice backup-settings">
+    <strong><CloudOff size={17}/>Saved in this browser only</strong>
+    <p>{state.available ? "Clearing site data removes your work. Save it in Firebase to keep this profile and its chats with Mira."
+      : "This copy of Mira isn’t connected to Firebase. Clearing site data removes your notes and tasks."}</p>
+    {state.available && <button type="button" onClick={backup.connect}>Save in Firebase</button>}
+  </div>;
+  if (state.mode === "conflict") return <div className="notice backup-settings">
+    <strong><CloudOff size={17}/>Two versions of this profile</strong>
+    <p>The same item was changed here and in Firebase. Choose the version to keep. It replaces the other one.</p>
+    <button type="button" onClick={() => backup.resolve(true)}>Use the version in Firebase</button>
+    <button type="button" onClick={() => backup.resolve(false)}>Keep the version in this browser</button>
+  </div>;
+  if (state.mode === "error") return <div className="notice backup-settings">
+    <strong><CloudOff size={17}/>Not saved in Firebase yet</strong>
+    <p role="status">{state.detail}</p>
+    <button type="button" onClick={backup.connect}>Try again</button>
+  </div>;
   return <div className="notice backup-settings">
-    <strong><Cloud size={17}/>Workspace sync</strong>
-    <p aria-live="polite">{pending ? "Updating backup…" :
-      state.mode === "error" ? state.detail :
-      state.mode === "conflict" ? "A different backup exists. Choose which copy to keep. The other copy will be replaced." :
-      state.mode === "saved" ? "This profile syncs to Firebase. Keep this browser’s cookies to access it." :
-      "Saved in this browser. Enable sync to keep a separate encrypted copy of this profile in Firebase."}</p>
-    {!pending && (state.mode === "saved"
-      ? <button type="button" className="danger" onClick={() => confirm ? backup.remove() : setConfirm(true)}>
-        {confirm ? "Confirm deletion of the cloud copy" : "Turn off and delete backup"}
-      </button>
-      : state.mode === "conflict" ? <>
-        <button type="button" onClick={() => backup.resolve(true)}>Restore Firestore copy</button>
-        <button type="button" onClick={() => backup.resolve(false)}>Keep browser copy</button>
-      </> : <button type="button" onClick={backup.connect}>{state.mode === "error" ? "Retry backup" : "Enable backup"}</button>)}
+    <strong aria-live="polite">{pending ? <CloudUpload size={17}/> : <CloudCheck size={17}/>}{pending ? saveStatus(backup) + "…" : "Saved in Firebase"}</strong>
+    <p>{count(data.projects.length, "project")}, {count(data.notes.length, "note")} and {count(data.tasks.length, "task")}, saved as you work, together with your chats with Mira. Only this browser can open them here, so clearing its site data loses access. The owner of this site can read what is saved.</p>
+    {guest && <p className="workspace-id">Workspace ID <code>{guest}</code></p>}
+    {confirm ? <>
+      <p>Delete this profile and its chats from Firebase and stop saving? What you see stays in this browser.</p>
+      <div className="confirm-row">
+        <button type="button" onClick={() => setConfirm(false)}>Cancel</button>
+        <button type="button" className="danger" disabled={pending} onClick={() => { setConfirm(false); backup.remove(); }}>Delete from Firebase</button>
+      </div>
+    </> : <button type="button" className="danger" disabled={pending} onClick={() => setConfirm(true)}>Stop saving in Firebase</button>}
   </div>;
 }

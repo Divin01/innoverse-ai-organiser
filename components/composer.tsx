@@ -87,7 +87,7 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
       {!expanded && <IconButton icon={Maximize2} size={16} label="Expand editor" onClick={() => open({ kind: "compose" })}/>}
     </div>}
     {reading && <p className="composer-disclosure" role="status">Reading document…</p>}
-    {draft.trim() && <p className="composer-disclosure">Mira sends this note, date and time to an external AI service.{backup.state.mode === "saved" && " Saved work syncs to Firestore."}</p>}
+    {draft.trim() && <p className="composer-disclosure">Mira sends this note, date and time to an external AI service.{backup.state.mode === "saved" && " Saved notes are kept in Firebase."}</p>}
     {(showDate || reference) && <div className="note-reference">
       {showDate ? <>
         <DatePicker label="Note date" value={date} onChange={date => setAnchor({ date, time })}/>

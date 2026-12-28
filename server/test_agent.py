@@ -249,10 +249,11 @@ def test_http_validation_no_secrets_and_capacity(monkeypatch):
         assert result["draft"]["tasks"][0]["date"] == "2027-01-01"
         assert response.headers["cache-control"] == "no-store"
         assert client.get("/workspace").status_code == 422
-        assert (
-            client.get("/workspace", headers={"X-Mira-Guest": "1" * 64}).status_code
-            == 503
-        )
+        # Without Firebase the page is told so, and keeps its data in the browser.
+        guest = {"X-Mira-Guest": "1" * 64}
+        assert client.get("/workspace", headers=guest).json() == {"enabled": False}
+        change = {"revision": 0, "save": "a" * 16, "data": None}
+        assert client.put("/workspace", headers=guest, json=change).status_code == 503
         app.state.requests.extend([app.state.requests[0]] * 30)
         assert (
             client.post("/organise", json=NOTE.model_dump(mode="json")).status_code
