@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { CalendarDays, ChevronDown, FileText, Maximize2, Paperclip, Pencil, Sparkles, X } from "lucide-react";
 import { toast } from "sonner";
-import { pretty, samples, withTime } from "@/lib/organiser";
+import { pretty, withTime } from "@/lib/organiser";
+import { isExample, samples } from "@/lib/samples";
 import { IconButton, Options } from "./ui";
 import { attachmentText, supported } from "@/lib/attachments";
 import { DatePicker } from "./date-picker";
@@ -9,7 +10,7 @@ import { TimePicker } from "./time-picker";
 import { useWorkspace } from "./context";
 
 export function Composer({ expanded = false }: { expanded?: boolean }) {
-  const { open, screen, project, backup, draft, setDraft, attachment, attach, reference, setAnchor, today, clock } = useWorkspace();
+  const { open, screen, project, backup, draft, setDraft, replaceDraft, attachment, attach, reference, setAnchor, today, clock } = useWorkspace();
   const { date, time } = reference ?? { date: today, time: clock };
   const typing = useRef(false);
   const field = useRef<HTMLTextAreaElement>(null);
@@ -39,10 +40,12 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
     setReading(true);
     try {
       const text = await attachmentText(file);
-      const value = [draft, text].filter(Boolean).join("\n\n");
+      // Two documents are read together, but an untouched example makes way for a real one.
+      const kept = isExample(draft) ? "" : draft;
+      const value = [kept, text].filter(Boolean).join("\n\n");
       if (value.length > 50000) throw new RangeError("Combined notes exceed 50,000 characters.");
       setDraft(value);
-      attach(draft ? "Combined notes" : file.name);
+      attach(kept ? "Combined notes" : file.name);
     } catch (err) {
       toast.error(err instanceof RangeError ? err.message : "Couldn’t open this document. Try an unlocked file or paste the text.");
     } finally { setReading(false); }
@@ -110,8 +113,13 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
       <span className="tool-divider" />
       {!reading && <Options label="Try an example" trigger={<>Try an example <ChevronDown size={15}/></>} className="example-btn" align="start"
         items={[...samples].reverse().map(sample => ({ label: sample.title, icon: FileText, action() {
-          setDraft([draft.trim(), sample.text].filter(Boolean).join("\n\n"));
-          requestAnimationFrame(() => field.current?.focus());
+          replaceDraft({ draft: sample.text, attachment: sample.title, reference });
+          // Start reading at the top. On Home the example is a card, so there is no field to focus.
+          requestAnimationFrame(() => {
+            field.current?.focus();
+            field.current?.setSelectionRange(0, 0);
+            field.current?.scrollTo(0, 0);
+          });
         }}))}/>}
       {expanded && <button type="button" className="secondary push" disabled={reading} onClick={() => open(null)}>Done</button>}
       <button disabled={reading} className={"primary organise" + (expanded ? "" : " push")} onClick={review} title="Organise notes (Ctrl + Enter)">

@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { CalendarDays, Check, FileText, Pin, FolderPlus, Plus, Sparkles, Trash2, X } from "lucide-react";
+import { CalendarDays, Check, FileText, Pencil, Pin, FolderPlus, Plus, Sparkles, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { colours, newTask, pretty, projectKey, projectSuggestion, recordId, saveReview, withTime, type Editor, type Note, type Project, type Task } from "@/lib/organiser";
 import { DownloadNote } from "./download";
@@ -10,12 +10,12 @@ import { TimePicker } from "./time-picker";
 import { TaskList } from "./lists";
 import { IconButton, ProjectSelect } from "./ui";
 
-function Footer({ save, back, cancel, disabled, children }: {
-  save: string; back?: () => void; cancel?: () => void; disabled?: boolean; children?: React.ReactNode;
+function Footer({ save, discard, cancel, disabled, children }: {
+  save: string; discard?: () => void; cancel?: () => void; disabled?: boolean; children?: React.ReactNode;
 }) {
   const { open } = useWorkspace();
   return <div className="form-footer">{children}
-    <button type="button" className="secondary push" onClick={back || cancel || (() => open(null))}>{back ? "Back" : "Cancel"}</button>
+    <button type="button" className="secondary push" onClick={discard || cancel || (() => open(null))}>{discard ? "Discard" : "Cancel"}</button>
     <button className="primary" disabled={disabled}>{save}</button>
   </div>;
 }
@@ -100,7 +100,7 @@ export function ProjectEditor({ project }: { project: Project }) {
 
 type Review = Extract<Editor, { kind: "review" }>;
 export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
-  const { data, update, open, draft, setDraft, setAnchor, editTask, viewNote } = useWorkspace();
+  const { data, update, open, replaceDraft, discard, editTask, viewNote } = useWorkspace();
   const [match] = useState(() => !note.projectId ? projectSuggestion(note.text, review?.suggestedProject, data.projects) : undefined);
   const [form, set] = useState(() => review && match?.identified && match.existing ? { ...note, projectId: match.existing.id } : note);
   const [tasks, setTasks] = useState(review?.tasks || []);
@@ -123,13 +123,16 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     if (review) setTasks([...tasks, task]);
     else editTask(task);
   }
-  function back() { open(review?.fromHome ? null : { kind: "compose" }); }
+  // The note box was emptied when the draft was ready, so its words come back from the note.
+  function rewrite() {
+    replaceDraft({ draft: note.text, attachment: note.title, reference: { date: form.date, time: form.time ?? "" } });
+    open({ kind: "compose" });
+  }
   // "Tomorrow" counts from this day, so correcting it goes back to Mira with the draft it has.
   function recount(draft: Review) {
     const { text } = note;
     const time = form.time ?? "";
-    setAnchor({ date: form.date, time });
-    open({ kind: "organise", text, date: form.date, time, reference: "confirmed", projectId: form.projectId, fromHome: draft.fromHome,
+    open({ kind: "organise", text, date: form.date, time, reference: "confirmed", projectId: form.projectId, fromHome: draft.fromHome, previous: draft,
       reply: draft.state ? { state: draft.state, round: Math.min(draft.round ?? 1, 2), date: form.date, time: time || undefined, answers: [], fallback: draft } : undefined });
   }
   return <form className="form" onSubmit={e => {
@@ -141,8 +144,6 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     if (review) {
       const actions = tasks.map(t => ({ ...t, title: t.title.trim(), owner: t.owner.trim(), projectId: form.projectId }));
       update(d => saveReview(d, value, actions, folder));
-      if (draft.trim() === note.text) setDraft("");
-      setAnchor();
       toast.success("Note saved" + (actions.length ? " with " + actions.length + (actions.length === 1 ? " task" : " tasks") : ""), {
         action: { label: "View note", onClick: () => viewNote(value) },
       });
@@ -193,7 +194,9 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     {(review || form.projectId !== note.projectId) && form.projectId && !pendingProject && <div className="project-hint"><FolderPlus size={17}/><span>The note{linked} will go to <strong>{data.projects.find(p => p.id === form.projectId)?.name}</strong>.</span></div>}
     <label>Summary<textarea rows={3} value={form.summary} onChange={e => set({ ...form, summary: e.target.value })}/></label>
     <KeyPoints note={form}/>
-    <details><summary>Original note</summary><p className="original">{form.text}</p></details>
+    <details><summary>Original note</summary><p className="original">{form.text}</p>
+      {review && <button type="button" className="small-link rewrite" onClick={rewrite}><Pencil size={15}/>Change it and organise again</button>}
+    </details>
     </div>
     <div className="note-actions">
     <div className="section-heading"><h3>Action items {review && <span>({tasks.length})</span>}</h3>
@@ -216,7 +219,7 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     {!(review ? tasks : related).length && <p className="subtle">No action items. You can save the note on its own.</p>}
     </div>
     </div>
-    <Footer save={review ? "Save note" : "Save changes"} back={review ? back : undefined} cancel={() => viewNote(note)} disabled={!form.title.trim() || !!(pendingProject && !pendingProject.name.trim()) || tasks.some(t => !t.title.trim() || (t.time && !t.date))}>
+    <Footer save={review ? "Save note" : "Save changes"} discard={review ? () => discard(review) : undefined} cancel={() => viewNote(note)} disabled={!form.title.trim() || !!(pendingProject && !pendingProject.name.trim()) || tasks.some(t => !t.title.trim() || (t.time && !t.date))}>
       {review && <DownloadNote note={form} tasks={tasks} project={pendingProject?.name || data.projects.find(p => p.id === form.projectId)?.name}/>}
     </Footer>
   </form>;

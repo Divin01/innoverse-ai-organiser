@@ -10,12 +10,15 @@ import { LoadingWorkspace } from "./loading";
 import { Sidebar, MobileNav } from "./navigation";
 import { WorkspaceDialog } from "./dialogs";
 import { Content } from "./content";
-import { Context, type NoteReference, type Profile, type Profiles } from "./context";
+import { Context, type NoteBox, type NoteReference, type Profile, type Profiles } from "./context";
+import type { Review } from "@/lib/analysis";
+import { isExample } from "@/lib/samples";
 import { workspaceSchema } from "@/lib/sync";
 import { isBehind, isOff, useBackup } from "./backup";
 
 const workspaceKey = (id: string) => "mira.workspace.v1" + (id && "." + id);
 const directory = "mira.profiles.v1";
+const emptyBox: NoteBox = { draft: "", attachment: "" };
 const subscribe = () => () => {};
 const client = () => true;
 const server = () => false;
@@ -69,13 +72,27 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
   const [now, setNow] = useState(() => new Date());
   const today = dateKey(now);
   const [{ screen, projectId, view }, setPlace] = useState<{ screen: Screen; projectId: string; view: View }>({ screen: "Home", projectId: "", view: plainView });
-  const [draft, writeDraft] = useState("");
-  const [attachment, attach] = useState("");
-  function setDraft(value: string) {
-    writeDraft(value);
-    if (!value) attach("");
+  const [box, setBox] = useState(emptyBox);
+  const { draft, attachment, reference } = box;
+  const attach = (attachment: string) => setBox(box => ({ ...box, attachment }));
+  const setDraft = (draft: string) => setBox(box => ({ ...box, draft, attachment: draft && box.attachment }));
+  const setAnchor = (reference?: NoteReference) => setBox(box => ({ ...box, reference }));
+  function replaceDraft(next: NoteBox) {
+    setBox(next);
+    // Nobody misses an untouched example. Their own words can be brought back.
+    if (!draft.trim() || isExample(draft) || draft.trim() === next.draft) return;
+    toast("Your note was replaced", { action: { label: "Undo", onClick: () => setBox(box) } });
   }
-  const [reference, setAnchor] = useState<NoteReference>();
+  // The draft carries its note from here on, so the box is ready for the next one. Ask Mira can
+  // organise a note too. Then the box may hold other words, and those stay.
+  const showReview = useCallback((review: Review) => {
+    setBox(box => ["", review.note.text].includes(box.draft.trim()) ? emptyBox : box);
+    open(review);
+  }, []);
+  const discard = useCallback((review: Review) => {
+    open(null);
+    toast("Draft discarded", { duration: 10000, action: { label: "Undo", onClick: () => showReview(review) } });
+  }, [showReview]);
   const clock = timeKey(now);
   const project = data.projects.find(p => p.id === projectId);
 
@@ -144,8 +161,7 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
   function clear() {
     toast.dismiss();
     setData(clearWorkspace);
-    setAnchor(undefined);
-    setDraft("");
+    setBox(emptyBox);
     navigate("Home");
     toast.success("Workspace cleared");
   }
@@ -160,7 +176,7 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
   return <Context.Provider value={{
     data, update: setData, today, clock, screen, project, view, editor, open, navigate, editProject, deleteTask, clear, addStarter,
     editTask: (task, editing) => open({ kind: "task", task, editing }), createTask, viewNote: note => open({ kind: "note", note }),
-    profiles, attachment, attach, draft, setDraft, reference, setAnchor, compact, setCompact, backup,
+    profiles, attachment, attach, draft, setDraft, replaceDraft, showReview, discard, reference, setAnchor, compact, setCompact, backup,
   }}>
     <MotionConfig reducedMotion="user">
       <div className={"shell" + (compact ? " compact" : "")}>

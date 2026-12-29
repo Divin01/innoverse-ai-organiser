@@ -1,4 +1,5 @@
-import type { Reply } from "./analysis";
+import type { Reply, Review } from "./analysis";
+import { samples } from "./samples.ts";
 
 export const colours = ["violet", "blue", "amber", "mint", "rose"] as const;
 export type Colour = typeof colours[number];
@@ -46,7 +47,7 @@ export type Editor =
   | { kind: "task"; task: Task; editing?: boolean }
   | { kind: "note"; note: Note; editing?: boolean }
   | { kind: "compose" }
-  | { kind: "organise"; text: string; date: string; time: string; reference: "auto" | "selected" | "confirmed"; projectId: string; fromHome: boolean; reply?: Reply }
+  | { kind: "organise"; text: string; date: string; time: string; reference: "auto" | "selected" | "confirmed"; projectId: string; fromHome: boolean; reply?: Reply; previous?: Review }
   | { kind: "review"; note: Note; tasks: Task[]; fromHome: boolean; source: "Mira" | "Extractive" | "Local"; suggestedProject?: string; checks?: Record<string, string>; reasons?: Record<string, string>;
       day?: string; unchecked?: boolean; state?: unknown; round?: number }
   | { kind: "project"; project: Project }
@@ -105,14 +106,6 @@ export function recordId() {
 export function newTask(projectId = "", date = ""): Task {
   return { id: recordId(), title: "", projectId, date, owner: "", pinned: false, completed: "" };
 }
-
-export const samples = [
-  { title: "Design review", text: "We agreed to simplify the mobile checkout and test it with three users.\n- Amina will update the checkout screens by tomorrow at 14:30.\n- Send the prototype to the team today.\n- Confirm the testing schedule." },
-  { title: "Voice-note transcript", text: "Okay, quick thought after the launch call. The new landing page is live and the signup form looks good. I need to check the analytics tomorrow. Also, send the launch recap to Leo." },
-  { title: "Project catch-up", text: "The project is on track. We might change the colour palette at some point.\nTODO: Review the accessibility feedback.\n- Organise a planning session next week." },
-  { title: "Launch handover", text: "Quick sync with Thabo, he needs to fix the login bug by Friday and Sarah is sending the client deck tomorrow. Oh, also remind me to book the venue next week. Important: the launch is on hold until the login works." },
-  { title: "Team transcript", text: "02:10 - Nandi Khumalo\nProject: Cedar. We agreed to invite 24 readers, six per person. Can everyone hear me?\n\n02:28 - Evan de Vries\nI'll design the event poster by tonight and share it in the group. Nandi, can you check the budget?\n\n02:44 - Nandi Khumalo\nYes, I'll check the budget tomorrow and send the totals to Evan. No rush on the poster, we haven't confirmed its deadline yet.\n\n03:01 - Unidentified Speaker\nI'll book the room.\n\n03:10 - Evan de Vries\nThe welcome email has already gone out. We might change the colour scheme." },
-];
 
 // Dates are fixed on the day this guest first opens the workspace.
 export function exampleData(today: string): Data {

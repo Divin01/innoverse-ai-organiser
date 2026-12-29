@@ -1,8 +1,11 @@
 import { createContext, useContext } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { Data, Editor, Note, Project, Screen, Task, View } from "@/lib/organiser";
+import type { Review } from "@/lib/analysis";
 
 export type NoteReference = { date: string; time: string };
+/** The note box: its words, the name on the card and the day someone chose for them. */
+export type NoteBox = { draft: string; attachment: string; reference?: NoteReference };
 
 export type Profile = { id: string; name: string };
 export type Profiles = {
@@ -38,6 +41,11 @@ type WorkspaceState = {
   addStarter: () => void;
   draft: string;
   setDraft: (value: string) => void;
+  /** Puts another note in the box in place of the one that is there. */
+  replaceDraft: (next: NoteBox) => void;
+  /** Opens a finished draft and empties the box it came from. */
+  showReview: (review: Review) => void;
+  discard: (review: Review) => void;
   reference?: NoteReference;
   setAnchor: (value?: NoteReference) => void;
   compact: boolean;

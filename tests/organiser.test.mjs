@@ -1,17 +1,19 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { addExamples, clearWorkspace, compareDue, draftNote, exampleData, focusTasks, initialiseWorkspace, isOverdue, keyQuotes, localDateTime, newTask, projectSuggestion, samples, saveReview, timeKey, withTime } from "../lib/organiser.ts";
+import { addExamples, clearWorkspace, compareDue, draftNote, exampleData, focusTasks, initialiseWorkspace, isOverdue, keyQuotes, localDateTime, newTask, projectSuggestion, saveReview, timeKey, withTime } from "../lib/organiser.ts";
+import { isExample, samples } from "../lib/samples.ts";
 
 const reference = "2026-12-31";
 
 test("meeting actions keep their evidence and cross the year boundary from the note date", () => {
   const { note, tasks } = draftNote(samples[0].text, reference, "design");
-  assert.equal(tasks.length, 3);
-  assert.equal(tasks[0].owner, "Amina");
-  assert.equal(tasks[0].time, "14:30");
-  assert.equal(tasks[0].date, "2027-01-01");
-  assert.equal(tasks[1].date, reference);
-  assert.equal(tasks[2].date, "");
+  assert.deepEqual(tasks.map(t => [t.title, t.owner, t.date, t.time]), [
+    ["Update the checkout screens", "Amina", "2027-01-01", "14:30"],
+    ["Test the error messages with a screen reader", "Ravi", "2027-01-01", undefined],
+    ["Send the prototype to the team", "", reference, undefined],
+    ["Invite the three users", "Zoë", "2027-01-04", undefined],
+    ["Confirm the testing schedule", "", "", undefined],
+  ]);
   for (const task of tasks) {
     assert.equal(task.noteId, note.id);
     assert.equal(task.projectId, "design");
@@ -64,6 +66,7 @@ test("the transcript keeps discussion separate from commitments", () => {
   const { tasks } = draftNote(samples[1].text, reference);
   assert.deepEqual(tasks.map(t => [t.title, t.date]), [
     ["Check the analytics", "2027-01-01"],
+    ["Call the printer about the banners tomorrow before 11:00", ""],
     ["Send the launch recap to Leo", ""],
   ]);
   assert.ok(tasks.every(t => !t.owner));
@@ -71,11 +74,30 @@ test("the transcript keeps discussion separate from commitments", () => {
 
 test("missing dates and owners stay unknown, including an ambiguous week", () => {
   const { tasks } = draftNote(samples[2].text, reference);
-  assert.equal(tasks.length, 2);
-  assert.ok(tasks.every(t => !t.date && !t.owner));
-  assert.match(tasks[1].title, /next week/);
+  const [known, unknown] = [tasks.filter(t => t.owner), tasks.filter(t => !t.owner)];
+  assert.deepEqual(known.map(t => [t.owner, t.date, t.time]), [["Femi", "2027-01-01", undefined], ["Helena", "2027-01-01", "12:00"]]);
+  assert.equal(unknown.length, 3);
+  assert.ok(unknown.every(t => !t.date));
+  assert.match(unknown[2].title, /next week/);
   assert.equal(draftNote("We might revisit this later.", reference).tasks.length, 0);
   assert.equal(draftNote("Send report by 2026-02-30", reference).tasks[0].date, "");
+});
+
+test("every example is a longer meeting that never gets old", () => {
+  const months = "january|february|march|april|may|june|july|august|september|october|november|december";
+  for (const { title, text } of samples) {
+    // From 1,200 characters on, Mira reads a note twice.
+    assert.ok(text.length >= 1200, title);
+    assert.doesNotMatch(text, new RegExp("\\b(?:\\d{1,2} (?:" + months + ")|(?:" + months + ") \\d|20\\d\\d|\\d{1,2}/\\d)", "i"), title);
+    // A line such as "Venue: about 60 people" would be taken for somebody speaking.
+    if (title !== "Team transcript") assert.doesNotMatch(text, /^(?!TODO)[A-Z][\w ]{1,30}:/m, title);
+    assert.ok(isExample("\n" + text + "\n"));
+    assert.ok(!isExample(text + "\nAlso call Sam."));
+  }
+  assert.equal(new Set(samples.map(sample => sample.title)).size, 5);
+  // A stray word such as "design" would offer a folder that has nothing to do with the note.
+  const { projects } = exampleData(reference);
+  assert.deepEqual(samples.filter(({ text }) => projectSuggestion(text, undefined, projects)?.existing).map(({ title }) => title), ["Design review"]);
 });
 
 test("Today keeps pinned undated work, overdue work and today's completions without duplicates", () => {

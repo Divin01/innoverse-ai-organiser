@@ -136,7 +136,8 @@ function Notifications() {
 }
 
 export function WorkspaceDialog({ editor }: { editor: Exclude<Editor, { kind: "organise" }> }) {
-  const { open, data } = useWorkspace();
+  const { open, data, discard } = useWorkspace();
+  const close = () => editor.kind === "review" ? discard(editor) : open(null);
   const drawer = editor.kind === "navigation";
   function body() {
     switch (editor.kind) {
@@ -164,14 +165,17 @@ export function WorkspaceDialog({ editor }: { editor: Exclude<Editor, { kind: "o
     project: editor.kind === "project" && data.projects.some(p => p.id === editor.project.id) ? "Edit project" : "New project",
     search: "Search", help: "Help & shortcuts", notifications: "Due and overdue", navigation: "Menu",
   }[editor.kind];
-  return <Dialog.Root open onOpenChange={next => { if (!next) open(null); }}>
+  return <Dialog.Root open onOpenChange={next => { if (!next) close(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="scrim"/>
       <Dialog.Content aria-describedby={undefined} className={"dialog " + editor.kind}
-        onInteractOutside={e => { if ((e.target as Element).closest("[data-sonner-toast]")) e.preventDefault(); }}>
+        onInteractOutside={e => {
+          // A click beside a draft is easily made, and its note is no longer in the box.
+          if (editor.kind === "review" || (e.target as Element).closest("[data-sonner-toast]")) e.preventDefault();
+        }}>
         <div className="dialog-title">
           <Dialog.Title>{title}</Dialog.Title>
-          <IconButton icon={X} label="Close" onClick={() => open(null)}/>
+          <IconButton icon={X} label="Close" onClick={close}/>
         </div>
         {drawer && <Dialog.Description className="visually-hidden">Workspace menu</Dialog.Description>}
         <div className="dialog-content">{body()}</div>

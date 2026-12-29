@@ -12,7 +12,7 @@ The source is The Innoverse’s [Junior Developer job specification](https://dri
 | Generate a short AI summary and actions with owners and deadlines when provided | Review the draft alongside source excerpts. Compare the owner of the login fix with the recipient of the recap in the examples. |
 | Keep tasks from multiple notes together and show due dates, completion and priority | Save two notes and open My tasks. Pin one task and complete another. Check Today, Due, Open and Done after reload. |
 | Provide working software and an accessible project link | [Hosted app](https://innoverse-ai.divindaniel.com), [public repository](https://github.com/Divin01/innoverse-ai-organiser) and [local instructions](../README.md#run-locally). |
-| Include and test at least three sets of notes | [Five synthetic inputs](../lib/organiser.ts), [repeatable live checks](../tests/live.mjs) and [observed results](../README.md#testing-and-samples). |
+| Include and test at least three sets of notes | [Five synthetic inputs](../lib/samples.ts), [repeatable live checks](../tests/live.mjs) and [observed results](../README.md#testing-and-samples). |
 | Keep secrets out of source control | Server environment variables, an [unfilled template](../.env.example) and ignored local credential files. |
 | Document setup, decisions, AI assistance, a specific mistake and future improvements | See the [README](../README.md), including [the extraction corrections](../README.md#ai-assistance-and-a-correction). |
 
@@ -23,7 +23,8 @@ The brief leaves the framework, model and storage choice open. It suggests six t
 | Scenario | Expected behaviour |
 | --- | --- |
 | Fresh visit | Each guest receives a separate copy of the example workspace. Clearing it persists across reloads. No sign-in is required. |
-| Team transcript | Match first-person promises to named speakers, keep unknown owners blank, check for later timing changes and offer a project to confirm. |
+| Note box | Choose one example after another. Each replaces the last. Words of your own that were replaced come back with Undo. The box is empty once the draft is ready. |
+| Team transcript | Match first-person promises to named speakers, keep unknown owners blank, check for later timing changes, leave out work that was dropped again and offer a project to confirm. |
 | Project filing | Review a named project, save two notes about it and check that their tasks share the same folder. Conflicting labels require manual selection. |
 | Ask Mira | On My tasks, Notes, Calendar and projects, open the assistant and check the current filter or date. Review a citation. Verify that Home has no launcher and that an open chat stays when the page changes. |
 | Assistant actions | Ask for a new project with two tasks. Nothing is saved until Confirm. Undo restores the workspace. Dismiss a plan, then ask again. Editing a target invalidates an earlier plan. A deletion needs its red button and typing “yes” does not confirm it. |
@@ -34,12 +35,12 @@ The brief leaves the framework, model and storage choice open. It suggests six t
 | Undated transcript | Paste [Project Oryx](../tests/oryx.txt) without choosing a date. Mira works out the meeting week, keeps all six actions and asks nothing. |
 | Unclear meeting day | Paste [Project Khanya](../tests/khanya.txt) without choosing a date. Two days fit, so Mira asks which one it was and names the deadline that depends on it. Change the note date in review and choose Update deadlines to correct it later. |
 | Conflicting date | Say “Tuesday, 14 January” in a note from January 2027. Mira asks which day was meant, then updates every task that depends on it. |
-| Launch handover | Preserve Thabo and Sarah as owners, flag the vague venue deadline and highlight the launch hold. |
-| Design review | Capture the named action and both ownerless commands. Resolve “today” and “tomorrow” from the selected date. |
-| Voice-note transcript | Preserve the first-person commitment without guessing the speaker’s name. Keep Leo as a recipient. |
-| Project catch-up | Keep the two requests, omit speculation and flag “next week”. |
+| Launch handover | Preserve Thabo, Sarah, Mandla and Joost as owners, flag the vague venue deadline and highlight the launch hold. |
+| Design review | Capture the three named actions and both ownerless commands. Resolve “today”, “tomorrow” and “by Monday” from the selected date. |
+| Voice-note transcript | Preserve the first-person commitments without guessing the speaker’s name. Keep Leo as a recipient. |
+| Project catch-up | Keep the three open requests and both named tasks, omit speculation and flag “next week”. |
 | Missing information | Show Unassigned and No due date when appropriate. Allow saving a summary with zero actions. |
-| Cancellation or model failure | Keep the input available. Save only once the user confirms the reviewed draft. |
+| Cancellation or model failure | Keep the input available. Save only once the user confirms the reviewed draft. A discarded draft comes back with Undo. |
 | Navigation and layout | Keep the sidebar visible during analysis on desktop. Keep toolbars and dialog actions accessible while the content scrolls. Let Home scroll naturally. |
 | Persistence | A task links back to its original note. Completion, edits and pins survive reload. Every profile is saved in Firebase as readable records, also one that isn’t open. A guest gets the workspace back with its cookie intact. |
 | Past chats | Ask Mira something, confirm a plan and reload. **Past chats** shows the conversation with its outcome. Go on with it, then delete it. Another profile has its own list. |

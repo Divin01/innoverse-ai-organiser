@@ -70,6 +70,7 @@
 .toggle input { width: 17px; height: 17px; accent-color: var(--accent); margin: 0; flex-shrink: 0 }
 .form summary { color: var(--accent-ink); font-weight: 550; cursor: pointer; font-size: 14px }
 .original { font-size: 14.5px; white-space: pre-wrap; color: var(--body); margin-top: 9px; overflow-wrap: anywhere }
+.rewrite { margin-top: 10px }
 .form .section-heading { margin: 0 0 -9px }
 .action-draft { border-radius: 14px; border: 1px solid var(--line); padding: 15px }
 .form blockquote { line-height: 1.55; background: var(--subtle); padding: 12px 14px; border-radius: 10px; margin: 10px 0 0; font-size: 14px; color: var(--muted); overflow-wrap: anywhere }

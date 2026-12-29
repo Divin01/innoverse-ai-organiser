@@ -9,9 +9,9 @@ Mira turns meeting transcripts, chat threads and rough notes into a short summar
 ## Try the workflow
 
 1. Start in the **Divin Daniel** example profile, or open the avatar and choose **+ Create new profile workspace**. Enter your name, check the initials and choose **Create profile** for an empty dashboard. No sign-in is required.
-2. On **Home**, choose **Try an example → Launch handover**. Select **31 December 2026** beside the paperclip so the relative dates are reproducible. Choose **Organise**.
-3. Check the source quotes. Thabo owns the login fix. Sarah owns the client deck. Both are due **1 January 2027**. The venue request gives a week without a specific date. The launch hold belongs among the key points.
-4. Choose **Save note**. Repeat with **Design review**. In **My tasks**, mark an item complete and check **Done** after a refresh. **Due** includes overdue work. **Today** also includes pinned items and work completed today.
+2. On **Home**, choose **Try an example → Launch handover**. Select **31 December 2026** beside the paperclip so the relative dates are reproducible. Choose **Organise**. Picking another example replaces the first one.
+3. Check the source quotes. Thabo owns the login fix. Sarah owns the client deck. Both are due **1 January 2027**. Joost owns the customer quotes, due **31 December 2026** at 16:59. The venue request gives a week without a specific date. The launch hold belongs among the key points.
+4. Choose **Save note**. The note box is already empty for the next one. **Discard** drops a draft and can be undone. Repeat with **Design review**. In **My tasks**, mark an item complete and check **Done** after a refresh. **Due** includes overdue work. **Today** also includes pinned items and work completed today.
 5. Open a task to see its details and linked note. Choose **Edit task** to change the description, owner, project or deadline. Open the note and select **PDF** for a printable copy. You can also export directly from review.
 
 For a multi-speaker example, try **Team transcript**. Supply a meeting date, or let Mira ask if it matters. The explicit project label preselects **Cedar**. Review the name or cancel the new project. **Save note** creates the project and links all its actions together. Subsequent notes labelled **Project Cedar** reuse the same folder. If the name is ambiguous, choose a project yourself or select **+ Create new project** during review.
@@ -274,11 +274,11 @@ node --experimental-strip-types tests/agent.mjs
 
 | Example | What to check |
 | --- | --- |
-| Design review | Amina has a timed deadline. Two other commands survive without owners. |
-| Voice-note transcript | The recap recipient stays separate from its owner. |
-| Project catch-up | The tentative colour change is excluded. “Next week” stays imprecise. |
-| Launch handover | Two named actions cross the year boundary. The venue request has no exact date. |
-| Team transcript | A later message relaxes the poster deadline. The unidentified volunteer stays unnamed. |
+| Design review | Amina has a timed deadline and Zoë’s invitations move from Friday to Monday. Two other commands survive without owners. The dark theme and the finished address form are left out. |
+| Voice-note transcript | The recap recipient stays separate from its owner. The budget sheet is due on Friday and no longer today. |
+| Project catch-up | The tentative colour change is excluded, and so are the blog posts that were taken back. “Next week” stays imprecise. |
+| Launch handover | Two named actions cross the year boundary. The login fix is due on Friday, although Thabo first hoped to finish today. The venue request has no exact date. |
+| Team transcript | A later message relaxes the poster deadline. The unidentified volunteer stays unnamed. Tumi can’t print the reading packs, so Lwazi does it by Friday. The text for the newspaper is dropped again near the end. |
 | [Project Oryx](tests/oryx.txt) | Six open actions with no date supplied. Mira works out the week of 4 January 2027, moves the runbook to Friday and leaves the CyberShield request without an owner. |
 | [Project Khanya](tests/khanya.txt) | No date supplied and two that fit. Mira asks whether it was Tuesday 5 or Wednesday 6 January, and which half of “Tuesday, 14 January” is right. It decides the other five tasks alone. |
 | [Client rollout](tests/rollout.txt) | Five open actions, a revised deadline and no completed migration, rejected colour change or paused room booking. |
@@ -290,7 +290,7 @@ Generated wording and grouping can vary. Check the quotes and dates when reviewi
 
 Codex assisted with interpreting the brief, implementing the interface and service, writing tests and diagnosing model errors. The application uses generative models for its decisions. Fixed rules and a classifier only step in when none of them can be reached.
 
-In one test the model returned only Amina’s task from **Design review**. It mentioned the prototype and testing schedule in the summary while omitting both commands from the task list. The reread now looks for open work that no task covers. A live rerun recovered all three actions.
+In one test the model returned only Amina’s task from an earlier, shorter **Design review**. It mentioned the prototype and testing schedule in the summary while omitting both commands from the task list. The reread now looks for open work that no task covers. A live rerun recovered all three actions.
 
 A chat test exposed a second issue. One reply accepted the test environment for “tomorrow morning before 11:00” and confirmed a report for “Thursday afternoon”. The old validator dropped both dates. Splitting the evidence by deliverable and checking the complete time phrase recovered both. With Monday 4 January 2027 as the reference, the setup is due Tuesday at 10:59 and the report on Thursday with no invented clock time. The [regression fixture](server/tests/test_chat.py) also checks that the person who declined the work does not receive a duplicate task.
 

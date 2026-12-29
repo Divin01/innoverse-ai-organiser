@@ -69,7 +69,7 @@ function Thoughts({ items }: { items: Thought[] }) {
 }
 
 export function AgentScreen({ request: original }: { request: RequestDraft }) {
-  const { data, open, project, setAnchor } = useWorkspace();
+  const { data, open, project, draft: written, setAnchor, showReview } = useWorkspace();
   const [kept, reuse] = useState(() => recall(original, data.notes));
   const [request, setRequest] = useState(original);
   const [questions, ask] = useState<Questions | null>(kept && "type" in kept ? kept : null);
@@ -77,7 +77,7 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
   function resume(date: string) {
     const time = date === request.date ? request.time : "";
     setReference({ date, time });
-    setAnchor({ date, time });
+    if (written.trim() === request.text) setAnchor({ date, time });
     setRequest({ ...request, date, time, reference: "confirmed" });
     ask(null);
     setProgress(null);
@@ -87,7 +87,11 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
   const [thoughts, setThoughts] = useState<Thought[]>([]);
   const panel = useRef<HTMLDivElement>(null);
   // Once there is a draft, leaving means going back to it.
-  const back = useCallback(() => open(reply?.fallback ?? (request.fromHome ? null : { kind: "compose" })), [open, reply, request.fromHome]);
+  const previous = reply?.fallback ?? original.previous;
+  const back = useCallback(() => {
+    if (previous) showReview(previous);
+    else open(request.fromHome ? null : { kind: "compose" });
+  }, [open, previous, request.fromHome, showReview]);
   useEffect(() => { panel.current?.focus(); }, [request, reply]);
   useEffect(() => {
     function escape(e: KeyboardEvent) {
@@ -105,9 +109,9 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
   useEffect(() => {
     if (!ready) return;
     // Let the completed checkmarks settle before the editable fields take focus.
-    const transition = window.setTimeout(() => open(ready), window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180);
+    const transition = window.setTimeout(() => showReview(ready), window.matchMedia("(prefers-reduced-motion: reduce)").matches ? 0 : 180);
     return () => window.clearTimeout(transition);
-  }, [ready, open]);
+  }, [ready, showReview]);
 
   useEffect(() => {
     if (!kept) return;
@@ -167,8 +171,8 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
   return <div className="agent-screen" ref={panel} tabIndex={-1} role="region" aria-labelledby="agent-title">
         <div className="agent-top">
           <span className="analysis-context"><FileText size={17}/>{project?.name || "New note"}</span>
-          {ready ? <button className="secondary" onClick={() => open(ready)}>Review now</button>
-            : <button className="secondary" onClick={back}><X size={16}/>{!error ? "Cancel" : reply ? "Back to draft" : "Back to note"}</button>}
+          {ready ? <button className="secondary" onClick={() => showReview(ready)}>Review now</button>
+            : <button className="secondary" onClick={back}><X size={16}/>{!error ? "Cancel" : previous ? "Back to draft" : "Back to note"}</button>}
         </div>
         <div className="agent-body">
           <div className={"agent-centre" + (questions ? " has-questions" : "")}>
@@ -181,12 +185,12 @@ export function AgentScreen({ request: original }: { request: RequestDraft }) {
                 ask(null);
                 setReply(value);
               }}
-              finish={review => { remember(original, review); ask(null); open(review); }}/> : <>
+              finish={review => { remember(original, review); ask(null); showReview(review); }}/> : <>
             <h2 id="agent-title">{error ? "Your note is still here" : ready ? "Ready for review" : reply ? "Thinking it through again" : "Organising your note"}</h2>
             {error ? <div className="agent-failure">
               <p role="alert">{error}</p>
               <div>
-                <button className="secondary" onClick={() => open({
+                <button className="secondary" onClick={() => showReview({
                   kind: "review", source: "Local", fromHome: request.fromHome,
                   ...draftNote(request.text, reference.date, request.projectId, reference.time || undefined),
                 })}>Create on-device draft</button>

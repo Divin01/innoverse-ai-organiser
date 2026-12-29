@@ -99,8 +99,8 @@ function review(request: RequestDraft, draft: z.infer<typeof result>, round: num
   return { type: "details", review: ready, people: draft.people, fields, state: draft.state, round, ...(why && options && { day: { why, options, decides } }) };
 }
 
-// The last finished reading, in memory only. Closing a review by accident and pressing Organise
-// again would otherwise pay for the same answer twice.
+// The last finished reading, in memory only. Organising the same note again would otherwise pay for
+// the same answer twice.
 let latest: { key: string; next: Review | Details } | undefined;
 const keyOf = ({ text, date, time, reference, projectId }: RequestDraft) =>
   JSON.stringify([text, date, reference === "auto" ? "" : time, reference, projectId]);
