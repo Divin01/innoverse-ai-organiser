@@ -1,12 +1,12 @@
-"""The model reads, questions itself and decides. It keeps going until it is settled.
+"""Organise a note with a language model.
 
-1. Understand: work out which day it was, then talk through the note before listing any task.
-2. Reconsider: reread everything and doubt the draft. Repeat while the answers still change.
-3. Ask: only what survived another full reread reaches the human, all of it at once. That
-   includes the day of the meeting when the note leaves more than one possible.
-4. Resume: the human's reply goes back to the model, which works out what else it changes.
+1. Understand: determine the day of the meeting and reason through the note before listing tasks.
+2. Reconsider: reread the whole note and question the draft until a pass changes nothing.
+3. Ask: return the remaining questions together. They include the day of the meeting if the note
+   allows more than one.
+4. Resume: pass the answers to the model, which updates everything that depends on them.
 
-review.py supplies a calendar and points out facts. It never overrules a decision here.
+review.py provides a calendar and reports inconsistencies. The model makes the decisions.
 """
 
 import asyncio
@@ -40,18 +40,18 @@ from .timing import resolve_due
 from .usage import measured
 
 DEFAULT_MODEL = "gemini-3.5-flash-lite"
-# The hosted function stops at 60 seconds. Another reread only starts inside this budget.
+# Seconds for one request. The hosted function is stopped after 60.
 BUDGET = 55
 REREADS = 3
-# A second attempt needs about this long to read the note once. Its reread uses what is left.
+# Minimum number of seconds left to start another attempt.
 SECOND_CHANCE = 12
 PAUSE = 1
-# From this many characters a note is read by two at once, if the model is quick and cheap.
+# Minimum note length for two parallel readings, used only with a fast model.
 WORTH_TWO = 1200
-# Both start together. The one that is done waits this long for the other.
+# Seconds the main reading waits for the second one.
 OTHER_WAITS = 5
-# The written self-questions come first in every answer, so the model reasons on the page.
-# Deeper hidden thinking took over half the budget for one call and found nothing more.
+# Every answer starts with written reasoning. Higher levels of hidden reasoning took more than half
+# of the time budget for one call without a better result.
 LEVEL = "low"
 
 RULES = """You are Mira, a sharp and careful chief of staff. You read one note, transcript, chat or
@@ -234,7 +234,7 @@ Return insights only if an answer makes one of them wrong or settles it. Then re
 LOG = logging.getLogger(__name__)
 
 
-# Keep the inference grammar small. Enforce lengths and counts with Pydantic after streaming.
+# Keep the schema for the model small. Pydantic enforces lengths and counts after streaming.
 def inference_schema(value):
     if isinstance(value, list):
         return [inference_schema(v) for v in value]
@@ -243,10 +243,10 @@ def inference_schema(value):
             k: inference_schema(v)
             for k, v in value.items()
             if k not in {"minLength", "maxLength", "maxItems", "default", "settled"}
-            # Pydantic labels every field with its own name again. A field called title is a dict.
+            # Drop the labels that Pydantic generates. A field named title is a dict and is kept.
             and not (k == "title" and isinstance(v, str))
         }
-        # The order of these fields is the order of thought, so none may be skipped.
+        # All fields are required, because their order guides the model's reasoning.
         if isinstance(result.get("properties"), dict):
             result["required"] = list(result["properties"])
         return result
@@ -255,7 +255,7 @@ def inference_schema(value):
 
 THINK_SCHEMA = inference_schema(Extraction.model_json_schema())
 RECONSIDER_SCHEMA = inference_schema(Audit.model_json_schema())
-# Later rereads leave the key points alone. Writing them again only costs time.
+# Later rereads leave out the key points, which are already written.
 RECHECK_SCHEMA = inference_schema(Recheck.model_json_schema())
 
 
@@ -272,7 +272,7 @@ async def converse(
     level: str,
     seconds: float,
 ) -> AsyncIterator[tuple[dict, str]]:
-    """Stream one turn. Yield readable partial JSON, then the complete text once."""
+    """Stream one model call. Yields partial JSON on the way, then the complete text once."""
     with measured(model) as call:
         stream = await client.aio.interactions.create(
             model=model,
@@ -297,7 +297,7 @@ async def converse(
                     call.usage = getattr(event.interaction, "usage", None)
                     call.model = getattr(stream, "served_by", model)
                 elif event.event_type in {"error", "interaction.failed"}:
-                    # The code names the kind of error. The message could contain the note.
+                    # Only the code is logged, because the message could contain note text.
                     problem = getattr(event, "error", None)
                     LOG.warning(
                         "%s stopped mid-answer (%s)",
@@ -309,7 +309,7 @@ async def converse(
                     raw += event.delta.text
                     if len(raw) > 150_000:
                         raise InvalidDraft()
-                    # Only announce whole fields. Partial JSON is never used for a save.
+                    # Partial JSON only drives the progress display, never the result.
                     try:
                         partial = from_json(raw, allow_partial=True)
                     except ValueError:
@@ -331,8 +331,8 @@ def text_in(value, *keys) -> bool:
 
 
 def new_thoughts(partial: dict, seen: int) -> list[dict]:
-    """Conclusions about the day and self-questions that finished streaming since the last look."""
-    # The last field may still be growing. The one after it proves that it is whole.
+    """Return the reasoning steps that were completed since the last call."""
+    # The last field may be incomplete. A field is complete once another one follows it.
     *done, growing = partial or [""]
     ready = []
     day = partial.get("meeting_day")
@@ -356,7 +356,7 @@ def new_thoughts(partial: dict, seen: int) -> list[dict]:
 async def reread(
     client, model, note, given, draft, prompt, seconds, extra, brief
 ) -> AsyncIterator[dict | Recheck]:
-    """One more look at the draft. Yields thoughts, then the corrections."""
+    """Check the draft against the note once. Yields reasoning steps, then the corrections."""
     payload = {
         "original": describe(note, draft.meeting_day, given),
         "summary": draft.summary,
@@ -379,7 +379,7 @@ async def reread(
 
 
 def outline(reading: Extraction) -> dict:
-    """What somebody else decided, short enough to compare line by line."""
+    """Summarise a second reading, so it can be compared with the draft."""
     day = reading.meeting_day
     return {
         "day": day and {"date": day.date, "options": day.options, "why": day.why},
@@ -395,10 +395,10 @@ def outline(reading: Extraction) -> dict:
 
 @asynccontextmanager
 async def read_apart(client, model, note):
-    """Let a colleague read the note at the same moment, without a look at this draft.
+    """Read the note a second time in parallel, independently of the draft.
 
-    Two independent readings rarely slip in the same place, so their differences show where to
-    doubt. It is a bonus: without a quick model, or if it fails, the draft goes on alone.
+    Differences between two independent readings show which decisions need another check. The
+    second reading is optional: without a fast model, or if it fails, the draft is used alone.
     """
 
     async def read() -> Extraction:
@@ -418,7 +418,7 @@ async def read_apart(client, model, note):
         try:
             async with asyncio.timeout(OTHER_WAITS):
                 return await task
-        except Exception as exc:  # noqa: BLE001 - the first reading reports any real problem
+        except Exception as exc:  # noqa: BLE001 - the second reading is optional
             LOG.info("No second reading (%s)", type(exc).__name__)
             return None
 
@@ -430,7 +430,7 @@ async def read_apart(client, model, note):
 
 
 def decision(task: Action | None) -> tuple | None:
-    """The parts of a task that matter if they change between two readings."""
+    """Return the parts of a task that count as a changed decision."""
     if task is None:
         return None
     return (
@@ -444,8 +444,8 @@ def decision(task: Action | None) -> tuple | None:
 class Settled(NamedTuple):
     draft: Extraction
     audit: Audit
-    note: NoteInput  # Dated on the day the model worked out.
-    checked: bool  # At least one full reread finished.
+    note: NoteInput  # Dated on the day of the meeting.
+    checked: bool  # Whether at least one reread was completed.
 
 
 async def settle(
@@ -462,9 +462,9 @@ async def settle(
     limit=REREADS,
     second: Extraction | None = None,
 ) -> AsyncIterator[dict | Settled]:
-    """Reread until a full pass changes nothing, so a question is never the first resort.
+    """Reread the note until a complete pass changes nothing.
 
-    A change to a task the human just answered was expected. It needs no second opinion.
+    Changes to a task that was just answered are expected and don't start another pass.
     """
     now = asyncio.get_running_loop().time
     audit = Audit(revisions=[], missed=[])
@@ -508,7 +508,7 @@ async def settle(
                         )
                     )
                     before = draft.meeting_day
-                    # Removing a task leaves no trace in the draft, so the next pass is told.
+                    # The next pass is told about removed tasks, which are no longer in the draft.
                     dropped = [
                         {
                             "problem": f'You dropped "{draft.tasks[edit.index].title}". If the note neither finishes nor cancels it, and no other task covers it, put it back through missed.'
@@ -519,7 +519,7 @@ async def settle(
                     ]
                     draft = revise(draft, step)
                     draft.meeting_day = step.meeting_day or before
-                    # Every relative deadline hangs on this day, so it is doubted too.
+                    # Relative deadlines depend on this day, so a new day needs another pass.
                     moved = place(given, draft.meeting_day)
                     changed = changed or moved.date != note.date
                     if before and step.meeting_day and given.reference == "auto":
@@ -528,9 +528,9 @@ async def settle(
                     note = moved
                     audit = combine(audit, step)
                     checked = True
-        except Exception as exc:  # noqa: BLE001 - a failed reread keeps the last good draft
+        except Exception as exc:  # noqa: BLE001 - a failed reread keeps the last valid draft
             LOG.warning("Reread %d unavailable (%s)", turn + 1, type(exc).__name__)
-            # Another model can still doubt this draft. Without one it stays as it is.
+            # Another model can still check the draft. Without one, the draft is kept.
             if distrust():
                 continue
             break
@@ -540,7 +540,7 @@ async def settle(
 
 
 def combine(earlier: Audit, latest: Audit) -> Audit:
-    """A later pass returns key points only when they changed."""
+    """Merge two passes. A later pass only returns key points that changed."""
     return latest.model_copy(
         update={
             "project": latest.project or earlier.project,
@@ -551,7 +551,7 @@ def combine(earlier: Audit, latest: Audit) -> Audit:
 
 
 def place(note: NoteInput, found: MeetingDay | None) -> NoteInput:
-    """Count from the day the model worked out. A day the human confirmed never moves."""
+    """Date the note on the day the model determined. A confirmed day is never changed."""
     day = valid_day(found.date) if found else ""
     if (
         not day
@@ -629,13 +629,13 @@ async def generate(
 def failure(exc: Exception) -> str:
     if isinstance(exc, AgentError):
         return str(exc)
-    # Provider errors can include request content. Never log payloads or keys.
+    # Provider errors can include request content, so only their type and status are logged.
     status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
     LOG.warning("Model request failed (%s, status %s)", type(exc).__name__, status)
     return {
         400: "setup",
         401: "setup",
-        # Out of credits. Asking again changes nothing.
+        # The account is refused. Retrying has no effect.
         402: "setup",
         403: "setup",
         404: "setup",
@@ -652,7 +652,7 @@ async def analyse(
             yield event
         return
     now = asyncio.get_running_loop().time
-    # Both attempts share one deadline, so a late retry still returns what the model decided.
+    # All attempts share one deadline, so a late retry can still return a draft.
     deadline = now() + BUDGET - 4
     malformed = False
     try:
@@ -666,7 +666,7 @@ async def analyse(
                         yield event
                     return
                 except (InvalidDraft, ValidationError) as exc:
-                    # Field names only. The values can contain the note.
+                    # Only field names are logged, because values can contain note text.
                     where = (
                         [(e["type"], e["loc"]) for e in exc.errors()[:3]]
                         if isinstance(exc, ValidationError)
@@ -677,10 +677,10 @@ async def analyse(
                     others = distrust()
                 except TimeoutError:
                     raise
-                except Exception as exc:  # noqa: BLE001 - isolate SDK and transport failures after headers have been sent
+                except Exception as exc:  # noqa: BLE001 - SDK and transport errors
                     code = failure(exc)
                     others = distrust()
-                    # One hiccup is no reason to hand the note to the rules.
+                    # Only temporary failures are retried, and only with enough time left.
                     if (
                         code not in {"busy", "interrupted"}
                         or deadline - now() < SECOND_CHANCE
@@ -688,7 +688,7 @@ async def analyse(
                         break
                     if not attempt and not others:
                         await asyncio.sleep(PAUSE)
-                # A third reading only makes sense from a model that has not tried yet.
+                # The third attempt is reserved for a model that has not been tried yet.
                 if attempt and not others:
                     break
     except TimeoutError:
@@ -701,7 +701,7 @@ async def analyse(
 
 
 def by_rule(note: NoteInput) -> list[dict]:
-    """A plain extractive draft for when no model can read the note."""
+    """Create an extractive draft with rules when no model is available."""
     note, pause = anchor(note)
     if pause:
         return [pause]
@@ -736,7 +736,7 @@ def by_rule(note: NoteInput) -> list[dict]:
 
 
 async def resume(client: Relay | None, model: str, reply: Reply) -> AsyncIterator[dict]:
-    """Continue from the human's answers. Nothing about the note is kept between requests."""
+    """Continue with the reviewer's answers. The request carries the complete state."""
     note, draft, audit = reply.note, reply.state.draft, reply.state.audit
     said = list(reply.state.said)
     mode = reply.state.mode
@@ -746,7 +746,7 @@ async def resume(client: Relay | None, model: str, reply: Reply) -> AsyncIterato
         answer = reply_to.answer.strip()
         task.ask = None
         if reply_to.field != "detail":
-            # An empty answer means skipped. Remember it, so it is not asked again.
+            # An empty answer means skipped. It is recorded, so the question isn't repeated.
             task.settled[reply_to.field] = answer
         if answer:
             said.append(answer)
@@ -770,7 +770,7 @@ async def resume(client: Relay | None, model: str, reply: Reply) -> AsyncIterato
             }
         )
     if moved or (draft.meeting_day and not draft.meeting_day.known):
-        # The human settled it, so the doubt is no longer worth explaining.
+        # The day is confirmed, so its explanation is no longer needed.
         draft.meeting_day = None
     checked = False
     if client and (moved or any(a.answer.strip() for a in reply.answers)):
@@ -802,7 +802,7 @@ async def resume(client: Relay | None, model: str, reply: Reply) -> AsyncIterato
 
 
 def recount(draft: Extraction, before: date, day: date) -> None:
-    """Without a model, move only the deadlines that plainly counted from the old day."""
+    """Move the deadlines that were counted from the previous day. Used without a model."""
     for task in draft.tasks:
         words = task.due or ""
         counted, _ = resolve_due(words, words, before, None)

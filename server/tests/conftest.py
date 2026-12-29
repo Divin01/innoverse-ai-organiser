@@ -1,11 +1,10 @@
-"""No test may reach a real model or a real database. Keys in .env.local would cost money
-or change saved work. Only the emulator counts, and that runs on this computer."""
+"""Shared setup. Tests run without API keys, and the database is the local emulator."""
 
 import pytest
 
 
 @pytest.fixture(autouse=True)
-def nothing_real(monkeypatch):
+def no_external_services(monkeypatch):
     for name in ("DEEPSEEK", "OPENROUTER", "GEMINI"):
         monkeypatch.delenv(f"{name}_API_KEY", raising=False)
     for name in (

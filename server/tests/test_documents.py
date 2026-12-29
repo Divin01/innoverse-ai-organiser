@@ -1,3 +1,5 @@
+"""Export of notes as PDF documents."""
+
 from io import BytesIO
 
 from fastapi.testclient import TestClient

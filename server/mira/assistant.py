@@ -1,8 +1,8 @@
-"""Ask Mira: an agent that looks things up, plans changes and leaves the last word to the user.
+"""Ask Mira: an agent that looks up records and plans changes to the workspace.
 
-Each request runs a short loop. The model calls the tools in desk.py, sees what every call
-would do, checks its plan against the request and then answers. The reply carries the plan.
-Only the browser can apply it, after the person confirms.
+Each request runs a short loop. The model calls the tools in desk.py, receives the effect of every
+call, checks its plan against the request and then answers. The reply contains the plan. The
+browser applies it after the user confirms.
 """
 
 import asyncio
@@ -36,13 +36,13 @@ log = logging.getLogger(__name__)
 ROUNDS = 8
 BUDGET = 48
 CALL_LIMIT = 25
-# Everything fits in the first message of an ordinary workspace, which saves a lookup.
+# Maximum number of records in the first message.
 TASKS_SHOWN = 60
 NOTES_SHOWN = 20
 
 
 class Turn(BaseModel):
-    """One earlier exchange, as the person saw it."""
+    """One earlier exchange as the user saw it."""
 
     model_config = ConfigDict(extra="ignore")
     day: date | None = None
@@ -64,9 +64,9 @@ class Question(BaseModel):
     profile: str = Field(default="", max_length=80)
     profiles: list[str] = Field(default_factory=list, max_length=200)
     sync: Literal["off", "saved", "busy", "conflict", "error", "unavailable"] = "off"
-    # Whether this chat and earlier ones are kept for the person to look back at.
+    # Whether chats are saved for this profile.
     chats: bool = False
-    # A waiting plan that can't be undone is only ever confirmed with its button.
+    # False if the waiting plan can only be confirmed with its button.
     confirmable: bool = False
     earlier: Annotated[list[Turn], clip(6)] = []
 
@@ -117,11 +117,11 @@ DECLARED = [declare(name, arguments) for name, arguments in TOOLS.items()]
 
 
 def briefing(query: Question, desk: Desk) -> str:
-    """What Mira can see before looking anything up."""
+    """Build the first message with an overview of the workspace."""
     today = date.fromisoformat(desk.today)
     tasks, notes = list(desk.tasks.values()), list(desk.notes.values())
     shown = set(query.view.items)
-    # On screen first, then what is due. Python's sort keeps the workspace order otherwise.
+    # Visible records first, then open tasks by due date. The sort keeps the order otherwise.
     near = sorted(
         tasks,
         key=lambda t: (t.id not in shown, bool(t.completed), t.date or "9999"),
@@ -142,8 +142,7 @@ def briefing(query: Question, desk: Desk) -> str:
         return [desk.labels[pair] for pair in kinds if pair in desk.labels]
 
     payload = {
-        # Records first, the moment last. The provider charges a fraction for an opening it has
-        # just seen, and the workspace rarely changes between two messages.
+        # Fields that rarely change between messages come first, so the provider can cache them.
         "settings": {
             "profile": query.profile,
             "other profiles": [p for p in query.profiles if p != query.profile],
@@ -180,7 +179,7 @@ def briefing(query: Question, desk: Desk) -> str:
         },
         "earlier turns": [
             {
-                # A chat can go on days later, and its "tomorrow" counts from the day it was said.
+                # Relative dates in older messages count from the day they were written.
                 **(
                     {"asked on": turn.day.strftime("%A %Y-%m-%d")}
                     if turn.day and turn.day != today
@@ -200,7 +199,7 @@ def briefing(query: Question, desk: Desk) -> str:
 
 
 def activity(desk: Desk, calls) -> str:
-    """One line for the panel while the next step runs."""
+    """Return the progress text for the next step."""
     names = {call.name for call in calls}
     if names & PLANNING:
         return "Checking the plan"
@@ -208,7 +207,7 @@ def activity(desk: Desk, calls) -> str:
         if call.name == "read_note":
             try:
                 title = desk.one("notes", str(call.arguments.get("note", ""))).title
-            except Exception:  # noqa: BLE001 - the label is only decoration
+            except Exception:  # noqa: BLE001 - the title is optional
                 break
             return f"Reading “{title[:60]}”"
     if "find_notes" in names or "read_note" in names:
@@ -239,18 +238,18 @@ def result(desk: Desk, answer: str, items=(), choices=(), local=False, confirm=F
 
 
 class Unfinished(Exception):
-    """The time or the rounds ran out."""
+    """The time limit or the number of rounds was reached."""
 
 
 class Silent(Exception):
-    """The model ended without an answer or a call. Another one may do better."""
+    """The model returned neither an answer nor a tool call."""
 
 
 async def think(client, model: str, query: Question, desk: Desk, deadline: float):
-    """Let the model work until it answers. Yields progress, then one result."""
+    """Run the tool loop. Yields progress, then one result."""
     waiting = bool(query.earlier) and query.earlier[-1].status == "waiting"
     tools = [*DECLARED, *([CONFIRM] if waiting and query.confirmable else []), FINISH]
-    # The API keeps nothing, so each round resends the conversation so far.
+    # The API is stateless, so each round sends the complete conversation.
     history: list = [
         {
             "type": "user_input",
@@ -289,7 +288,7 @@ async def think(client, model: str, query: Question, desk: Desk, deadline: float
                 yield result(desk, text)
                 return
             raise Silent(response.status)
-        # Steps go back exactly as they came, including the thoughts the API signs.
+        # Steps are returned unchanged, including signed reasoning.
         history += response.steps
         planned = failed = False
         for call in calls:
@@ -301,7 +300,7 @@ async def think(client, model: str, query: Question, desk: Desk, deadline: float
                 }:
                     answer = {"error": "Confirm on its own, or plan the new version."}
                 elif turn:
-                    # Once other records were read, only the button can confirm.
+                    # After other records were read, only the button can confirm.
                     answer = {"error": "Ask them to press Confirm."}
                 else:
                     yield result(desk, "Done.", confirm=True)
@@ -314,7 +313,7 @@ async def think(client, model: str, query: Question, desk: Desk, deadline: float
                 changes = desk.changes()
                 ready = bool(changes or desk.command)
                 agrees = not final or not final.plan or (final.plan == "ready") == ready
-                # The person sees one plain change at a glance, so it needs no second round.
+                # A single simple change doesn't need another round.
                 plain = (
                     final
                     and final.plan == "ready"
@@ -322,7 +321,7 @@ async def think(client, model: str, query: Question, desk: Desk, deadline: float
                     and [c["kind"] != "delete" for c in changes] == [True]
                     and {c.name for c in calls} <= PLANNING | {"finish"}
                 )
-                # Any other plan is read back by the model before anyone signs it off.
+                # The model checks any other plan against the request before it answers.
                 if failed or (planned and not plain):
                     answer = {
                         "not sent": "First compare this with the request, word by word. Fix it, or call finish again.",
@@ -332,7 +331,7 @@ async def think(client, model: str, query: Question, desk: Desk, deadline: float
                     yield result(desk, final.answer, final.items, final.choices)
                     return
                 else:
-                    # An answer that promises a plan has to come with one, and the reverse.
+                    # The answer has to match whether there is a plan.
                     answer = (
                         {"error": "Write an answer."}
                         if agrees
@@ -364,7 +363,7 @@ async def think(client, model: str, query: Question, desk: Desk, deadline: float
     raise Unfinished("rounds")
 
 
-# Without the model only exact, simple requests are safe to act on.
+# Requests that are supported without a model.
 COMMANDS = {
     "pin": (r"(?:pin|flag|star)\b", {"pinned": True}),
     "unpin": (r"(?:unpin|unflag|unstar)\b", {"pinned": False}),
@@ -375,7 +374,7 @@ COMMANDS = {
 
 
 def local_reply(query: Question, desk: Desk) -> dict:
-    """Keep exact counts and one-task changes available when the model can't be reached."""
+    """Answer simple questions and plan single-task changes when no model is available."""
     text = query.question.lower()
     shown = set(query.view.items)
     everything = list(desk.tasks.values())
@@ -438,7 +437,7 @@ async def respond(client, model: str, query: Question):
     trying = client is not None
     while trying:
         try:
-            # Each model starts from a clean copy, so a half-made plan is never continued.
+            # Every model starts with a new copy of the workspace, without an unfinished plan.
             async for event in think(client, agent, query, desk(), deadline):
                 yield event
             return
@@ -449,12 +448,12 @@ async def respond(client, model: str, query: Question):
                 "I couldn’t work that out in time, so I haven’t planned anything. Try one step at a time, or name the items you mean.",
             )
             return
-        except Exception as exc:  # noqa: BLE001 - keep simple lookups available
+        except Exception as exc:  # noqa: BLE001 - simple requests still work without a model
             trying = distrust() and deadline - monotonic() > 8
             log.info(
                 "Assistant interrupted (%s). %s",
                 type(exc).__name__,
                 "Asking another model." if trying else "Using local lookup.",
             )
-    # A half-made plan is never shown. This starts from a clean copy.
+    # Starts with a new copy, so an unfinished plan is never shown.
     yield local_reply(query, desk())

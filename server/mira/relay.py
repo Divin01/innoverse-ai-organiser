@@ -1,13 +1,12 @@
-"""Keep a real model answering. When one service fails, the next one takes over.
+"""Route model requests across several providers with automatic failover.
 
-Both agents speak to one object with the shape of Google's Interactions client. Behind it are
-several routes, each with another account, company or model, so no single outage, price change or
-empty balance stops Mira. A route that fails rests for a while, so later requests skip the wait.
+Both agents use one client with the interface of Google's Interactions API. Behind it, an ordered
+list of routes connects to different providers and models. A route that fails is paused for a
+short time, so later requests skip it.
 
-DeepSeek comes first. It costs a fraction of the others and has to hand in every answer about a
-note through a strict function call, which it cannot leave out or fill in wrongly. An answer that
-is blank, cut off or malformed all the same is never shown. DeepSeek then tries again in another
-way, and only after that a model from someone else.
+DeepSeek is the primary provider. It returns answers about a note through a strict function call,
+which enforces the schema. Blank, truncated or malformed answers are discarded. The request is then
+repeated in DeepSeek's JSON mode and after that by a model from another provider.
 """
 
 import asyncio
@@ -17,7 +16,6 @@ import os
 from collections.abc import AsyncIterator
 from contextlib import AsyncExitStack, aclosing, asynccontextmanager
 from contextvars import ContextVar
-from datetime import UTC, datetime
 from time import monotonic
 from types import SimpleNamespace
 
@@ -28,28 +26,25 @@ from google.genai import types
 LOG = logging.getLogger(__name__)
 DEEPSEEK = "https://api.deepseek.com"
 OPENROUTER = "https://openrouter.ai/api/v1"
-# Seconds a route may stay silent while another one is waiting to take over.
+# Seconds to wait for a first response while another route is available.
 PATIENCE = {"stream": 12, "whole": 18}
-# The longest pause between two pieces of an answer that has started.
+# Maximum number of seconds between two events of a stream.
 GAP = 20
-# How long a route rests after each kind of failure. Anything else is a brief outage.
+# Seconds a route is paused after each status. Other failures use BRIEF.
 REST = {401: 300, 402: 300, 403: 300, 404: 300, 429: 60}
 BRIEF = 30
-# These say something about the whole account or service. None stands for no reply at all.
+# Statuses that affect every route of an account. None stands for a missing response.
 ACCOUNT = {None, 401, 402}
 
 THINKING_MODEL = "gemini-3.8-flash"
 REVIEW_MODEL = "gemini-helium"
-# On our five test notes V4.1 Flash was more accurate than V4 Pro, more than twice as fast and under
-# a quarter of the price. Pro only stands by for a day on which Flash itself is down.
+# In a comparison on five notes, V4.1 Flash was more accurate than V4 Pro and over twice as fast.
+# Pro is the fallback if Flash is unavailable.
 FLASH, PRO = "deepseek-flash", "deepseek-v4-pro"
-# Dollars per million tokens: input seen before, other input, output. Double in peak hours.
-PRICES = {FLASH: (0.003, 0.15, 0.60), PRO: (0.022, 0.66, 1.98)}
-PEAK = {1, 2, 3, 6, 7, 8, 9}
-# The same model at other hosts. The second name is a spare.
+# The same model at other hosts. The second name is the fallback.
 HOSTED = ["deepseek/deepseek-v4.1-flash-1214", "~deepseek/deepseek-flash-latest"]
-# These cost nothing, so they still answer when a balance is empty.
-FREE = [
+# Open-weight models for the last route.
+OPEN = [
     "z-ai/glm-5.3:free",
     "nvidia/nemotron-3.5-super-vl:free",
     "prime-intellect/intellect-4:free",
@@ -57,19 +52,19 @@ FREE = [
 
 
 class RouteError(Exception):
-    """Carries a status, never the provider's message. That could repeat the note."""
+    """A failed model request. Provider messages are left out, as they can contain note text."""
 
     def __init__(self, status: int | None = None, wait: float = 0):
         super().__init__(f"status {status}")
         self.status_code, self.wait = status, wait
 
 
-# Where each host puts what the model thought.
+# Field names that hosts use for the reasoning of a model.
 REASONING = ("reasoning_content", "reasoning_details", "reasoning")
 
 
 class Google:
-    """Straight to Google. The request already has its shape."""
+    """Google's Interactions API. Requests already have its format."""
 
     def __init__(self, client):
         self.client = client
@@ -86,7 +81,7 @@ class Google:
 
 
 class Chat:
-    """The same request in the widely shared chat format. Each service adds its own options."""
+    """Translate requests to the chat completions format. Subclasses add provider options."""
 
     def __init__(self, http: httpx.AsyncClient, models: list[str] | None = None):
         self.http, self.models = http, models
@@ -97,9 +92,6 @@ class Chat:
     def shape(self, schema: dict) -> dict:
         raise NotImplementedError
 
-    def cost(self, spent: dict) -> float | None:
-        return spent.get("cost")
-
     def name(self, request: dict) -> str:
         return self.models[0]
 
@@ -107,10 +99,10 @@ class Chat:
         return "/chat/completions"
 
     def effort(self, request: dict) -> str:
-        """How long to think in silence first.
+        """Return the reasoning effort for a request.
 
-        An answer about a note starts with written reasoning. Silent thinking on top of that
-        took DeepSeek three times as long, found nothing more and left no time for the reread.
+        Answers about a note include written reasoning. With hidden reasoning on top, DeepSeek
+        took three times as long without a better result, so it is turned off for them.
         """
         if request.get("response_format") and "deepseek" in self.name(request):
             return "none"
@@ -125,7 +117,7 @@ class Chat:
             raise problem(data, response)
         [choice, *_] = data["choices"]
         if (reason := choice.get("finish_reason")) not in {None, "stop", "tool_calls"}:
-            # Cut off or withheld says something about this request. The rest is an outage.
+            # A truncated or filtered answer is a request error. The rest counts as an outage.
             raise RouteError(400 if reason in {"length", "content_filter"} else 503)
         message = choice["message"]
         calls = [
@@ -139,8 +131,8 @@ class Chat:
         ]
         text = message.get("content") or ""
         if request.get("tools") and not calls and text.strip():
-            # DeepSeek can't be forced to use a tool while it thinks. An answer in plain words
-            # counts as the finish call it should have been, so it gets the same checks.
+            # DeepSeek can't be forced to call a tool while reasoning is on. Plain text is
+            # treated as a finish call, so it goes through the same checks.
             calls = [
                 SimpleNamespace(
                     type="function_call",
@@ -149,8 +141,8 @@ class Chat:
                     arguments={"answer": text},
                 )
             ]
-        # The reasoning goes back unchanged with the next round. DeepSeek refuses the request
-        # without it. Hosts return it as blocks or as plain text, each under its own name.
+        # DeepSeek requires the reasoning to be returned unchanged in the next round. Hosts
+        # send it as blocks or as plain text, under different field names.
         found = [k for k in REASONING if message.get(k)][:1]
         kept = {k: message.get(k) for k in ("content", *found)}
         thought = SimpleNamespace(type="thought", kept=kept)
@@ -171,10 +163,10 @@ class Chat:
             yield read
 
     async def read(self, response) -> AsyncIterator[SimpleNamespace]:
-        """Turn the chunks into the events that Google's client sends."""
+        """Convert stream chunks to the event format of Google's client."""
         reason = spent = model = None
         async for line in response.aiter_lines():
-            # Lines that start with a colon only keep the connection open.
+            # Lines that start with a colon are keep-alive comments.
             if not line.startswith("data:"):
                 continue
             if (data := line[5:].strip()) == "[DONE]":
@@ -187,7 +179,7 @@ class Chat:
             for choice in chunk.get("choices") or []:
                 reason = choice.get("finish_reason") or reason
                 delta = choice.get("delta") or {}
-                # A strict answer arrives as the arguments of a call.
+                # Strict answers arrive as function call arguments.
                 pieces = [c["function"] for c in delta.get("tool_calls") or []]
                 said = "".join(piece.get("arguments") or "" for piece in pieces)
                 if said or delta.get("content"):
@@ -230,10 +222,10 @@ class Chat:
             schema = inline(shape["schema"])
             body["response_format"] = self.shape(schema)
             if self.models:
-                # Any thinking is taken from the same allowance. A cut answer is worthless.
+                # Reasoning counts towards the same limit, so it is doubled to avoid cut answers.
                 body["max_tokens"] *= 2
-                # DeepSeek itself asks for an example. Other hosts enforce the schema, often
-                # without showing its descriptions to the model.
+                # DeepSeek's JSON mode needs an example. Other hosts enforce the schema, but may
+                # not show its descriptions to the model.
                 system += (
                     "\n\nReply with one JSON object and nothing else. Follow this schema and "
                     "write the fields in this order:\n"
@@ -245,12 +237,12 @@ class Chat:
         if tools := request.get("tools"):
             free = config["tool_choice"] == "any"
             if self.models:
-                # A plain reply still counts, see send(), but it can't link to its sources.
+                # send() accepts plain text as well, but without links to the sources.
                 system += (
                     "\n\nReply only with function calls, never in plain text. finish carries "
                     "your answer, with the ids it rests on in items."
                 )
-                # The last round only offers finish.
+                # Only finish is available in the last round.
                 body["tool_choice"] = "auto"
                 tools = tools if free else [t for t in tools if t["name"] == "finish"]
             else:
@@ -282,7 +274,6 @@ class Chat:
             total_cached_tokens=cached,
             total_output_tokens=(spent.get("completion_tokens") or 0) - (thought or 0),
             total_thought_tokens=thought,
-            cost=self.cost(spent),
         )
 
     async def aclose(self):
@@ -290,10 +281,10 @@ class Chat:
 
 
 class DeepSeek(Chat):
-    """Straight to DeepSeek. Strict answers come as a function call it has to make.
+    """DeepSeek's own API. Strict mode returns answers through a required function call.
 
-    That is the only way it enforces a schema, and it is still in beta. Without strict it
-    promises JSON of any shape, so the shape is written into the instructions instead.
+    This beta feature is the only way the API enforces a schema. JSON mode only guarantees valid
+    JSON, so the schema is added to the instructions there.
     """
 
     def __init__(self, http, models: list[str], strict=False):
@@ -327,25 +318,15 @@ class DeepSeek(Chat):
         strict = isinstance(body.get("tool_choice"), dict)
         return ("/beta" if strict else "") + super().path(body)
 
-    def cost(self, spent: dict) -> float:
-        """DeepSeek reports tokens only, so this follows its price list."""
-        cached = spent.get("prompt_cache_hit_tokens") or 0
-        fresh = (spent.get("prompt_tokens") or 0) - cached
-        counts = (cached, fresh, spent.get("completion_tokens") or 0)
-        now = datetime.now(UTC)
-        busy = 2 if now.weekday() < 5 and now.hour in PEAK else 1
-        price = PRICES[self.models[0]]
-        return busy * sum(n * p for n, p in zip(counts, price)) / 1_000_000
-
 
 class OpenRouter(Chat):
-    """Many models and hosts behind one key. Without models it asks for Gemini."""
+    """OpenRouter's API. Without a list of models, requests go to Gemini."""
 
     def options(self, request: dict) -> dict:
         return {
             "models": self.models or [self.name(request)],
             "reasoning": {"effort": self.effort(request)},
-            # Only hosts that honour the schema and the tools. Others would ignore them.
+            # Use only hosts that support the schema and the tools.
             "provider": {"require_parameters": True},
         }
 
@@ -358,7 +339,7 @@ class OpenRouter(Chat):
 
 
 def messages(turns) -> list[dict]:
-    """What was said so far. One reply can hold a thought and several calls."""
+    """Convert a conversation to chat messages. A reply can hold reasoning and several calls."""
     if isinstance(turns, str):
         return [{"role": "user", "content": turns}]
     result: list[dict] = []
@@ -383,7 +364,7 @@ def messages(turns) -> list[dict]:
 
 
 def arguments(text) -> dict:
-    """Broken arguments become none at all. The tool then explains what is missing."""
+    """Parse tool arguments. Invalid JSON becomes an empty object, which the tool then rejects."""
     try:
         value = json.loads(text or "{}")
     except ValueError:
@@ -392,7 +373,7 @@ def arguments(text) -> dict:
 
 
 def inline(schema, definitions=None):
-    """Write every reference out. Not every host can follow them."""
+    """Replace references with their definitions, as not every host supports them."""
     if isinstance(schema, list):
         return [inline(item, definitions) for item in schema]
     if not isinstance(schema, dict):
@@ -405,9 +386,9 @@ def inline(schema, definitions=None):
 
 
 def example(schema: dict, inner=False):
-    """The shape of an answer with nothing in it that could be mistaken for a fact.
+    """Build an example answer from a schema, without values that could be mistaken for facts.
 
-    An optional part of a list item is null, or the model would think every task needs one.
+    Optional objects in list items are null, so the model doesn't add them to every item.
     """
     if "anyOf" in schema:
         [chosen, *others] = schema["anyOf"]
@@ -437,7 +418,7 @@ def event(kind: str, text: str) -> SimpleNamespace:
 def problem(data: dict | None, response) -> RouteError:
     status = response.status_code
     if status == 200:
-        # The headers were already sent, so the real status is in the body.
+        # Errors that occur after the headers were sent have their status in the body.
         code = ((data or {}).get("error") or {}).get("code")
         status = code if isinstance(code, int) else 502
     try:
@@ -460,25 +441,25 @@ class Route:
     def rest(self, exc: Exception | None = None) -> None:
         status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
         self.problem = str(status or type(exc).__name__)
-        # A refused request says something about this note, not about the service.
+        # A rejected request is a problem of its content, so the route stays available.
         if status != 400:
             wait = getattr(exc, "wait", 0) or REST.get(status, BRIEF)
             self.until = monotonic() + min(wait, 600)
 
 
-# Who is answering this request, and who already let it down. Each request runs in its own task.
+# The route that serves the current request, and the routes that failed for it.
 serving: ContextVar[tuple["Relay", Route] | None] = ContextVar("serving", default=None)
 avoided: ContextVar[frozenset[Route]] = ContextVar("avoided", default=frozenset())
 
 
 def distrust() -> bool:
-    """Skip the current route for the rest of this request. False if nobody else is left."""
+    """Skip the current route for the rest of the request. Returns False if no other is left."""
     if not (now := serving.get()):
         return False
     relay, route = now
     failed = avoided.get() | {route}
     same = set(relay.sharing(route))
-    # One more try with the same company is fair. After that somebody else should answer.
+    # After two failures of one provider, prefer another provider that is available.
     if len(failed & same) > 1 and any(r.ready for r in {*relay.routes} - failed - same):
         failed |= same
     avoided.set(failed)
@@ -488,24 +469,24 @@ def distrust() -> bool:
 class Relay:
     def __init__(self, routes: list[Route]):
         self.routes = routes
-        # The agents call client.aio.interactions.create, as they would on Google's client.
+        # Mirrors Google's client, which is called as client.aio.interactions.create.
         self.aio = SimpleNamespace(interactions=self)
 
     @property
     def quick(self) -> bool:
-        """Whether the next answer comes from a model that can afford to read a note twice."""
+        """Whether the next route is fast enough to read a note twice."""
         service = self.order()[0].service
         return isinstance(service, DeepSeek) and service.strict
 
     def order(self) -> list[Route]:
-        """Ready routes first, and last whoever let this request down. Still better than none."""
+        """Sort available routes first, and routes that failed for this request after others."""
         return sorted(self.routes, key=lambda r: (not r.ready, r in avoided.get()))
 
     def others(self, route: Route) -> bool:
         return any(r is not route and r not in avoided.get() for r in self.routes)
 
     def sharing(self, route: Route) -> list[Route]:
-        """Whatever goes straight to DeepSeek hangs on one account and one service."""
+        """Return the routes that depend on the same account and service."""
         if not isinstance(route.service, DeepSeek):
             return [route]
         http = route.service.http
@@ -513,7 +494,7 @@ class Relay:
 
     async def create(self, **request):
         now = serving.get()
-        # Signed thoughts only make sense to the model that wrote them.
+        # Signed reasoning is only valid for the model that wrote it.
         underway = isinstance(request["input"], list) and any(
             not isinstance(turn, dict) for turn in request["input"]
         )
@@ -528,7 +509,7 @@ class Relay:
             left = deadline - monotonic()
             if left < 2:
                 break
-            # Midway through a conversation the agent can still start over with another model.
+            # During a conversation, the agent can start over with another model.
             if routes or (underway and self.others(route)):
                 limit = min(left, PATIENCE["stream" if streamed else "whole"])
             else:
@@ -541,7 +522,7 @@ class Relay:
                         if streamed
                         else await route.service.send(attempt)
                     )
-            except Exception as exc:  # noqa: BLE001 - whatever went wrong, the next route may still answer
+            except Exception as exc:  # noqa: BLE001 - every failure leads to the next route
                 status = getattr(exc, "status_code", None) or getattr(exc, "code", None)
                 for down in self.sharing(route) if status in ACCOUNT else [route]:
                     down.rest(exc)
@@ -552,7 +533,7 @@ class Relay:
                     status or type(exc).__name__,
                     f"{routes[0].name} takes over." if routes else "No route is left.",
                 )  # fmt: skip
-                # Keep the error that gives a second try the best chance.
+                # Temporary errors take priority, because the caller may retry after them.
                 if status not in {400, 401, 402, 403, 404}:
                     failed = RouteError(status or 504)
                 elif failed.status_code == 504:
@@ -564,7 +545,7 @@ class Relay:
         raise failed
 
     async def begin(self, route: Route, request: dict) -> "Flow":
-        """Open a stream and wait for the first sign that the model is working."""
+        """Open a stream and wait for its first content."""
         stack = AsyncExitStack()
         try:
             source = aiter(
@@ -592,7 +573,7 @@ FAILED = {"error", "interaction.failed"}
 
 
 class Flow:
-    """An answer on its way. If it breaks off, its route rests and the agent starts again."""
+    """A running stream. If it breaks off, the route is paused and the agent starts again."""
 
     def __init__(self, route, request, stack, early, source, others):
         self.route, self.stack, self.others = route, stack, others
@@ -618,7 +599,7 @@ class Flow:
                     getattr(item.interaction, "model", "") or self.served_by
                 )
                 if not wrote and self.others:
-                    # One model refused or said nothing. Another may well answer.
+                    # An empty answer is a failure as long as another route is available.
                     raise RouteError(502)
             yield item
 
@@ -629,7 +610,7 @@ class Flow:
             try:
                 async with asyncio.timeout(GAP):
                     item = await anext(self.source, None)
-            except Exception as exc:  # noqa: BLE001 - a broken connection can fail in many ways
+            except Exception as exc:  # noqa: BLE001 - connection errors vary by client
                 self.route.rest(exc)
                 LOG.warning("%s broke off (%s)", self.route.name, type(exc).__name__)
                 raise RouteError(502) from None
@@ -639,7 +620,7 @@ class Flow:
 
 
 def connect() -> Relay | None:
-    """Every route that has a key, in the order they are asked."""
+    """Create a route for each configured API key, in order of priority."""
     routes = []
 
     def http(name: str, address: str) -> httpx.AsyncClient | None:
@@ -652,14 +633,14 @@ def connect() -> Relay | None:
 
     if direct := http("DEEPSEEK", DEEPSEEK):
         routes.append(Route("DeepSeek", DeepSeek(direct, [FLASH], strict=True)))
-        # The second try does without the beta, in case that is what broke.
+        # Fallback that doesn't depend on the beta endpoint.
         routes.append(Route("DeepSeek in JSON mode", DeepSeek(direct, [FLASH])))
         routes.append(Route("DeepSeek Pro", DeepSeek(direct, [PRO])))
     if router := http("OPENROUTER", OPENROUTER):
-        # Other companies host the same model, in case DeepSeek's own service is down.
+        # The same model at other hosts.
         routes.append(Route("DeepSeek on OpenRouter", OpenRouter(router, HOSTED)))
     if google := os.getenv("GEMINI_API_KEY"):
-        # The library repeats a failed request by itself. Another route is the better answer.
+        # The client only repeats failed requests if there is no other route.
         retry = types.HttpRetryOptions(attempts=1 if routes else 3)
         client = genai.Client(
             api_key=google, http_options=types.HttpOptions(retry_options=retry)
@@ -667,8 +648,8 @@ def connect() -> Relay | None:
         routes.append(Route("Gemini on Google", Google(client)))
     if router:
         routes.append(Route("Gemini on OpenRouter", OpenRouter(router)))
-        routes.append(Route("Free models", OpenRouter(router, FREE)))
-    # A name such as "gemini" moves its routes to the front without a change to the code.
+        routes.append(Route("Open models", OpenRouter(router, OPEN)))
+    # Routes whose name starts with MIRA_FIRST_MODEL move to the front, for example "gemini".
     first = os.getenv("MIRA_FIRST_MODEL", "").strip().lower()
     routes.sort(key=lambda route: not route.name.lower().startswith(first))
     return Relay(routes) if routes else None

@@ -1,1 +1,1 @@
-"""Mira's private API."""
+"""Mira's Python API."""

@@ -11,10 +11,10 @@ import { DownloadNote } from "./download";
 import { PastChats } from "./history";
 import { IconButton } from "./ui";
 
-/** What is kept for later, and what only works while this page is open. */
+/** A saved message with the state that only exists while the page is open. */
 type Message = Kept & {
   error?: boolean; choices: string[]; plan?: Plan; problem?: string;
-  // Set until it has been opened, for example while a form was in the way.
+  // Pending navigation, for example while a form is open.
   show?: Show | null; organise?: Reply["organise"];
 };
 
@@ -60,7 +60,7 @@ function PlanCard({ message, confirm, dismiss, undo, again }: {
   const [busy, setBusy] = useState(false);
   const { plan, changes: rows, status, problem } = message;
   if (!plan && !rows.length) return null;
-  // In a chat from the past the words remain, but not the plan itself.
+  // Past chats contain the description of a plan, but not the plan itself.
   const outcome = {
     waiting: "Never confirmed. Nothing changed.", applied: "Done", dismissed: "Dismissed. Nothing changed.", undone: "Undone. Everything is back as it was.",
     replaced: "Replaced by a newer plan.", stale: "Something in this plan has changed since, so nothing was saved.",
@@ -97,13 +97,13 @@ function PlanCard({ message, confirm, dismiss, undo, again }: {
 export function Assistant() {
   const workspace = useWorkspace();
   const { data, today, clock, screen, project, view, profiles, backup, editTask, viewNote } = workspace;
-  // A reply can arrive after the page has moved on, so act on what is there by then.
+  // Replies can arrive after the page has changed, so callbacks read the latest state.
   const latest = useRef(workspace);
   const wide = useSyncExternalStore(subscribe, isWide, () => false);
   const [expanded, setExpanded] = useState(false);
   const [hint, setHint] = useState(true);
   const [messages, setMessages] = useState<Message[]>([]);
-  // The same list for code that runs between two renders. Only revise and begin change it.
+  // The current messages for code that runs between renders. Updated by revise and begin only.
   const history = useRef(messages);
   const book = useRef<ReturnType<typeof recorder> | null>(null);
   const [unsaved, setUnsaved] = useState(false);
@@ -145,13 +145,13 @@ export function Assistant() {
   const saveAgain = useEffectEvent(record);
   const behind = unsaved && backup.chats;
   useEffect(() => {
-    // What was said before Firebase answered.
+    // Save messages from before the connection was ready.
     if (backup.chats) saveAgain();
   }, [backup.chats]);
   const stopping = backup.state.mode === "deleting";
   useEffect(() => {
     if (!stopping) return;
-    // A message may still be on its way. This deletion waits for it, so that none stays behind.
+    // The deletion is queued after pending saves, so no message is left behind.
     book.current?.forget().catch(() => {});
     book.current = null;
   }, [stopping]);
@@ -209,11 +209,11 @@ export function Assistant() {
   }
 
   const chats = () => book.current ??= recorder(latest.current.profiles.current.id);
-  /** A chat has the name of its first message. */
+  /** The id of a chat is the id of its first message. */
   const chatId = () => history.current.find(m => !m.error)?.id;
-  /** Keep the conversation in Firebase, so the person can look back at it. */
+  /** Save the current chat. */
   function record() {
-    // Another tab may have stopped saving in the meantime.
+    // Saving can be turned off in another tab.
     if (!latest.current.backup.chats || isOff(latest.current.profiles.current.id)) return;
     chats().keep(history.current.filter(m => !m.error)).then(() => setUnsaved(false), () => setUnsaved(true));
   }
@@ -225,19 +225,19 @@ export function Assistant() {
   function patch(id: string, change: Partial<Message>) {
     revise(items => items.map(m => m.id === id ? { ...m, ...change } : m));
   }
-  /** Leave this conversation, for an empty one or for one from the past. */
+  /** Start a new chat or continue a past one. */
   function begin(items: Message[] = []) {
     stop();
     history.current = items;
     setMessages(items);
   }
   async function listed(before?: string) {
-    // The newest message may still be on its way.
+    // Wait for pending saves, so the list is complete.
     await chats().keep([]).catch(() => {});
     return listChats(profiles.current.id, before);
   }
   async function reopen(id: string) {
-    // The one that is open already still has working buttons.
+    // The current chat stays open, because its plans can still be confirmed.
     if (id !== chatId()) {
       const found = await readChat(profiles.current.id, id);
       chats().known(found);
@@ -246,7 +246,7 @@ export function Assistant() {
     setPast(false);
   }
 
-  /** Returns why it can't be done, with the same limits as Settings. */
+  /** Run a workspace action. Returns the reason if it isn't possible. */
   async function runCommand({ action, name = "" }: Command): Promise<string | void> {
     const { backup, profiles, data, clear, addStarter } = latest.current;
     const mode = backup.state.mode;
@@ -282,7 +282,7 @@ export function Assistant() {
     if (command) {
       const problem = await runCommand(command);
       if (problem) return patch(message.id, { problem });
-      // The messages above are deleted too. This one opens a new chat and says what happened.
+      // All messages are deleted. The confirmation itself starts a new chat.
       if (command.action === "delete_chats") begin(history.current.filter(m => m.id === message.id));
       return patch(message.id, { status: "applied", problem: undefined });
     }
@@ -309,7 +309,7 @@ export function Assistant() {
     const last = history.current.at(-1);
     const earlier: Turn[] = history.current.filter(m => !m.error).slice(-6).map(m => ({
       day: dayOf(m), question: m.question.slice(0, 1200), answer: m.answer, items: m.items.map(item => item.id),
-      // A plan from an earlier visit can't be confirmed any more.
+      // Plans from an earlier visit can't be confirmed.
       status: m.status === "waiting" && !m.plan ? "dismissed" : m.status,
       plan: m.changes.map(row => [row.label + " “" + row.title + "”", ...row.lines].join("; ")),
     }));
@@ -330,7 +330,7 @@ export function Assistant() {
       });
       if (controller.signal.aborted) return;
       if (reply.confirm) {
-        // The buttons still work while Mira reads a typed "yes", so check what became of the plan.
+        // The plan may have been confirmed or dismissed with its buttons in the meantime.
         const target = history.current.find(m => m.id === last?.id && m.status === "waiting");
         revise(items => [...items, { ...base, answer: target ? answer : "That plan is no longer waiting, so I left everything as it is." }]);
         if (target) void confirm(target);
@@ -338,7 +338,7 @@ export function Assistant() {
       }
       const plan = makePlan(data, reply.changes, reply.command);
       const planned = !isEmpty(plan);
-      // Never close a form someone is filling in. A button waits in the chat instead.
+      // If a form is open, the chat shows a button instead of leaving the page.
       const free = !planned && !latest.current.editor;
       const titles = new Map([...data.tasks, ...data.notes].map(item => [item.id, item.title]));
       const message: Message = {

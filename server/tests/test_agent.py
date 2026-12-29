@@ -1,3 +1,5 @@
+"""Note analysis with a scripted model, rule-based checks and the HTTP routes."""
+
 import asyncio
 import json
 from datetime import date
@@ -60,7 +62,7 @@ def test_invented_owner_recipient_and_unsupported_deadline(owner):
         {**DRAFT, "tasks": [{**TASK, "owner": owner, "due": "today"}]}
     )
     action = verified(draft, NOTE)["tasks"][0]
-    # The original names exactly one actor. Correct the unsupported guess and flag it.
+    # The note names one actor, who replaces the unsupported owner. The task is flagged.
     assert action["owner"] == "Amina" and action["date"] == ""
     assert "deadline" in action["check"] and "owns" in action["check"]
 
@@ -249,7 +251,7 @@ def test_http_validation_no_secrets_and_capacity(monkeypatch):
         assert result["draft"]["tasks"][0]["date"] == "2027-01-01"
         assert response.headers["cache-control"] == "no-store"
         assert client.get("/workspace").status_code == 422
-        # Without Firebase the page is told so, and keeps its data in the browser.
+        # Without a database, the page keeps its data in the browser.
         guest = {"X-Mira-Guest": "1" * 64}
         assert client.get("/workspace", headers=guest).json() == {"enabled": False}
         change = {"revision": 0, "save": "a" * 16, "data": None}

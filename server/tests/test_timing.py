@@ -1,4 +1,4 @@
-"""Synthetic, deterministic timestamp and deadline regressions."""
+"""Deadlines and clock times quoted from synthetic notes."""
 
 from datetime import date
 

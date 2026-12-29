@@ -56,7 +56,7 @@ export type Editor =
 export function dateKey(d: Date) {
   return [d.getFullYear(), String(d.getMonth() + 1).padStart(2, "0"), String(d.getDate()).padStart(2, "0")].join("-");
 }
-// Keep local calendar dates and times separate. A date without a time stays all-day.
+// Dates and times are local and stored separately. A date without a time means all day.
 function formatClock(hour: number, minute: number) {
   return [hour, minute].map(n => String(n).padStart(2, "0")).join(":");
 }
@@ -99,7 +99,7 @@ export function focusTasks(tasks: Task[], today: string) {
       || Number(b.pinned) - Number(a.pinned));
 }
 
-// A phone accessing a LAN dev server over HTTP may not expose randomUUID.
+/** Create a unique id. randomUUID needs a secure context, so plain HTTP uses a fallback. */
 export function recordId() {
   return crypto.randomUUID?.() ?? Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, "0")).join("");
 }
@@ -107,7 +107,7 @@ export function newTask(projectId = "", date = ""): Task {
   return { id: recordId(), title: "", projectId, date, owner: "", pinned: false, completed: "" };
 }
 
-// Dates are fixed on the day this guest first opens the workspace.
+/** The example workspace. Its dates are relative to the day it is created. */
 export function exampleData(today: string): Data {
   const yesterday = shift(today, -1);
   return {
@@ -152,8 +152,10 @@ export function initialiseWorkspace(data: Data, today: string) {
   return { ...exampleData(today), name: data.name, dark: data.dark };
 }
 
-// Explicit import for people who already have notes. Reuse matching project
-// names and retain the original IDs of every existing workspace record.
+/**
+ * Add the examples to an existing workspace. Projects with the same name are reused and
+ * existing records stay unchanged.
+ */
 export function addExamples(data: Data, today: string): Data {
   if (data.starter === "added") return data;
   const examples = exampleData(today);
@@ -176,7 +178,7 @@ export function clearWorkspace(data: Data): Data {
   return { name: data.name, dark: data.dark, starter: "cleared", tasks: [], notes: [], projects: [] };
 }
 
-// Keep a narrow set of explicit phrases available without the Python service.
+/** Resolve common deadline phrases in the browser, for drafts without the server. */
 function localDeadline(raw: string, date: string, time?: string) {
   const duration = raw.match(/\s+in (\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten) (hours?|hrs?|minutes?|mins?)$/i);
   if (duration && time) {
@@ -211,7 +213,7 @@ function localDeadline(raw: string, date: string, time?: string) {
   return { title: withoutClock.slice(0, day.index).trim(), deadline, dueTime };
 }
 
-// Browser-only fallback when the analysis service cannot be reached.
+/** Create a draft in the browser if the server can't be reached. */
 export function draftNote(text: string, date: string, projectId = "", time?: string) {
   const parts = text.trim().split(/\n+|(?<=[.!?])\s+/).map(s => s.trim()).filter(Boolean);
   const id = recordId();
@@ -252,7 +254,7 @@ export function visibleTasks(tasks: Task[], filter: string, sort: string, today:
   return visible;
 }
 
-/** What a page lists. The page and Ask Mira share it, so they always mean the same records. */
+/** The records that a page lists. Shared by the pages and Ask Mira. */
 export function onScreen(data: Data, screen: Screen, projectId: string, view: View, today: string): { tasks: Task[]; notes: Note[] } {
   if (screen === "Home") return { tasks: focusTasks(data.tasks, today), notes: data.notes.slice(0, 3) };
   if (screen === "Calendar") return { tasks: data.tasks.filter(t => t.date === (view.day || today)).sort(compareDue), notes: [] };
@@ -266,7 +268,7 @@ export function onScreen(data: Data, screen: Screen, projectId: string, view: Vi
   return { notes, tasks: visibleTasks(screen === "Project" ? data.tasks.filter(t => t.projectId === projectId) : data.tasks, view.filter, view.sort, today) };
 }
 
-// Insights already cover what matters, so quotes only stand in when there are none.
+/** Quotes are only shown if there are no insights, because both cover the key points. */
 export function keyQuotes(note: Note) {
   return note.insights?.length ? [] : note.highlights ?? [];
 }
@@ -291,7 +293,7 @@ export function projectSuggestion(text: string, proposed: string | undefined, pr
     const matches = projects.filter(p => projectKey(p.name) === projectKey(name));
     if (matches.length > 1) return;
     const existing = matches[0];
-    // Ordinary topic words can suggest a folder, but should never create one by default.
+    // Topic words can suggest a project, but only labelled names are created by default.
     const named = words("project " + projectKey(name));
     const conflicting = source.replaceAll(named, " ").includes(" project ");
     const identified = !!labels.length || (!generic.test(projectKey(name)) && !conflicting && (

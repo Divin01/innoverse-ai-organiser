@@ -83,19 +83,19 @@ test("missing dates and owners stay unknown, including an ambiguous week", () =>
   assert.equal(draftNote("Send report by 2026-02-30", reference).tasks[0].date, "");
 });
 
-test("every example is a longer meeting that never gets old", () => {
+test("examples are complete meetings with relative deadlines", () => {
   const months = "january|february|march|april|may|june|july|august|september|october|november|december";
   for (const { title, text } of samples) {
-    // From 1,200 characters on, Mira reads a note twice.
+    // Notes of at least 1,200 characters are read twice.
     assert.ok(text.length >= 1200, title);
     assert.doesNotMatch(text, new RegExp("\\b(?:\\d{1,2} (?:" + months + ")|(?:" + months + ") \\d|20\\d\\d|\\d{1,2}/\\d)", "i"), title);
-    // A line such as "Venue: about 60 people" would be taken for somebody speaking.
+    // A line such as "Venue: about 60 people" would be parsed as a speaker turn.
     if (title !== "Team transcript") assert.doesNotMatch(text, /^(?!TODO)[A-Z][\w ]{1,30}:/m, title);
     assert.ok(isExample("\n" + text + "\n"));
     assert.ok(!isExample(text + "\nAlso call Sam."));
   }
   assert.equal(new Set(samples.map(sample => sample.title)).size, 5);
-  // A stray word such as "design" would offer a folder that has nothing to do with the note.
+  // Topic words such as "design" must not suggest an unrelated project.
   const { projects } = exampleData(reference);
   assert.deepEqual(samples.filter(({ text }) => projectSuggestion(text, undefined, projects)?.existing).map(({ title }) => title), ["Design review"]);
 });

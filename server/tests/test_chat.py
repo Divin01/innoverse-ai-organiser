@@ -1,4 +1,4 @@
-"""Synthetic chat, no provider credentials or personal transcript required."""
+"""Rule-based analysis of a synthetic group chat."""
 
 from ..mira.extraction import Action, Extraction, NoteInput, project_name, verified
 from ..mira.extractive import fallback

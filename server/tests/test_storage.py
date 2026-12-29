@@ -1,4 +1,4 @@
-"""Saved work, checked against a loopback Firestore emulator."""
+"""Saved workspaces, tested with the local Firestore emulator."""
 
 import asyncio
 import base64
@@ -44,7 +44,7 @@ PROJECT = {"id": "design", "name": "Design", "colour": "violet"}
 
 
 def save(revision: int, name="Alex Gray", removed=None, order=None, **rows) -> Save:
-    """What the browser sends: the changed rows, and the order of everything."""
+    """Build the request that the browser sends: changed rows and the complete order."""
     order = order or {
         kind: [row["id"] for row in value] for kind, value in rows.items()
     }
@@ -114,7 +114,7 @@ def test_each_record_is_a_readable_document():
         assert await guest.read() == {"revision": 0, "data": None}
         first = save(0, projects=[PROJECT], notes=[NOTE], tasks=[TASK])
         assert await guest.save(first) == {"revision": 1}
-        # The same save again, because its answer was lost, changes nothing.
+        # Repeating the same save has no effect.
         assert await guest.save(first) == {"revision": 1}
 
         home = db.collection("guests").document(guest.id)
@@ -133,7 +133,7 @@ def test_each_record_is_a_readable_document():
             "name": "Alex Gray", "dark": False, "projects": [PROJECT], "notes": [NOTE], "tasks": [TASK],
         }  # fmt: skip
 
-        # Only the edited task travels. A new one goes on top and an emptied field is gone.
+        # A save contains changed records only. New ones come first, cleared fields are deleted.
         done = {**TASK, "completed": "2026-12-29", "completedTime": "08:00"}
         del done["time"]
         extra = {**TASK, "id": "extra", "title": "Send the recap"}
@@ -174,13 +174,13 @@ def test_an_outdated_save_is_refused():
         await refused(guest.save(drop(1)))
         assert (await guest.read())["revision"] == 2
         await guest.save(drop(2))
-        # Another tab removed the profile. This one can't bring half of it back.
+        # An outdated save can't restore a deleted profile.
         await refused(guest.save(save(2, tasks=[TASK])))
 
     with_emulator(exercise)
 
 
-def test_profiles_are_listed_and_kept_apart():
+def test_profiles_are_listed_and_separated():
     async def exercise(db):
         secret, a, b = secrets.token_hex(32), secrets.token_hex(16), secrets.token_hex(16)  # fmt: skip
         primary, alex, jamie = (GuestStorage(db, secret, key) for key in ("", a, b))
@@ -194,10 +194,10 @@ def test_profiles_are_listed_and_kept_apart():
         assert (await stranger.read())["data"] is None
         assert (await alex.read())["data"]["notes"] == [NOTE]
         assert (await jamie.read())["data"]["notes"] == []
-        # The guest document says which profile is open now.
+        # The guest document contains the active profile.
         about = (await primary.guest.get()).to_dict()
         assert (about["active"], about["name"]) == (b, "Jamie Green")
-        # Saving another profile in the background doesn't open it.
+        # Saving a profile in the background doesn't activate it.
         quiet = GuestStorage(db, secret, a, active=False)
         now = (await quiet.read())["revision"]
         await quiet.save(save(now, notes=[NOTE]))
@@ -205,7 +205,7 @@ def test_profiles_are_listed_and_kept_apart():
         await primary.guest.delete()
         await alex.save(drop(2))
         assert [row["id"] for row in await primary.profiles()] == [b]
-        # Nothing is said to be open once the saved copy of that profile is gone.
+        # No profile is active after the active one was deleted.
         assert (await primary.guest.get()).to_dict()["active"] == ""
         await jamie.save(drop(1))
         await primary.save(drop(1))
@@ -214,17 +214,17 @@ def test_profiles_are_listed_and_kept_apart():
     with_emulator(exercise)
 
 
-def test_edits_made_in_the_firebase_console_are_read():
+def test_incomplete_and_invalid_records_are_handled():
     async def exercise(db):
         guest = GuestStorage(db, secrets.token_hex(32))
         await guest.save(save(0, tasks=[TASK]))
         tasks = guest.profile.collection("tasks")
-        await tasks.document("typed").set({"title": "Added in the console"})
+        await tasks.document("typed").set({"title": "Only a title"})
         await tasks.document("broken").set({"title": "Wrong date", "date": 5})
         saved = (await guest.read())["data"]["tasks"]
         assert [task["id"] for task in saved] == ["typed", "room"]
         assert saved[0]["owner"] == "" and saved[0]["pinned"] is False
-        # The browser can remove what it never saved itself, and a full removal finds the rest.
+        # Deleting a profile also deletes records that are missing in the stored order.
         await guest.save(save(1, removed={"tasks": ["typed"]}, order={"tasks": ["room"]}))  # fmt: skip
         assert [row.id for row in await tasks.get()] == ["broken", "room"]
         await guest.save(drop(2))
@@ -245,7 +245,7 @@ def test_a_large_workspace_fits():
     with_emulator(exercise)
 
 
-def test_an_older_encrypted_copy_moves_to_the_new_layout():
+def test_the_previous_layout_is_migrated():
     async def exercise(db):
         secret, key = secrets.token_hex(32), secrets.token_hex(16)
 

@@ -4,7 +4,7 @@ import type { Data, Editor, Note, Project, Screen, Task, View } from "@/lib/orga
 import type { Review } from "@/lib/analysis";
 
 export type NoteReference = { date: string; time: string };
-/** The note box: its words, the name on the card and the day someone chose for them. */
+/** Content of the composer: text, attachment name and selected date. */
 export type NoteBox = { draft: string; attachment: string; reference?: NoteReference };
 
 export type Profile = { id: string; name: string };
@@ -41,9 +41,9 @@ type WorkspaceState = {
   addStarter: () => void;
   draft: string;
   setDraft: (value: string) => void;
-  /** Puts another note in the box in place of the one that is there. */
+  /** Replace the content of the composer. */
   replaceDraft: (next: NoteBox) => void;
-  /** Opens a finished draft and empties the box it came from. */
+  /** Open a draft for review and clear the composer. */
   showReview: (review: Review) => void;
   discard: (review: Review) => void;
   reference?: NoteReference;

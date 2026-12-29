@@ -1,4 +1,4 @@
-"""Render a single note in memory. Only literal text reaches the PDF layout."""
+"""Render a note as a PDF document in memory."""
 
 from datetime import date
 from io import BytesIO
@@ -58,8 +58,7 @@ class Document(Schema):
 
 
 def literal(value):
-    # ReportLab parses paragraph markup. Escape it, and name symbols outside
-    # the bundled typeface rather than printing missing-glyph boxes.
+    # Characters that the bundled font doesn't contain are replaced with their names.
     text = "".join(
         c if ord(c) in GLYPHS else "[" + name(c, "symbol").lower() + "]"
         for c in normalize("NFC", " ".join(value.split()))
@@ -200,7 +199,7 @@ def render(note: Document) -> bytes:
         story.append(row)
     if note.original:
         source = [line(s, 10, MUTED) for s in note.original.splitlines() if s.strip()]
-        # Move the whole section if it would leave only the end on a fresh page.
+        # Start a new page if the beginning of the section doesn't fit on the current one.
         height = 42
         for paragraph in source:
             height += paragraph.wrap(BODY, HEIGHT)[1] + 4

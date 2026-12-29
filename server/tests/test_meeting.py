@@ -1,4 +1,4 @@
-"""Held-out, synthetic multi-speaker cases. No recordings or customer text."""
+"""Owners and deadlines in synthetic conversations with several speakers."""
 
 from ..mira.extraction import (
     Action,
@@ -51,7 +51,7 @@ def test_unidentified_speaker_stays_unassigned():
     assert t["timestamp"] == "01:02"
 
 
-def test_dont_resolve_duplicate_names_or_group_goals():
+def test_duplicate_names_and_group_goals_have_no_owner():
     text = "Sam Li: Morning.\nSam Potts: Hello.\nUma Grey: Sam will post the article. We need to contact five reviewers."
     assert not action(text, "Sam will post the article.", owner="Sam")["owner"]
     assert not action(text, "We need to contact five reviewers.", owner="Uma Grey")[

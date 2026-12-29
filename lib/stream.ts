@@ -1,4 +1,4 @@
-/** Read newline-delimited JSON as it arrives. Ends with an error if the stream stops early. */
+/** Read newline-delimited JSON from a stream. Throws if it ends while the caller is still reading. */
 export async function* events(body: ReadableStream<Uint8Array<ArrayBuffer>>): AsyncGenerator<unknown> {
   const reader = body.pipeThrough(new TextDecoderStream()).getReader();
   let buffer = "";

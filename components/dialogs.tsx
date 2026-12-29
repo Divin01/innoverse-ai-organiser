@@ -170,7 +170,7 @@ export function WorkspaceDialog({ editor }: { editor: Exclude<Editor, { kind: "o
       <Dialog.Overlay className="scrim"/>
       <Dialog.Content aria-describedby={undefined} className={"dialog " + editor.kind}
         onInteractOutside={e => {
-          // A click beside a draft is easily made, and its note is no longer in the box.
+          // Prevent an outside click from discarding an unsaved draft.
           if (editor.kind === "review" || (e.target as Element).closest("[data-sonner-toast]")) e.preventDefault();
         }}>
         <div className="dialog-title">

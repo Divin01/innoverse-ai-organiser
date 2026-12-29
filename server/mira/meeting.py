@@ -1,4 +1,4 @@
-"""Locate exact source turns before attributing an action to a participant."""
+"""Split transcripts into speaker turns and attribute actions to participants."""
 
 import re
 from dataclasses import dataclass
@@ -98,7 +98,7 @@ OPEN_REQUEST = re.compile(
     re.IGNORECASE,
 )
 COLLECTIVE = re.compile(GROUP, re.IGNORECASE)
-# Name patterns preserve case. Only the surrounding language is case-insensitive.
+# Names are case-sensitive. Only the surrounding words ignore case.
 ASSIGNMENTS = [
     re.compile(
         rf"(?i:\b(?:asked|assigned to|delegated to|owner:|assigned:)\s+)(?P<actor>{NAME})(?=\s+to\b|[.,;:\n]|$)"
@@ -198,7 +198,7 @@ def actor_in(phrase: str) -> str:
 def attribute(
     text: str, quote: str, owner: str, turns: list[Turn]
 ) -> tuple[str, Turn | None, bool]:
-    """Use full names from a unique speaker heading. Never inherit the previous speaker."""
+    """Return the owner of a quoted action, its turn and whether the owner is unclear."""
     turn = locate(text, quote, turns)
     phrase = quote
     if turn:
@@ -207,12 +207,11 @@ def attribute(
         ].strip()
     explicit = actor_in(phrase)
     first = SPEECH.search(phrase)
-    # A request for an unspecified volunteer isn't the speaker volunteering.
+    # An open request to the group doesn't make the speaker the owner.
     if OPEN_REQUEST.search(phrase) and not first and not explicit:
         return "", turn, False
     if not first and turn and not explicit:
-        # A clipped continuation such as "and email the team" may share
-        # the actor of the same sentence, never an earlier speaker turn.
+        # A continuation such as "and email the team" shares the actor of its sentence.
         prefix = text[turn.body : text.index(quote)]
         same_sentence = re.split(r"[.!?\n]", prefix)[-1]
         first_lead = SPEECH.search(same_sentence)
@@ -233,8 +232,7 @@ def attribute(
             r"(?i)\b(?:he|she|they) said\b", phrase[: first.start()]
         ):
             return "", turn, True
-        # The exact speaker heading is additional evidence, even if the quoted
-        # sentence starts far into this turn. Don't borrow a name from a recipient.
+        # "I" refers to the speaker of the turn, not to a recipient in the sentence.
         return (
             turn.speaker,
             turn,
@@ -256,7 +254,7 @@ def attribute(
         return "", turn, bool(owner or turns)
     if not owner or unnamed(owner) or owner.casefold() in NON_NAMES:
         return "", turn, bool(owner or re.match(r"(?i)^(he|she|they)\b", phrase))
-    # Match a unique first name back to an actual participant, never a substring.
+    # Match a first name to a participant as a whole word.
     alias = owner.split()[0] if any(t.speaker == owner for t in turns) else owner
     match = re.search(rf"(?<!\w){re.escape(alias)}(?!\w)", phrase, re.IGNORECASE)
     if (
@@ -278,7 +276,7 @@ def attribute(
 
 
 def candidates(text: str, turns: list[Turn]):
-    """Yield extractive candidates, retaining offsets and excluding filler and side talk."""
+    """Yield sentences that may contain an action, with and without filler words."""
     pieces = [text[t.body : t.end] for t in turns] if turns else [text]
     if turns and turns[0].start:
         pieces.insert(0, text[: turns[0].start])
@@ -324,7 +322,7 @@ CHANGE = re.compile(
     r"(?i)\b(no rush|take (?:all )?your time|not confirmed|haven['’]t confirmed|deadline (?:has )?changed|new deadline|instead of|moved to|"
     r"postpon\w+|push(?:ed)? .{0,80}(?:back|out) to|as soon as possible|can we .+ before|not due|deadline is unclear)\b"
 )
-# Words shared by unrelated tasks. "Friday" or "have" never identifies a topic.
+# Common words that don't identify the topic of a task.
 COMMON = set(VERBS.split("|")) | set(
     re.findall(
         r"\w+",
@@ -342,10 +340,9 @@ def topic(text: str) -> set[str]:
 
 
 def later_change(text: str, quote: str, titles: list[str], index: int) -> str:
-    """Return a later passage that moves this task's deadline, and only this task's.
+    """Return a later passage that changes the deadline of this task.
 
-    One change of plan belongs to the task it describes best. Matching on any shared
-    word let a moved runbook erase the deadlines of every other task in the meeting.
+    A change applies only to the task that shares the most topic words with the passage.
     """
     terms = [topic(title) for title in titles]
     end = text.find(quote) + len(quote)
@@ -367,7 +364,7 @@ FLEXIBLE = str.maketrans(
 
 
 def exact(text: str, quote: str) -> str:
-    """Return the source's own characters for a quote whose punctuation was normalised."""
+    """Find a quote in the text, even if its punctuation or spacing was normalised."""
     if quote in text:
         return quote
     words = [

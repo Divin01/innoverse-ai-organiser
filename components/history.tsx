@@ -7,7 +7,7 @@ import { Empty, IconButton } from "./ui";
 
 type Listed = { chats: Chat[]; more: boolean };
 
-/** Every conversation of this profile, to look back at, continue or delete. */
+/** List the past chats of a profile to open or delete them. */
 export function PastChats({ current, list, open, remove }: {
   current?: string; list: (before?: string) => Promise<Listed>; open: (id: string) => Promise<void>; remove: (id?: string) => Promise<void>;
 }) {
@@ -15,7 +15,7 @@ export function PastChats({ current, list, open, remove }: {
   const load = useEffectEvent(list);
   const [found, setFound] = useState<Listed | "failed" | null>(null);
   const [attempt, setAttempt] = useState(0);
-  // A deletion waits here for its second click: the name of a chat, or "all".
+  // The chat whose deletion has to be confirmed, or "all".
   const [asking, ask] = useState("");
   const [busy, setBusy] = useState("");
   const [problem, setProblem] = useState("");
@@ -26,7 +26,7 @@ export function PastChats({ current, list, open, remove }: {
     return () => { active = false; };
   }, [attempt]);
 
-  /** One thing at a time. If it fails, the list stays as it is and says so. */
+  /** Run an action and show a message if it fails. */
   async function run(name: string, work: () => Promise<void>, failure: string) {
     setBusy(name);
     setProblem("");

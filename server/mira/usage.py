@@ -1,4 +1,4 @@
-"""Count the tokens behind every request. Only numbers are logged, never a word of a note."""
+"""Log token usage per model call and per request. Note content is never logged."""
 
 import logging
 from contextlib import contextmanager
@@ -13,8 +13,8 @@ FIELDS = {
     "output": "total_output_tokens",
     "thinking": "total_thought_tokens",
 }
-# Since this process started.
-totals = {"requests": 0, "calls": 0, "cost": 0.0, **dict.fromkeys(FIELDS, 0)}
+# Totals since the process started.
+totals = {"requests": 0, "calls": 0, **dict.fromkeys(FIELDS, 0)}
 
 
 @dataclass
@@ -32,23 +32,17 @@ def tokens(usage) -> dict[str, int]:
     return {name: getattr(usage, key, None) or 0 for name, key in FIELDS.items()}
 
 
-def price(usage) -> float:
-    """What the provider says it charged. Google does not say."""
-    return getattr(usage, "cost", None) or 0.0
-
-
 def written(count: dict[str, int]) -> str:
-    """Cached tokens are part of the input and cost a fraction of the rest."""
+    """Format token counts for the log. Cached tokens are part of the input."""
     return (
         f"{count['input']:,} in ({count['cached']:,} cached), "
         f"{count['output']:,} out, {count['thinking']:,} thinking"
-        + (f", ${count['cost']:.4f}" if count["cost"] else "")
     )
 
 
 @contextmanager
 def measured(model: str):
-    """Wrap one model call. Set usage on the result once the provider reports it."""
+    """Log one model call. The caller sets `usage` when the provider reports it."""
     call = Call(model)
     try:
         yield call
@@ -56,7 +50,7 @@ def measured(model: str):
         call.problem = type(exc).__name__
         raise
     finally:
-        count = {**tokens(call.usage), "cost": price(call.usage)}
+        count = tokens(call.usage)
         calls = current.get()
         if calls is not None:
             calls.append(count)
@@ -71,15 +65,15 @@ def measured(model: str):
 
 @contextmanager
 def request(name: str):
-    """Add up every call that one request from the browser needed."""
+    """Log the total of all model calls within one request."""
     calls: list[dict] = []
-    # Each request runs in its own task, so nothing has to be put back afterwards.
+    # Each request runs in its own task, so the context needs no reset.
     current.set(calls)
     try:
         yield calls
     finally:
         if calls:
-            total = {key: sum(c[key] for c in calls) for key in (*FIELDS, "cost")}
+            total = {key: sum(c[key] for c in calls) for key in FIELDS}
             for key, value in {"requests": 1, "calls": len(calls), **total}.items():
                 totals[key] += value
             LOG.info(
@@ -94,7 +88,7 @@ def request(name: str):
 
 
 def show() -> None:
-    """Make the lines visible next to the server's own log."""
+    """Print the usage lines next to the server log."""
     LOG.setLevel(logging.INFO)
     if not LOG.handlers and not logging.getLogger().handlers:
         handler = logging.StreamHandler()

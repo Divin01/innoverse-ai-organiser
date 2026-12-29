@@ -1,3 +1,5 @@
+"""HTTP routes for note analysis, Ask Mira, exports and saved workspaces."""
+
 import asyncio
 import logging
 import os
@@ -85,7 +87,7 @@ async def health():
     relay = app.state.client
     return {
         "service": "mira-agent",
-        # A route rests after a failure, so this says whether a model can answer right now.
+        # Routes are paused after a failure, so this shows whether a model is available now.
         "cloudAnalysis": bool(relay) and any(r.ready for r in relay.routes),
         "models": {r.name: r.ready for r in relay.routes} if relay else {},
         "extractiveAnalysis": True,
@@ -99,7 +101,7 @@ def export_note(note: Document):
 
 
 def limit_analysis():
-    # Per-process backstop for this public, sign-in-free workflow.
+    # Rate limit per process for the public routes.
     recent = app.state.requests
     now = monotonic()
     while recent and recent[0] <= now - 60:
@@ -141,7 +143,7 @@ async def organise(note: NoteInput, request: Request):
 
 @app.post("/organise/resume")
 async def resume_organise(reply: Reply, request: Request):
-    """Continue a paused analysis with the human's answers."""
+    """Continue an analysis with the reviewer's answers."""
     if any(answer.task >= len(reply.state.draft.tasks) for answer in reply.answers):
         raise HTTPException(422)
     limit_analysis()
@@ -170,7 +172,7 @@ Storage = Annotated[GuestStorage | None, Depends(saved_work)]
 
 @asynccontextmanager
 async def firestore():
-    """Ten seconds to answer. The log gets the kind of failure, never a word of a note."""
+    """Limit database calls to ten seconds. Only the type of a failure is logged."""
     try:
         async with asyncio.timeout(10):
             yield

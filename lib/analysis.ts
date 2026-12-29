@@ -15,7 +15,7 @@ const question = z.object({
   question: z.string().min(1).max(240), why: z.string().max(400),
   options: z.array(z.string().max(80)).max(4),
 });
-// How Mira worked out the day. With options, only the reader can say which one it was.
+// How the meeting day was determined. `options` lists the possible days if it is still open.
 const meeting = z.object({
   why: z.string().max(700), options: z.array(day).max(4).optional(), decides: z.string().max(200).optional(),
 });
@@ -23,7 +23,7 @@ const item = z.object({
   ask: z.array(question).max(3).default([]),
   why: z.string().max(400).optional(),
   title: z.string().trim().min(1).max(300),
-  // Empty when Mira could not quote the exact words. The check then says so.
+  // Empty if the exact words could not be quoted. `check` then contains a hint.
   excerpt: z.string().max(900),
   speaker: z.string().max(80).optional(), timestamp: z.string().max(12).optional(),
   owner: z.string().max(80),
@@ -43,7 +43,7 @@ const result = z.object({
   insights: z.array(z.object({ kind: z.enum(["Decision", "Priority", "Risk", "Open question"]),
     text: z.string().min(1).max(300), excerpt: z.string().min(1).max(400) })).max(6).optional(),
   highlights: z.array(z.string().min(1).max(220)).max(3).default([]),
-  // Returned untouched with the answers. The server keeps nothing between requests.
+  // Sent back unchanged with the answers, because the server is stateless.
   state: z.unknown().optional(),
 });
 const event = z.discriminatedUnion("type", [
@@ -68,8 +68,10 @@ export type Details = {
 };
 export type Questions = z.infer<typeof clarification> | Details;
 
-/** The human's side of the conversation. A new `date` corrects the day of the meeting.
- * `fallback` keeps the answers if the model can't be reached. */
+/**
+ * The reviewer's answers. A different `date` corrects the day of the meeting.
+ * `fallback` is the draft with the answers applied, used if no model can be reached.
+ */
 export type Reply = {
   state: unknown; round: number; date: string; time?: string; fallback: Review;
   answers: { task: number; field: "owner" | "deadline" | "detail"; question: string; answer: string }[];
@@ -97,31 +99,6 @@ function review(request: RequestDraft, draft: z.infer<typeof result>, round: num
     day: why, unchecked: draft.unchecked, state: draft.state, round };
   if (!draft.state || (!fields.length && !options)) return ready;
   return { type: "details", review: ready, people: draft.people, fields, state: draft.state, round, ...(why && options && { day: { why, options, decides } }) };
-}
-
-// The last finished reading, in memory only. Organising the same note again would otherwise pay for
-// the same answer twice.
-let latest: { key: string; next: Review | Details } | undefined;
-const keyOf = ({ text, date, time, reference, projectId }: RequestDraft) =>
-  JSON.stringify([text, date, reference === "auto" ? "" : time, reference, projectId]);
-const draftOf = (next: Review | Details) => "kind" in next ? next : next.review;
-
-export function remember(request: RequestDraft, next?: Review | Questions) {
-  latest = undefined;
-  if (!next || "type" in next && next.type === "clarify") return;
-  const { source, unchecked } = draftOf(next);
-  // A draft the model couldn't finish deserves another try.
-  if (source === "Mira" && !unchecked) latest = { key: keyOf(request), next };
-}
-
-/** The same note again, unchanged. Once saved, it is read afresh. */
-export function recall(request: RequestDraft, notes: Note[]): Review | Details | undefined {
-  if (request.reply || latest?.key !== keyOf(request)) return;
-  const { next } = latest;
-  const draft = draftOf(next);
-  if (notes.some(n => n.id === draft.note.id)) return;
-  const review = { ...draft, fromHome: request.fromHome };
-  return "kind" in next ? review : { ...next, review };
 }
 
 export async function analyse(request: RequestDraft, signal: AbortSignal, onProgress: (value: Progress) => void, reply?: Reply): Promise<Review | Questions> {

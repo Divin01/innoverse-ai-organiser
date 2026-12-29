@@ -15,7 +15,7 @@ export function Clarification({ prompt, request, resume, reply, finish }: {
   finish: (review: Review) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  // Start from the day Mira finds likeliest, never from the day the note was pasted.
+  // Preselect the most likely meeting day.
   const [date, choose] = useState(prompt.type === "clarify" ? prompt.dates[0] || request.date : prompt.review.note.date);
   const [answers, setAnswers] = useState<Record<number, string>>({});
   useEffect(() => { heading.current?.focus(); }, []);
@@ -26,7 +26,7 @@ export function Clarification({ prompt, request, resume, reply, finish }: {
 
   function submit() {
     if (pickingDate) return resume(date);
-    // The answers go back to Mira, which works out what else they change.
+    // Answers are sent to the model. Without changes, the draft opens directly.
     if (changed) reply(answerQuestions(prompt, answers, date));
     else finish(prompt.review);
   }

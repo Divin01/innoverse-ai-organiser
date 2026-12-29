@@ -1,10 +1,10 @@
-"""Past conversations with Mira, kept in Firestore under the profile they belong to.
+"""Past chats with Mira, stored in Firestore under their profile.
 
-chats/{chat}              title and times, all that the list needs
-  messages/{message}      what was asked, answered, planned and confirmed
+chats/{chat}              title and times for the list of chats
+  messages/{message}      question, answer, plan and outcome
 
-A name is the UTC moment it was made, such as 20261228-140511123-3fa4b2, so the messages of a
-chat come back in the order they were asked. A save lands completely or not at all.
+Ids start with the UTC time of their creation, such as 20261228-140511123-3fa4b2, so messages are
+returned in order. Each save is atomic.
 """
 
 from datetime import datetime
@@ -22,7 +22,7 @@ Key = Annotated[str, Field(pattern=r"^\d{8}-\d{9}-[0-9a-f]{6}$")]
 
 
 class Source(BaseModel):
-    """A record the answer rests on. Its title stays readable after the record is gone."""
+    """A record that an answer refers to. The title is stored in case the record is deleted."""
 
     kind: Literal["task", "note"]
     id: str = Field(max_length=80)
@@ -35,7 +35,7 @@ class File(BaseModel):
 
 
 class Step(BaseModel):
-    """One line of a plan, in the words the person confirmed or dismissed."""
+    """One step of a plan as it was displayed."""
 
     kind: Literal["add", "edit", "delete"]
     label: Annotated[str, clip(60)]
@@ -44,7 +44,7 @@ class Step(BaseModel):
 
 
 class Message(BaseModel):
-    """One question with its answer and what became of the plan."""
+    """One question with its answer and the outcome of its plan."""
 
     at: AwareDatetime
     page: Annotated[str, clip(160)] = ""
@@ -53,7 +53,7 @@ class Message(BaseModel):
     status: Literal[
         "", "waiting", "applied", "dismissed", "undone", "stale", "replaced"
     ] = ""
-    # Answered without the AI model.
+    # Whether the answer was created without a model.
     local: bool = False
     items: Annotated[list[Source], clip(8)] = []
     changes: Annotated[list[Step], clip(500)] = []
@@ -71,7 +71,7 @@ class Listed(Chat):
 
 
 class Conversation(Chat):
-    """What one save adds to a chat: only the messages that are new or have changed."""
+    """One save of a chat, with its new and changed messages."""
 
     model_config = ConfigDict(extra="forbid")
     messages: dict[Key, Message] = Field(min_length=1, max_length=200)
@@ -82,11 +82,11 @@ class Chats:
         self.db, self.chats = storage.db, storage.chats
 
     async def recent(self, before: datetime | None = None) -> dict:
-        """The chats that were used last, or last before a given moment."""
+        """Return one page of chats, most recently used first."""
         query = self.chats.order_by("updated", direction=firestore.Query.DESCENDING)
         if before:
             query = query.start_after({"updated": before})
-        # One more than a page tells that there are others.
+        # One extra row shows whether there is another page.
         rows = await query.limit(PAGE + 1).get(timeout=6)
         found = [readable(Listed, row, "chats") for row in rows[:PAGE]]
         return {"chats": [chat for chat in found if chat], "more": len(rows) > PAGE}
@@ -110,13 +110,13 @@ class Chats:
         return {"saved": len(change.messages)}
 
     async def delete(self, chat: str = "") -> dict:
-        """One chat, or every chat of this profile, together with what was said in it."""
+        """Delete one chat or all chats of the profile, including their messages."""
         batch, below = self.db.batch(), self.chats.recursive()
         if chat:
             head = self.chats.document(chat)
             batch.delete(head)
             below = head.collection("messages")
-        # Without fields only the names come back, so no conversation has to travel.
+        # An empty selection returns the references without the contents.
         for row in await below.select([]).get(timeout=6):
             batch.delete(row.reference)
         await batch.commit(timeout=6)

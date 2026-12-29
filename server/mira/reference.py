@@ -1,4 +1,4 @@
-"""Find the meeting date by rule, for when the model is not there to read the note."""
+"""Determine the date of a meeting by rule if no model is available."""
 
 import re
 from datetime import date, timedelta
@@ -22,7 +22,7 @@ RELATIVE = re.compile(
 
 
 def heading_dates(note: NoteInput) -> list[str]:
-    """Look for metadata, never for milestones in the discussion or recording offsets."""
+    """Find dates in headings and metadata. Dates in the discussion are ignored."""
     days = []
     for line in note.text.splitlines()[:5]:
         line = line.strip(" \t#*")
@@ -65,9 +65,9 @@ def long_day(day: date) -> str:
 
 
 def meeting_window(note: NoteInput) -> tuple[date, date, re.Match] | None:
-    """Work out when the conversation happened from what it says about dates.
+    """Return the period in which the meeting took place, derived from phrases with dates.
 
-    "Next week Friday, 15 January" can only be said in the week before.
+    For example, "next week Friday, 15 January" places the meeting in the week before.
     """
     window = None
     for match in TIED.finditer(note.text):
@@ -97,7 +97,7 @@ def meeting_window(note: NoteInput) -> tuple[date, date, re.Match] | None:
             "yesterday": (day + timedelta(days=1),) * 2,
         }[lead]
         if window and (first > window[1] or last < window[0]):
-            return None  # The note disagrees with itself, so it proves nothing.
+            return None  # The phrases contradict each other.
         if window:
             first, last = max(first, window[0]), min(last, window[1])
             match = window[2]
@@ -106,7 +106,7 @@ def meeting_window(note: NoteInput) -> tuple[date, date, re.Match] | None:
 
 
 def snippet(text: str, start: int, end: int) -> str:
-    """A short readable quote around a match, cut at word boundaries."""
+    """Return a short quote around a match, cut at word boundaries."""
     first = max(text.rfind("\n", 0, start) + 1, start - 58)
     last = text.find("\n", end)
     last = min(last if last >= 0 else len(text), end + 56)
@@ -134,7 +134,7 @@ def anchor(note: NoteInput) -> tuple[NoteInput, dict | None]:
         note.text[:130],
         re.IGNORECASE,
     )
-    # Mask absolute dates without moving offsets used for evidence display.
+    # Mask absolute dates without changing the offsets of the text.
     undated = re.sub(
         rf"\b(?:{WEEKDAY},? )?{DATED}\b",
         lambda m: " " * len(m[0]),

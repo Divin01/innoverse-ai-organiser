@@ -40,7 +40,7 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
     setReading(true);
     try {
       const text = await attachmentText(file);
-      // Two documents are read together, but an untouched example makes way for a real one.
+      // Files are combined with existing text, except for an unmodified example, which is replaced.
       const kept = isExample(draft) ? "" : draft;
       const value = [kept, text].filter(Boolean).join("\n\n");
       if (value.length > 50000) throw new RangeError("Combined notes exceed 50,000 characters.");
@@ -114,7 +114,7 @@ export function Composer({ expanded = false }: { expanded?: boolean }) {
       {!reading && <Options label="Try an example" trigger={<>Try an example <ChevronDown size={15}/></>} className="example-btn" align="start"
         items={[...samples].reverse().map(sample => ({ label: sample.title, icon: FileText, action() {
           replaceDraft({ draft: sample.text, attachment: sample.title, reference });
-          // Start reading at the top. On Home the example is a card, so there is no field to focus.
+          // Scroll to the beginning. On Home, the text is shown as a card without a field.
           requestAnimationFrame(() => {
             field.current?.focus();
             field.current?.setSelectionRange(0, 0);

@@ -18,7 +18,7 @@ test("the page and the assistant read the same records", () => {
   assert.equal(data.notes[0].id, "sync");
 });
 
-test("a plan applies in one go, undo restores the exact workspace and a later edit is never overwritten", () => {
+test("a plan is applied as a whole, undo restores the workspace and later edits are never overwritten", () => {
   const data = exampleData(today);
   const plan = makePlan(data, [
     { list: "projects", id: "club", kind: "add", fields: { id: "club", name: "Hiking club", colour: "mint" } },
@@ -42,7 +42,7 @@ test("a plan applies in one go, undo restores the exact workspace and a later ed
   assert.equal(applyPlan(before, plan), before);
 });
 
-test("a plan is refused when its project or note is gone, or the name was taken meanwhile", () => {
+test("a plan is refused if its project or note is missing or the name is already used", () => {
   const data = exampleData(today);
   const file = makePlan(data, [edit("tasks", "f", { projectId: "dev" })]);
   const gone = { ...data, projects: data.projects.filter(p => p.id !== "dev") };
@@ -54,7 +54,7 @@ test("a plan is refused when its project or note is gone, or the name was taken 
   assert.throws(() => makePlan(data, [{ list: "tasks", id: "a", kind: "add", fields: { title: "Again" } }]));
 });
 
-test("completion is stamped when the person confirms", () => {
+test("the completion time is set on confirmation", () => {
   const data = exampleData(today);
   const plan = stamp(makePlan(data, [edit("tasks", "a", { completed: today, completedTime: "10:00" }), edit("tasks", "d", { completed: "", completedTime: null })]), "2026-12-26", "08:15");
   const { tasks } = applyPlan(data, plan);
@@ -62,7 +62,7 @@ test("completion is stamped when the person confirms", () => {
   assert.deepEqual([tasks[3].completed, tasks[3].completedTime], ["", undefined]);
 });
 
-test("the plan reads in plain words and folds what merely follows", () => {
+test("a plan is described in plain words and groups dependent changes", () => {
   const data = exampleData(today);
   const plan = makePlan(data, [
     remove("projects", "dev"), edit("notes", "sprint", { projectId: "" }), edit("tasks", "b", { projectId: "" }), edit("tasks", "e", { projectId: "", owner: "" }),
@@ -86,7 +86,7 @@ test("the plan reads in plain words and folds what merely follows", () => {
   assert.ok(isDestructive(clear) && isEmpty(makePlan(data, [])));
 });
 
-test("a very large workspace is shortened instead of refused", () => {
+test("a large workspace is shortened to the size limit", () => {
   const data = exampleData(today);
   assert.equal(snapshot(data).notes[0].text, data.notes[0].text);
   const notes = Array.from({ length: 30 }, (_, i) => ({ ...data.notes[0], id: "n" + i, text: "é".repeat(40000) }));
@@ -95,7 +95,7 @@ test("a very large workspace is shortened instead of refused", () => {
   assert.ok(copy.notes.every(n => n.cut && n.text.length > 5000) && copy.tasks.length === 1);
 });
 
-test("replies are checked before anything is shown", async t => {
+test("replies are validated before they are shown", async t => {
   const reply = { type: "result", answer: "Ready.", items: [], choices: [], changes: [], command: null, show: null, files: [], organise: null, confirm: false, local: false };
   let lines = [];
   t.mock.method(globalThis, "fetch", async () => new Response(lines.map(l => JSON.stringify(l) + "\n").join("")));
@@ -115,7 +115,7 @@ test("replies are checked before anything is shown", async t => {
   await assert.rejects(ask, /interrupted/);
 });
 
-test("project headers create one folder on save, including all tasks, and aliases reuse it", () => {
+test("a labelled project is created once on save with all tasks, and aliases reuse it", () => {
   const data = exampleData(today);
   const hint = projectSuggestion("WhatsApp Group: Project Cedar — Ops\nHi!", undefined, data.projects);
   assert.equal(hint.identified, true);

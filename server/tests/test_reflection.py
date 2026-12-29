@@ -1,11 +1,8 @@
-"""The model decides, doubts itself and asks last. Scripted model, no credentials.
+"""Rereads, questions and answers, tested with a scripted model and two synthetic transcripts.
 
-The Oryx transcript is the meeting whose export lost three deadlines and one owner. The
-model had found them all. Python rules erased them afterwards, so these tests fail if
-anything but the model or the human changes a decision again.
-
-The Khanya transcript fits two days equally well and names a "Tuesday, 14 January" that does
-not exist. Mira once picked a day without a word. Both now have to reach the human.
+oryx.txt contains changed deadlines and no meeting date. The decisions of the model must reach the
+review unchanged. khanya.txt fits two meeting days equally well and contains the invalid date
+"Tuesday, 14 January". Both have to lead to a question.
 """
 
 import asyncio
@@ -145,7 +142,7 @@ def edit(index, replacement):
 
 
 class Model:
-    """Replays scripted turns and records what it was asked."""
+    """Returns scripted answers and records the requests."""
 
     def __init__(self, *turns):
         self.turns = list(turns)
@@ -196,11 +193,11 @@ def test_every_decision_reaches_the_reviewer_unchanged():
         ("two days before the farewell", "2027-01-20", None),
         ("COB Thurs", "2027-01-07", "17:00"),
         ("7/1", "2027-01-07", None),
-        # Even where simple counting disagrees, the model's reading stands.
+        # The model's decision is kept even if the calendar count differs.
         ("by Friday", "2027-01-15", None),
     ],
 )
-def test_wording_no_rule_understands_is_the_models_call(due, date, time):
+def test_the_model_resolves_unusual_wording(due, date, time):
     quote = f"I'll print the banner {due}."
     print_it = task("Print the banner", "Bo", due, date, quote, time=time)
     note = meeting(f"Ana: Morning.\nBo: {quote}")
@@ -212,7 +209,7 @@ def test_wording_no_rule_understands_is_the_models_call(due, date, time):
     assert bool(events[-1]["draft"]["tasks"][0]["check"]) == differs
 
 
-def test_a_null_deadline_is_not_filled_back_in():
+def test_a_missing_deadline_stays_empty():
     text = "Ana: Hi.\nBo: I'll make the poster by tonight.\nAna: No rush on the poster."
     poster = task(
         "Make the poster", "Bo", None, None, "I'll make the poster by tonight."
@@ -238,15 +235,15 @@ def test_it_rereads_until_nothing_changes():
     assert model.requests[1]["draft"][0]["date"] == "2027-01-06"
     assert model.requests[2]["draft"][0]["date"] == "2027-01-08"
     assert outcome(events) == [("Devin", "2027-01-08", None)]
-    # Key points are written once. Another reread only returns what still has to change.
+    # Only the first reread returns key points.
     assert ["insights" in fields for fields in model.schemas] == [False, True, False]
-    # Rewording alone is not a change of mind, so it costs no third call.
+    # A reworded title is not a changed decision, so there is no third call.
     same = Model(draft(RUNBOOK), edit(0, {**RUNBOOK, "title": "Finish the runbook"}))
     assert outcome(organise(same, meeting())) == [("Devin", "2027-01-08", None)]
     assert len(same.requests) == 2
 
 
-def test_a_new_question_is_reread_before_a_human_sees_it():
+def test_a_new_question_is_checked_before_it_is_asked():
     unsure = {**RUNBOOK, "ask": {**ASK, "question": "Wednesday or Friday?"}}
     model = Model(draft(RUNBOOK), edit(0, unsure), edit(0, RUNBOOK), NOTHING)
     events = organise(model, meeting())
@@ -254,7 +251,7 @@ def test_a_new_question_is_reread_before_a_human_sees_it():
     assert "ask" not in events[-1]["draft"]["tasks"][0]
 
 
-def test_it_works_out_the_meeting_day_and_doubts_it_too():
+def test_the_meeting_day_is_determined_and_checked():
     monday = {**TUESDAY, "date": "2027-01-04", "why": "Work ended over the weekend."}
     early = {**FOUND[2], "date": "2027-01-05"}
     model = Model(
@@ -270,10 +267,10 @@ def test_it_works_out_the_meeting_day_and_doubts_it_too():
     assert outcome(events) == [("Kabelo", "2027-01-06", "10:29")]
 
 
-def test_a_day_that_contradicts_its_own_clues_is_worked_out_again():
+def test_a_meeting_day_that_contradicts_its_clues_is_checked_again():
     both = ["2027-01-05", "2027-01-06"]
     clues = [{**TUESDAY["clues"][0], "days": both}, *TUESDAY["clues"]]
-    # The clues leave one day. The answer keeps two, also on the first reread.
+    # The clues allow one day, but the answer and the first reread keep two.
     torn = {**TUESDAY, "clues": clues, "options": both[1:], "known": False}
     model = Model(
         draft(*FOUND, meeting_day=torn),
@@ -289,7 +286,7 @@ def test_a_day_that_contradicts_its_own_clues_is_worked_out_again():
     assert "options" not in events[-1]["draft"]["meeting"]
 
 
-def test_the_next_reread_is_told_what_the_last_one_dropped():
+def test_removed_tasks_are_reported_to_the_next_reread():
     model = Model(draft(*FOUND), edit(0, None), {**NOTHING, "missed": [FOUND[0]]}, NOTHING)  # fmt: skip
     events = organise(model, meeting())
     told = [p["problem"] for p in model.requests[2]["things_to_check"]]
@@ -297,7 +294,7 @@ def test_the_next_reread_is_told_what_the_last_one_dropped():
     assert sorted(outcome(events)) == sorted(DECIDED)
 
 
-def test_a_long_title_is_shortened_and_not_thrown_away():
+def test_a_long_title_is_shortened():
     events = organise(Model({**draft(*FOUND), "title": "Kickoff " * 40}, NOTHING), meeting())  # fmt: skip
     assert len(events[-1]["draft"]["title"]) <= 120 and outcome(events) == DECIDED
     assert not any(e["type"] == "retry" for e in events)
@@ -325,12 +322,12 @@ def test_a_missing_summary_is_written_by_the_reread_or_taken_from_the_key_points
     told = [p["problem"] for p in model.requests[1]["things_to_check"]]
     assert any("summary is empty" in problem for problem in told)
     assert events[-1]["draft"]["summary"] == "Devin has until Friday."
-    # The readers' progress never shows an empty one either.
+    # Progress events don't contain an empty summary either.
     assert not any(e.get("summary") == "null" for e in events)
     point = {"kind": "Decision", "text": "The runbook moved to Friday.", "excerpt": AGREED}  # fmt: skip
     events = organise(Model(blank, {**NOTHING, "insights": [point]}), meeting())
     assert events[-1]["draft"]["summary"] == "The runbook moved to Friday."
-    # A failed reread leaves nothing but the title. No answer is thrown away for this.
+    # If the reread fails as well, the title is used. The answer is not rejected.
     events = organise(Model(blank, ValueError("offline")), meeting())
     assert events[-1]["draft"]["summary"] == "Kickoff"
     assert not any(e["type"] == "retry" for e in events)
@@ -345,21 +342,21 @@ def test_a_long_key_point_ends_on_a_whole_word():
     assert text.startswith(shown["text"][:-1] + " ")
 
 
-def test_the_meeting_day_is_only_asked_when_it_is_the_humans_call():
-    # They picked a day the note contradicts.
+def test_the_meeting_day_is_only_asked_if_necessary():
+    # The selected day contradicts the note.
     found = draft(*FOUND, meeting_day=TUESDAY)
     note = meeting(day="2026-12-26", reference="selected")
     result = organise(Model(found, NOTHING), note)[-1]["draft"]
     assert result["referenceDate"] == "2027-01-05"
     assert result["meeting"]["options"] == ["2027-01-05", "2026-12-26"]
     assert result["meeting"]["why"].startswith("You chose Saturday 26 December 2026")
-    # Once confirmed, it is settled.
+    # A confirmed day is not questioned.
     events = organise(
         Model(found, NOTHING), note.model_copy(update={"reference": "confirmed"})
     )
     assert events[-1]["draft"]["referenceDate"] == "2026-12-26"
     assert "meeting" not in events[-1]["draft"]
-    # Nothing in the note reveals it. That only matters if a deadline hangs on it.
+    # An unknown day is only asked if a deadline depends on it.
     pasted = meeting(day="2026-12-26", reference="auto")
     for decides, asks in [("Kabelo's pull request", True), (None, False)]:
         lost = {**TUESDAY, "known": False, "date": "2026-12-26", "decides": decides}
@@ -384,7 +381,7 @@ KHANYA_TASKS = [
         "2027-01-07",
         "I'll draft the POPIA cross-border data transfer addendum and email it to legal by Thursday, 7 January.",
     ),
-    # The model settled the contradiction without a word about it.
+    # The model resolved the contradiction without evidence.
     task(
         "Draft the onboarding guide",
         "Lerato",
@@ -420,10 +417,10 @@ def corrected(result, day, *answers):
     )
 
 
-def test_two_possible_days_are_reread_and_then_asked_with_everything_else():
+def test_two_possible_days_are_reread_and_then_asked():
     model, events = khanya(NOTHING)
     assert not any(e["type"] == "clarify" for e in events)
-    # It was told that another day also fits before anyone was asked.
+    # The reread receives the other possible day first.
     assert (
         "could not rule out 2027-01-05"
         in (model.requests[1]["original"]["meeting"]["origin"])
@@ -436,7 +433,7 @@ def test_two_possible_days_are_reread_and_then_asked_with_everything_else():
         "decides": "Lerato's certificate PR",
     }
     assert ["ask" in t for t in result["tasks"]] == [False, False, True]
-    # A clue found on the reread settles it without a question.
+    # A clue found in the reread settles the day without a question.
     found = {**EITHER, "date": "2027-01-05", "options": [], "known": True}
     moved = edit(0, {**KHANYA_TASKS[0], "date": "2027-01-06"})
     _, events = khanya({**moved, "meeting_day": found}, NOTHING)
@@ -446,19 +443,19 @@ def test_two_possible_days_are_reread_and_then_asked_with_everything_else():
     assert outcome(events)[0] == ("Lerato", "2027-01-06", "10:59")
 
 
-def test_a_corrected_day_moves_what_counts_from_it():
+def test_a_corrected_day_moves_relative_deadlines():
     result = khanya(NOTHING)[1][-1]["draft"]
     model = Model(edit(0, {**KHANYA_TASKS[0], "date": "2027-01-06"}), NOTHING)
     events = collect(resume(model, DEFAULT_MODEL, corrected(result, "2027-01-05")))
     told = model.requests[0]
     assert told["human_answers"][0]["answer"] == "No, it was on Tuesday 5 January 2027."
-    # The calendar count points at the one deadline that is now wrong.
+    # Only the relative deadline is reported.
     problems = [p["index"] for p in told["things_to_check"]]
     assert 0 in problems and 1 not in problems
     assert [t[1] for t in outcome(events)] == ["2027-01-06", "2027-01-07", "2027-01-14"]
     final = events[-1]["draft"]
     assert final["referenceDate"] == "2027-01-05" and "meeting" not in final
-    # The same holds without a model. Accepting the suggested day costs no call at all.
+    # The same applies without a model. Accepting the suggested day needs no model call.
     for day, first in [("2027-01-05", "2027-01-06"), ("2027-01-06", "2027-01-07")]:
         events = collect(resume(None, DEFAULT_MODEL, corrected(result, day)))
         assert [t[1] for t in outcome(events)] == [first, "2027-01-07", "2027-01-14"]
@@ -471,7 +468,7 @@ def test_a_corrected_day_moves_what_counts_from_it():
     "due, named, options",
     [
         ("by Tuesday, 14 January", None, ["2027-01-14", "2027-01-12"]),
-        # The model reads the words. Python only compares the two halves it found.
+        # The model returns the weekday and the date, which are then compared.
         ("teen Vry 14/1", ("Friday", "2027-01-14"), ["2027-01-14", "2027-01-15"]),
         ("by Thurs 14/1", ("Thursday", "2027-01-14"), None),
     ],
@@ -495,7 +492,7 @@ def test_a_contradiction_needs_proof_or_a_question(due, named, options):
     assert ("contradicts itself" in problems) == bool(options)
     if not options:
         return
-    # Other words that settle it do. Quoting the contradiction itself does not.
+    # Separate evidence settles it. A quote of the contradiction does not.
     for proof, asks in [("the guide is due the day after", False), (due, True)]:
         weekday = named["weekday"] if named else "Tuesday"
         guide["named"] = {"weekday": weekday, "date": "2027-01-14", "proof": proof}
@@ -505,7 +502,7 @@ def test_a_contradiction_needs_proof_or_a_question(due, named, options):
         assert ("ask" in item) == asks and item["check"]
 
 
-def test_key_points_are_never_said_twice():
+def test_key_points_are_not_repeated():
     point = {
         "kind": "Decision",
         "text": "No Rust rewrite.",
@@ -519,7 +516,7 @@ def test_key_points_are_never_said_twice():
         assert result["highlights"] == highlights
 
 
-def test_facts_are_pointed_out_and_an_unproven_task_is_kept():
+def test_inconsistencies_are_reported_and_the_task_is_kept():
     wrong = task("Order the cake", "Zanele", "by Friday", "soon", "Zanele orders cake")
     model = Model(draft(wrong), NOTHING)
     events = organise(model, meeting(SMALL))
@@ -536,16 +533,16 @@ def test_a_failed_reread_keeps_the_models_draft(failure):
     events = organise(Model(draft(*FOUND), failure), meeting())
     assert events[-1]["draft"].get("mode") != "extractive"
     assert outcome(events) == DECIDED
-    # The reviewer hears that nobody doubted this draft.
+    # The draft is marked as unchecked for the reviewer.
     assert events[-1]["draft"]["unchecked"]
 
 
-class Hiccup(Exception):
+class Overloaded(Exception):
     status_code = 503
 
 
 class Cut(Stream):
-    """The provider reports an error halfway through its answer."""
+    """A stream that ends with an error."""
 
     async def __aiter__(self):
         async for event in super().__aiter__():
@@ -557,28 +554,28 @@ class Cut(Stream):
             yield event
 
 
-@pytest.mark.parametrize("failure", [Hiccup(), Cut('{"reflection": [')])
-def test_one_hiccup_does_not_hand_the_note_to_the_rules(failure, monkeypatch, caplog):
+@pytest.mark.parametrize("failure", [Overloaded(), Cut('{"reflection": [')])
+def test_a_temporary_failure_is_retried(failure, monkeypatch, caplog):
     monkeypatch.setattr(agent, "PAUSE", 0)
     model = Model(failure, draft(*FOUND), NOTHING)
     events = organise(model, meeting())
     assert [e["type"] for e in events].count("retry") == 1
     assert events[-1]["draft"].get("mode") != "extractive"
     assert outcome(events) == DECIDED
-    # The cause is recorded. The note is not.
+    # The cause is logged without note text.
     assert "503" in caplog.text or "overloaded" in caplog.text
     assert "Priya" not in caplog.text
 
 
-def test_a_lasting_outage_still_gives_a_draft(monkeypatch):
+def test_an_outage_leads_to_an_extractive_draft(monkeypatch):
     monkeypatch.setattr(agent, "PAUSE", 0)
-    events = organise(Model(Hiccup(), Hiccup()), meeting())
+    events = organise(Model(Overloaded(), Overloaded()), meeting())
     assert events[-1]["draft"]["mode"] == "extractive"
 
 
 def test_a_late_failure_is_not_retried_without_time(monkeypatch):
     monkeypatch.setattr(agent, "SECOND_CHANCE", agent.BUDGET)
-    model = Model(Hiccup(), draft(*FOUND), NOTHING)
+    model = Model(Overloaded(), draft(*FOUND), NOTHING)
     assert organise(model, meeting())[-1]["draft"]["mode"] == "extractive"
     assert len(model.requests) == 1
 
@@ -608,9 +605,8 @@ def reply(result, answer, field="deadline", text=SMALL, **extra):
     )
 
 
-def test_the_human_answer_returns_to_the_model_and_wins():
-    # The model uses the answer in the summary, but gets the date wrong and later
-    # tries to drop the task. The human's answer survives both.
+def test_the_reviewers_answer_takes_priority():
+    # The model returns a wrong date and then removes the task. The answer is kept both times.
     model = Model(
         {
             **edit(0, {**DEMO, "date": "2027-01-14", "ask": None}),
@@ -629,11 +625,11 @@ def test_the_human_answer_returns_to_the_model_and_wins():
 
 
 @pytest.mark.parametrize("client", [None, "down"])
-def test_answers_and_skips_survive_without_the_model(client):
+def test_answers_are_kept_without_a_model(client):
     model = Model(TimeoutError()) if client else None
     events = collect(resume(model, DEFAULT_MODEL, reply(paused(), "2027-01-12")))
     assert outcome(events) == [("Sam", "2027-01-12", None)]
-    # A skipped question costs no model call, stays visible and is not repeated.
+    # A skipped question needs no model call, stays visible and is not repeated.
     unused = Model()
     events = collect(resume(unused, DEFAULT_MODEL, reply(paused(), "")))
     item = events[-1]["draft"]["tasks"][0]
@@ -641,7 +637,7 @@ def test_answers_and_skips_survive_without_the_model(client):
     assert not unused.requests
 
 
-def test_a_free_text_answer_can_introduce_someone_new():
+def test_a_text_answer_can_introduce_a_new_person():
     ask = {**ASK, "field": "detail", "question": "Is Sam still free?", "options": []}
     result = organise(Model(draft({**DEMO, "ask": ask}), NOTHING), meeting(SMALL))[-1]
     moved = {**DEMO, "owner": "Zoe", "date": "2027-01-12", "ask": None}
@@ -680,8 +676,8 @@ def test_resume_endpoint(monkeypatch):
         assert client.post("/organise/resume", json=body).status_code == 422
 
 
-def test_rules_without_a_model_no_longer_erase_unrelated_deadlines():
-    """The fallback had the same bug: any later change of plan cleared every deadline."""
+def test_rules_keep_unrelated_deadlines():
+    """A change of plan only affects the task it belongs to."""
     tasks = [{**t, "date": None, "time": None} for t in [*FOUND[:5], STALE]]
     result = verified(Extraction.model_validate(draft(*tasks)), meeting())["tasks"]
     assert [(t["owner"], t["date"], t.get("time")) for t in result][:5] == DECIDED[:5]
@@ -691,7 +687,7 @@ def test_rules_without_a_model_no_longer_erase_unrelated_deadlines():
 
 
 @pytest.mark.parametrize("reference", ["auto", "selected"])
-def test_rules_without_a_model_question_an_impossible_meeting_date(reference):
+def test_rules_question_an_impossible_meeting_date(reference):
     _, pause = anchor(meeting(day="2026-12-26", reference=reference))
     assert pause["dates"][0] == "2027-01-04" and len(pause["excerpt"]) <= 240
     assert "next week Friday, 15 January" in pause["reason"]

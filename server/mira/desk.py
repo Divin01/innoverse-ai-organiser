@@ -1,9 +1,8 @@
-"""The tools Mira works with: one for everything a person can do in the app.
+"""Tools that Ask Mira uses to read a workspace and plan changes.
 
-They act on a draft copy of the workspace that lives for a single request. Nothing here can
-save. The difference between the draft and the original becomes the plan a person confirms.
-The model decides what to do. These tools only find records, keep the same rules as the
-app's own forms and report back exactly what each step would change.
+The tools work on a copy of the workspace that exists for a single request, and they can't save.
+The difference between the copy and the original becomes the plan, which the user confirms. Each
+tool applies the same rules as the forms in the app and reports the effect of its change.
 """
 
 import json
@@ -23,7 +22,7 @@ BULK = 500
 
 
 class Entry(BaseModel):
-    """A record as the browser keeps it. Fields this version does not know are ignored."""
+    """A record as stored by the browser. Unknown fields are ignored."""
 
     model_config = ConfigDict(extra="ignore")
     id: str = Field(min_length=1, max_length=80)
@@ -53,7 +52,7 @@ class Insight(BaseModel):
 class Note(Entry):
     title: str
     text: str = ""
-    # The browser shortens long notes when a workspace is too large to send whole.
+    # Set if the browser shortened the text to limit the size of the request.
     cut: bool = False
     summary: str = ""
     insights: list[Insight] | None = None
@@ -78,7 +77,7 @@ class Workspace(BaseModel):
 
 
 class View(BaseModel):
-    """What is on the person's screen."""
+    """The open page with its visible records."""
 
     model_config = ConfigDict(extra="ignore")
     screen: Literal["Home", "My tasks", "Notes", "Calendar", "Project"] = "Home"
@@ -89,7 +88,7 @@ class View(BaseModel):
 
 
 class Refused(Exception):
-    """Told to the model, so it can correct the call or ask the person."""
+    """A rejected tool call. The reason is returned to the model."""
 
 
 class Args(BaseModel):
@@ -98,7 +97,7 @@ class Args(BaseModel):
     @model_validator(mode="before")
     @classmethod
     def unsent(cls, value):
-        """A model may send null for a field it means to leave alone."""
+        """Treat fields with null as omitted."""
         if isinstance(value, dict):
             return {key: item for key, item in value.items() if item is not None}
         return value
@@ -320,7 +319,7 @@ class Finish(Args):
 
 
 def flat(schema: Any, definitions: dict | None = None):
-    """Inline references and drop defaults, so an omitted field stays omitted."""
+    """Inline references and remove defaults, so optional fields can be omitted."""
     if isinstance(schema, list):
         return [flat(item, definitions) for item in schema]
     if not isinstance(schema, dict):
@@ -382,7 +381,7 @@ def plain(text: str) -> str:
 
 
 def folder_key(name: str) -> str:
-    """The same rule the app uses to tell two project names apart."""
+    """Normalise a project name in the same way as the app."""
     return re.sub(r"^project\s+", "", re.sub(r"\s+", " ", name.strip()).lower())
 
 
@@ -435,7 +434,7 @@ class Desk:
             for kind in ("projects", "notes", "tasks")
         }
         self.was_dark = workspace.dark
-        # The model copies short ids reliably, unlike the 36-character ones.
+        # Short ids, which models copy more reliably than 36-character ids.
         self.ids: dict[str, tuple[Kind, str]] = {}
         self.labels: dict[tuple[Kind, str], str] = {}
         for kind, rows in self.original.items():
@@ -517,7 +516,7 @@ class Desk:
         return {key: value for key, value in row.items() if value}
 
     def one(self, kind: Kind, value: str):
-        """Find a record by its short id, or by a title that only one record has."""
+        """Find a record by its short id or by a unique title."""
         found = self.ids.get(value.strip().strip("[]").upper())
         if found and found[0] == kind and found[1] in self.rows[kind]:
             return self.rows[kind][found[1]]
@@ -682,7 +681,7 @@ class Desk:
                 pinned=item.pinned,
             )
             added[task.id] = task
-        # New tasks go to the top of the list, as they do in the app.
+        # New tasks are placed at the top of the list, as in the app.
         self.rows["tasks"] = added | self.tasks
         return {"planned": [{"new": self.task_row(t)} for t in added.values()]}
 
@@ -874,7 +873,7 @@ class Desk:
         self.command = command
         return {"planned": [command]}
 
-    # Things that open at once or wait behind a button
+    # Pages, downloads and notes to organise
 
     def show_view(self, args: Show):
         if args.open == "past chats" and not self.chats:
@@ -899,7 +898,7 @@ class Desk:
         return {"button added": args.format, "note": note.title}
 
     def organise_note(self, args: OrganiseNote):
-        # Take the person's own words, never a retyped copy of them.
+        # Use the text of the message itself, not the model's copy of it.
         words = [re.escape(word) for word in args.begins_with.split()[:12]]
         found = re.search(r"\s+".join(words), self.message) if words else None
         text = self.message[found.start() :].strip() if found else ""
@@ -915,10 +914,10 @@ class Desk:
         }
         return {"will open": "the reading screen, then a draft to review and save"}
 
-    # The result
+    # Results
 
     def difference(self, kind: Kind, before, after) -> str:
-        """Say what changes, with weekdays, so the model can check its own arithmetic."""
+        """Describe a change, with weekdays next to dates, so the model can verify it."""
         name = before.name if kind == "projects" else before.title
         parts = []
         for field in type(before).model_fields:
@@ -954,7 +953,7 @@ class Desk:
         return result
 
     def changes(self) -> list[dict]:
-        """Every record that would differ, with only the fields that would."""
+        """List all changed records with their changed fields."""
         result = []
         for kind, old in self.original.items():
             new = self.rows[kind]
@@ -986,7 +985,7 @@ class Desk:
         return result
 
     def run(self, name: str, arguments: dict) -> dict:
-        """Run one call. A mistake comes back as an explanation, never as an exception."""
+        """Run one tool call. Invalid calls return an error message instead of raising."""
         if name not in TOOLS:
             return {"error": f"There is no tool called {name}."}
         try:
@@ -1001,7 +1000,7 @@ class Desk:
             return {"error": str(exc)}
 
     def summary(self) -> list[str]:
-        """The whole plan in one place, for the model's last look before it answers."""
+        """Describe the complete plan, so the model can check it before answering."""
         lines = [json.dumps(self.command)] if self.command else []
         for change in self.changes():
             kind, key, how = change["list"], change["id"], change["kind"]

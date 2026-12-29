@@ -21,7 +21,10 @@ async function readBody(request: Request, limit: number) {
   }
 }
 
-// Only known private endpoints are reachable. Never forward user-supplied headers.
+/**
+ * Forward a request to a known API route. Of the client's headers, only the profile id and the
+ * background flag are passed on.
+ */
 export async function forward(request: NextRequest, path: "assistant" | "organise" | "organise/resume" | "workspace" | "workspace/chats" | "health" | "export", chat = "") {
   const { method } = request;
   const streamed = path === "organise" || path === "organise/resume" || path === "assistant";
@@ -55,9 +58,8 @@ export async function forward(request: NextRequest, path: "assistant" | "organis
     const signal = AbortSignal.any([request.signal, AbortSignal.timeout(streamed ? 60000 : 12000)]);
     const url = api + "/" + path + (chat && "/" + chat) + (before && "?before=" + encodeURIComponent(before));
     const send = () => fetch(url, { method, headers, body, redirect: "error", cache: "no-store", signal });
-    // After a quiet spell the reused connection may be closed already, and the request is lost.
-    // Sending it again is safe. The AI routes keep nothing, a save of the workspace has a name
-    // of its own and the same chat message is written to the same place.
+    // An idle connection can be closed by the time it is reused, so a failed request is sent
+    // again. This is safe, because all routes are stateless or idempotent.
     const upstream = await send().catch(error => {
       if (signal.aborted) throw error;
       return send();

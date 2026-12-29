@@ -1,6 +1,6 @@
 # Mira requirements
 
-[Open the live organiser](https://innoverse-ai.divindaniel.com) · [Test results](../README.md#testing-and-samples) · [Build plan](BUILD_PLAN.md)
+[Open the live organiser](https://innoverse-ai.divindaniel.com) · [Testing and samples](../README.md#testing-and-samples) · [Build plan](BUILD_PLAN.md)
 
 The source is The Innoverse’s [Junior Developer job specification](https://drive.google.com/file/d/19c9WmmrszBCQUftDWaZ2lfkShlERLypU/view), section 6 on page 3 and the assessment criteria on page 4.
 
@@ -12,7 +12,7 @@ The source is The Innoverse’s [Junior Developer job specification](https://dri
 | Generate a short AI summary and actions with owners and deadlines when provided | Review the draft alongside source excerpts. Compare the owner of the login fix with the recipient of the recap in the examples. |
 | Keep tasks from multiple notes together and show due dates, completion and priority | Save two notes and open My tasks. Pin one task and complete another. Check Today, Due, Open and Done after reload. |
 | Provide working software and an accessible project link | [Hosted app](https://innoverse-ai.divindaniel.com), [public repository](https://github.com/Divin01/innoverse-ai-organiser) and [local instructions](../README.md#run-locally). |
-| Include and test at least three sets of notes | [Five synthetic inputs](../lib/samples.ts), [repeatable live checks](../tests/live.mjs) and [observed results](../README.md#testing-and-samples). |
+| Include and test at least three sets of notes | [Five example meetings](../lib/samples.ts) in the app, three longer transcripts ([Oryx](../tests/oryx.txt), [Khanya](../tests/khanya.txt), [client rollout](../tests/rollout.txt)) and the [expected results](../README.md#testing-and-samples). |
 | Keep secrets out of source control | Server environment variables, an [unfilled template](../.env.example) and ignored local credential files. |
 | Document setup, decisions, AI assistance, a specific mistake and future improvements | See the [README](../README.md), including [the extraction corrections](../README.md#ai-assistance-and-a-correction). |
 
@@ -23,7 +23,7 @@ The brief leaves the framework, model and storage choice open. It suggests six t
 | Scenario | Expected behaviour |
 | --- | --- |
 | Fresh visit | Each guest receives a separate copy of the example workspace. Clearing it persists across reloads. No sign-in is required. |
-| Note box | Choose one example after another. Each replaces the last. Words of your own that were replaced come back with Undo. The box is empty once the draft is ready. |
+| Composer | Choose two examples in a row. The second replaces the first. Undo restores replaced text of your own. The composer is empty once the draft is ready. |
 | Team transcript | Match first-person promises to named speakers, keep unknown owners blank, check for later timing changes, leave out work that was dropped again and offer a project to confirm. |
 | Project filing | Review a named project, save two notes about it and check that their tasks share the same folder. Conflicting labels require manual selection. |
 | Ask Mira | On My tasks, Notes, Calendar and projects, open the assistant and check the current filter or date. Review a citation. Verify that Home has no launcher and that an open chat stays when the page changes. |
@@ -43,8 +43,8 @@ The brief leaves the framework, model and storage choice open. It suggests six t
 | Cancellation or model failure | Keep the input available. Save only once the user confirms the reviewed draft. A discarded draft comes back with Undo. |
 | Navigation and layout | Keep the sidebar visible during analysis on desktop. Keep toolbars and dialog actions accessible while the content scrolls. Let Home scroll naturally. |
 | Persistence | A task links back to its original note. Completion, edits and pins survive reload. Every profile is saved in Firebase as readable records, also one that isn’t open. A guest gets the workspace back with its cookie intact. |
-| Past chats | Ask Mira something, confirm a plan and reload. **Past chats** shows the conversation with its outcome. Go on with it, then delete it. Another profile has its own list. |
+| Past chats | Ask Mira something, confirm a plan and reload. **Past chats** shows the conversation with its outcome. Continue it, then delete it. Each profile has its own list. |
 | Conflicting saves | Change different tasks in two tabs and both changes stay. If the same task changed in both, the user chooses which version to keep. |
-| Lost connection | Work goes on without Firebase. Everything is sent when it answers again. |
+| Lost connection | The app keeps working without the database. Changes are saved when the connection returns. |
 
 Each guest browser has its own set of profiles. The device’s local day determines Today. Accounts, team collaboration, audio transcription, external calendar integrations and automatic reminders are outside the current scope. See [storage limits](../README.md#profiles-and-privacy).

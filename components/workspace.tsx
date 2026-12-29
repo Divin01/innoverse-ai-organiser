@@ -28,15 +28,14 @@ function readData(id: string) {
   try {
     const raw = localStorage.getItem(key);
     const data = raw ? workspaceSchema.parse(JSON.parse(raw)) : empty;
-    // Otherwise Firebase is asked first, so a returning guest never starts with the examples.
+    // With saving turned on, the saved workspace is loaded before examples are added.
     return { data: isOff(id) ? initialiseWorkspace(data, dateKey(new Date())) : data, error: false };
   } catch {
     return { data: empty, error: true };
   }
 }
 
-/** Saves a profile that isn't open. Its last changes may be older than its copy in Firebase, or
- *  were made while the connection was gone. */
+/** Save a profile that isn't open but has unsaved changes. */
 function Unsaved({ profile, done }: { profile: Profile; done: () => void }) {
   const [start] = useState(() => readData(profile.id));
   const [data, setData] = useState(start.data);
@@ -49,7 +48,7 @@ function Unsaved({ profile, done }: { profile: Profile; done: () => void }) {
   return null;
 }
 
-/** One profile after the other, so that nothing stays behind in this browser. */
+/** Save the unsaved changes of other profiles, one after the other. */
 function OtherProfiles({ profiles }: { profiles: Profile[] }) {
   const [left, setLeft] = useState(() => profiles.filter(p => isBehind(p, readData(p.id).data)));
   return left[0] ? <Unsaved key={left[0].id} profile={left[0]} done={() => setLeft(left.slice(1))}/> : null;
@@ -64,7 +63,7 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
   const [editor, open] = useState<Editor | null>(null);
   const backup = useBackup(data, (restored, opened) => {
     setData(restored);
-    // Changes that only come in from another tab must not close what someone is writing.
+    // Changes from another tab must not close an open form.
     if (!opened) return;
     open(null);
     toast.success("Workspace restored");
@@ -79,12 +78,11 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
   const setAnchor = (reference?: NoteReference) => setBox(box => ({ ...box, reference }));
   function replaceDraft(next: NoteBox) {
     setBox(next);
-    // Nobody misses an untouched example. Their own words can be brought back.
+    // Offer Undo only if the replaced text was written by the user.
     if (!draft.trim() || isExample(draft) || draft.trim() === next.draft) return;
     toast("Your note was replaced", { action: { label: "Undo", onClick: () => setBox(box) } });
   }
-  // The draft carries its note from here on, so the box is ready for the next one. Ask Mira can
-  // organise a note too. Then the box may hold other words, and those stay.
+  // The review contains the note, so the composer is cleared. Text of another note is kept.
   const showReview = useCallback((review: Review) => {
     setBox(box => ["", review.note.text].includes(box.draft.trim()) ? emptyBox : box);
     open(review);
@@ -124,7 +122,7 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
     }
   }, [data, start.error, key]);
 
-  // A new page starts with its usual filters. Staying on one keeps them.
+  // A new page starts with the default filters. The current page keeps its filters.
   const navigate = useCallback((next: Screen, id = "", change?: Partial<View>) => {
     setPlace(place => ({ screen: next, projectId: id,
       view: { ...(place.screen === next && place.projectId === id ? place.view : plainView), ...change } }));

@@ -1,8 +1,8 @@
-"""Sign in to Firestore, where Mira keeps saved work and past chats.
+"""Connection to Firestore, which stores workspaces and past chats.
 
-On Vercel the service proves who it is with a short-lived token, so there is no key to leak.
-Locally it uses Application Default Credentials or the emulator. Without any of them the app
-still works and keeps its data in the browser.
+On Vercel, the service signs in with a short-lived identity token, so no key is stored. Local
+development uses Application Default Credentials or the emulator. Without a configured database,
+the app keeps its data in the browser.
 """
 
 import logging
@@ -25,7 +25,7 @@ class VercelIdentity(identity_pool.SubjectTokenSupplier):
 
 
 class Firebase:
-    """The database, or None while it isn't set up."""
+    """Holds the database client. `store` is None if no database is configured."""
 
     def __init__(self):
         self.identity: VercelIdentity | None = None

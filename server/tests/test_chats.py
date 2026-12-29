@@ -1,4 +1,4 @@
-"""Past chats, checked against a loopback Firestore emulator."""
+"""Past chats, tested with the local Firestore emulator."""
 
 import json
 import logging
@@ -43,7 +43,7 @@ ANSWERED = {
 
 
 def talk(messages: dict) -> Conversation:
-    """What the browser sends for a chat that began with the first message."""
+    """Build the request that the browser sends to save a chat."""
     return Conversation.model_validate(
         {
             "title": "Move the overdue task to tomorrow",
@@ -62,7 +62,7 @@ def test_a_chat_is_kept_with_its_outcome_and_can_be_deleted():
         assert await mine.recent() == {"chats": [], "more": False}
         await mine.save(FIRST, talk({FIRST: PLANNED}))
         await work.save(FIRST, talk({FIRST: ANSWERED}))
-        # Confirming the plan rewrites one message. The next question adds another.
+        # Confirming the plan updates the first message. The next question adds a second one.
         applied = {**PLANNED, "status": "applied"}
         await mine.save(FIRST, talk({FIRST: applied, SECOND: ANSWERED}))
         [listed] = (await mine.recent())["chats"]
@@ -74,7 +74,7 @@ def test_a_chat_is_kept_with_its_outcome_and_can_be_deleted():
         assert {key: second[key] for key in ANSWERED} == ANSWERED
         assert second["changes"] == [] and second["status"] == ""
 
-        # In the console every chat lies in its profile and every message in its chat.
+        # Chats are stored under their profile, and messages under their chat.
         head = home.profile.collection("chats").document(FIRST)
         assert (await head.get()).get("title") == PLANNED["question"]
         message = await head.collection("messages").document(SECOND).get()
@@ -88,19 +88,19 @@ def test_a_chat_is_kept_with_its_outcome_and_can_be_deleted():
         assert len((await work.read(FIRST))["messages"]) == 1
         await work.delete()
         await refused(work.read(FIRST), 404)
-        # Nothing left to delete is no failure.
+        # Deleting again is not an error.
         await work.delete()
 
     with_emulator(exercise)
 
 
-def test_the_chat_used_last_comes_first_and_older_ones_in_pages():
+def test_chats_are_listed_by_last_use_in_pages():
     async def exercise(db):
         chats = Chats(GuestStorage(db, secrets.token_hex(32)))
         keys = [f"20261228-09{n:07}-aaaaaa" for n in range(PAGE + 3)]
         for key in keys:
             await chats.save(key, talk({key: ANSWERED}))
-        # Going on with the very first one brings it to the top.
+        # Continuing the oldest chat moves it to the top.
         await chats.save(keys[0], talk({keys[0]: ANSWERED, SECOND: ANSWERED}))
         order = [keys[0], *reversed(keys[1:])]
         page = await chats.recent()
@@ -116,7 +116,7 @@ def test_the_chat_used_last_comes_first_and_older_ones_in_pages():
     with_emulator(exercise)
 
 
-def test_a_removed_profile_takes_its_chats_along():
+def test_deleting_a_profile_deletes_its_chats():
     async def exercise(db):
         secret = secrets.token_hex(32)
         mine = GuestStorage(db, secret)
@@ -125,7 +125,7 @@ def test_a_removed_profile_takes_its_chats_along():
             await storage.save(save(0, tasks=[TASK]))
             for key in (FIRST, SECOND):
                 await Chats(storage).save(key, talk({FIRST: PLANNED, SECOND: ANSWERED}))
-        # Another tab saved in the meantime, so nothing may disappear yet.
+        # An outdated request must not delete anything.
         await refused(work.save(drop(0)))
         assert len((await Chats(work).recent())["chats"]) == 2
         await work.save(drop(1))
@@ -138,7 +138,7 @@ def test_a_removed_profile_takes_its_chats_along():
     with_emulator(exercise)
 
 
-def test_an_edit_in_the_console_hides_nothing_else(caplog):
+def test_an_invalid_document_is_skipped(caplog):
     async def exercise(db):
         chats = Chats(GuestStorage(db, secrets.token_hex(32)))
         for key in (FIRST, SECOND):
@@ -155,7 +155,7 @@ def test_an_edit_in_the_console_hides_nothing_else(caplog):
     with_emulator(exercise)
 
 
-def test_routes_keep_guests_and_profiles_apart(monkeypatch):
+def test_routes_separate_guests_and_profiles(monkeypatch):
     need_emulator()
     monkeypatch.setenv("FIRESTORE_PROJECT_ID", "demo-mira")
     path = f"/workspace/chats/{FIRST}"
@@ -177,7 +177,7 @@ def test_routes_keep_guests_and_profiles_apart(monkeypatch):
         assert client.delete("/workspace/chats", headers=GUEST).status_code == 200
 
 
-def test_without_firebase_chats_end_with_the_page(monkeypatch):
+def test_chats_are_unavailable_without_a_database(monkeypatch):
     monkeypatch.delenv("FIRESTORE_EMULATOR_HOST", raising=False)
     with TestClient(app) as client:
         assert client.get("/workspace", headers=GUEST).json() == {"enabled": False}
@@ -186,7 +186,7 @@ def test_without_firebase_chats_end_with_the_page(monkeypatch):
 
 @pytest.fixture
 def unreachable(monkeypatch):
-    """A database that is set up, at an address where nothing answers."""
+    """Configure a database at an address that doesn't respond."""
     monkeypatch.setenv("FIRESTORE_PROJECT_ID", "demo-mira")
     monkeypatch.setenv("FIRESTORE_EMULATOR_HOST", "127.0.0.1:9")
 
@@ -196,7 +196,7 @@ def test_chat_requests_are_checked_before_the_database(unreachable):
     body = talk({FIRST: PLANNED}).model_dump(mode="json")
     with TestClient(app) as client:
         assert client.get("/workspace/chats").status_code == 422
-        # A path in the database ends at a slash, so a name may never contain one.
+        # Ids become part of a document path, so they can't contain a slash.
         for wrong in ["x", FIRST + "x", "..%2F" + FIRST]:
             reply = client.get(f"/workspace/chats/{wrong}", headers=GUEST)
             assert reply.status_code in {404, 422}
@@ -212,7 +212,7 @@ def test_chat_requests_are_checked_before_the_database(unreachable):
         assert reply.status_code == 422
 
 
-def test_a_refused_request_is_reported_without_its_content(
+def test_a_refused_request_is_logged_without_its_content(
     unreachable, monkeypatch, caplog
 ):
     async def refuse(*_):
@@ -227,7 +227,7 @@ def test_a_refused_request_is_reported_without_its_content(
     assert "PermissionDenied" in caplog.text and "wireframes" not in caplog.text
 
 
-def test_the_live_service_signs_in_without_a_stored_key(monkeypatch):
+def test_the_hosted_service_signs_in_without_a_stored_key(monkeypatch):
     monkeypatch.delenv("FIRESTORE_EMULATOR_HOST", raising=False)
     monkeypatch.setenv("FIRESTORE_PROJECT_ID", "demo-mira")
     provider = "projects/1/locations/global/workloadIdentityPools/p/providers/v"

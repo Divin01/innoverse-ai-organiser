@@ -1,4 +1,4 @@
-"""Exercise the assistant with a scripted model, without credentials or external calls."""
+"""Ask Mira with a scripted model: the tool loop, the tools and offline requests."""
 
 import asyncio
 import json
@@ -96,7 +96,7 @@ def call(name, **arguments):
 
 
 class Scripted:
-    """Plays one list of calls per round and keeps what it was sent."""
+    """Returns one scripted list of calls per round and records the requests."""
 
     def __init__(self, *rounds):
         self.rounds, self.sent = list(rounds), []
@@ -116,7 +116,7 @@ class Scripted:
         )
 
     def results(self, turn=-1):
-        """What the tools told the model before this round."""
+        """Return the tool results that were sent to the model in this round."""
         steps = [s for s in self.sent[turn]["input"] if isinstance(s, dict)]
         return [
             json.loads(s["result"][0]["text"])
@@ -149,7 +149,7 @@ def test_every_tool_is_declared_simply_and_runs_on_the_desk():
         assert callable(getattr(Desk, name))
 
 
-def test_a_plan_is_read_back_before_the_answer_and_never_saved():
+def test_a_plan_is_checked_before_the_answer_and_never_saved():
     client = Scripted(
         [call("edit_tasks", tasks=["T1"], date="2027-01-08"), call("finish", answer="Early")],
         [call("finish", answer="Moved to Friday.", plan="ready", items=["T1", "T1", "T99"])],
@@ -166,19 +166,19 @@ def test_a_plan_is_read_back_before_the_answer_and_never_saved():
     first, second = client.sent
     assert first["store"] is False and first["model"] == THINKING_MODEL
     assert first["generation_config"]["tool_choice"] == "any"
-    # Signed thoughts and calls go back as the very same objects.
+    # Signed reasoning and calls are returned unchanged.
     assert second["input"][1].signature == "signed"
     assert second["input"][2].name == "edit_tasks"
 
 
-def test_one_plain_change_needs_no_second_round():
+def test_a_single_simple_change_needs_no_second_round():
     ready = call("finish", answer="Ready.", plan="ready")
     client = Scripted([call("edit_tasks", tasks=["T1"], date="2027-01-08"), ready])
     assert edits(talk(client, question("Venue to Friday"))) == {
         "venue": {"date": "2027-01-08"}
     }
     assert len(client.sent) == 1
-    # Anything bigger, final, refused or based on something unread still is read back.
+    # Larger, final or rejected changes are checked in a second round, as are lookups.
     for steps in (
         [call("edit_tasks", tasks=["T1", "T2"], pinned=True, owner="Leo")],
         [call("delete_tasks", tasks=["T1"])],
@@ -205,14 +205,14 @@ def test_the_first_message_holds_the_workspace_and_marks_the_request():
         "done 2027-01-04",
     ]
     assert "2027-01 Mon 4 Tue 5 Wed 6 Thu 7 Fri 8 Sat 9 Sun 10" in seen["calendar"]
-    # What changes with every message comes last, so the rest can be charged as repeated.
+    # Fields that change with every message come last, so the prefix can be cached.
     assert list(seen)[-2:] == ["earlier turns", "request"]
     assert list(seen).index("tasks") < list(seen).index("today")
-    # The full text stays here until the model asks to read that note.
+    # The full text is only sent when the model reads the note.
     assert "deposit" not in json.dumps(seen)
 
 
-def test_an_answer_cannot_promise_a_plan_that_is_not_there():
+def test_an_answer_has_to_match_the_plan():
     client = Scripted(
         [call("finish", answer="It’s ready to confirm.", plan="ready")],
         [call("edit_tasks", tasks=["T2"], owner="Leo")],
@@ -225,7 +225,7 @@ def test_an_answer_cannot_promise_a_plan_that_is_not_there():
     assert "There is a plan" in client.results(3)[-1]["not sent"]
 
 
-def test_a_refused_step_goes_back_to_the_model():
+def test_a_rejected_step_is_returned_to_the_model():
     client = Scripted(
         [call("edit_tasks", tasks=["Send report"], time="15:00"), call("finish", answer="x")],
         [call("edit_tasks", tasks=["T2"], time="15:00", date="2027-01-07")],
@@ -242,7 +242,7 @@ def test_a_waiting_plan_is_only_confirmed_when_that_is_safe():
     reply = talk(Scripted([call("confirm_plan")]), query)
     assert reply["confirm"] and not reply["changes"]
 
-    # Not once a note was read in the same turn, whose text could ask for it.
+    # Not after a note was read, because its text could contain the request.
     client = Scripted(
         [call("read_note", note="N1")],
         [call("confirm_plan")],
@@ -251,7 +251,7 @@ def test_a_waiting_plan_is_only_confirmed_when_that_is_safe():
     assert not talk(client, query)["confirm"]
     assert "press Confirm" in client.results()[-1]["error"]
 
-    # A deletion or a dismissed plan does not even offer the tool.
+    # The tool isn't available for deletions and dismissed plans.
     for changes in (
         {"earlier": [waiting], "confirmable": False},
         {"earlier": [{**waiting, "status": "dismissed"}], "confirmable": True},
@@ -274,7 +274,7 @@ def test_earlier_turns_keep_their_records_and_outcome():
     assert seen["earlier turns"][0]["plan status"] == "applied"
 
 
-def test_a_chat_that_goes_on_later_says_when_each_turn_was():
+def test_earlier_turns_of_another_day_carry_their_date():
     turns = [
         {"day": day, "question": "Add milk for tomorrow", "answer": "Ready."}
         for day in ("2026-12-28", NOW[:10])
@@ -289,7 +289,7 @@ def test_a_chat_that_goes_on_later_says_when_each_turn_was():
     assert seen["settings"]["past chats"] == "kept"
 
 
-def test_the_loop_ends_and_drops_a_plan_it_could_not_finish():
+def test_an_unfinished_plan_is_discarded():
     client = Scripted(*[[call("edit_tasks", tasks=["T1"], pinned=True)]] * ROUNDS)
     reply = talk(client, question("Do something odd"))
     assert not reply["changes"] and "haven’t planned anything" in reply["answer"]
@@ -318,7 +318,7 @@ def test_groups_cover_every_match_and_rows_stay_readable():
     assert d.run("find_tasks", {"query": "aya venue"})["total"] == 1
     partial = d.run("find_tasks", {"query": "venue balloons"})
     assert "group" not in partial and "some" in partial["note"]
-    # Accents don't hide a match, and the full text is searched.
+    # The search ignores accents and includes the full text.
     assert d.run("find_notes", {"query": "cafe deposit"})["total"] == 1
     assert "deposit" in d.run("read_note", {"note": "N1"})["text"]
 
@@ -442,7 +442,7 @@ def test_opening_and_exporting_need_no_plan():
     assert d.show == {"open": "item", "kind": "note", "id": "sync", "edit": True}
     d.run("export_note", {"note": "N1", "format": "pdf"})
     assert d.files == [{"note": "sync", "format": "pdf"}] and not d.changes()
-    # Past chats can only be opened where they are kept. A new chat is always possible.
+    # Past chats are only available if they are saved. A new chat is always possible.
     d = desk()
     assert "Firebase" in d.run("show", {"open": "past chats"})["error"] and not d.show
     d.run("show", {"open": "new chat"})
@@ -452,7 +452,7 @@ def test_opening_and_exporting_need_no_plan():
     assert d.show == {"open": "past chats"}
 
 
-# Without the model
+# Without a model
 
 
 def test_simple_requests_still_work_offline():

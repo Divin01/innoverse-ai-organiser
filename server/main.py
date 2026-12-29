@@ -1,4 +1,4 @@
-"""ASGI entry point for the repository and for a standalone Vercel Python deployment."""
+"""ASGI entry point for local development and the Vercel deployment."""
 
 if __package__:
     from .mira.api import app

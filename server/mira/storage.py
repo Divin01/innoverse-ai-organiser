@@ -1,12 +1,12 @@
-"""Everything a guest keeps, laid out in Firestore the way the app shows it.
+"""Saved workspaces in Firestore.
 
-guests/{guest}                                one browser, and the profile it has open
+guests/{guest}                                one browser and its active profile
   profiles/{profile}                          name, theme, counts and the order of each list
-    projects/{id}  notes/{id}  tasks/{id}     one readable document per record
-    chats/{id}                                past conversations, see chats.py
+    projects/{id}  notes/{id}  tasks/{id}     one document per record
+    chats/{id}                                past chats, see chats.py
 
-Only this service can reach the database. A guest's id is a hash of the secret in their cookie,
-so knowing an id opens nothing.
+Only the server can access the database. The id of a guest is a hash of the secret in its cookie,
+so the id alone gives no access.
 """
 
 import asyncio
@@ -32,7 +32,7 @@ Clock = Annotated[str, Field(pattern=r"^\d\d:\d\d$")]
 
 
 class Record(BaseModel):
-    """One document. Only a title or name is required, so a record typed into the console works."""
+    """One document. Only the id and the title or name are required."""
 
     model_config = ConfigDict(extra="ignore")
     id: Key
@@ -87,7 +87,7 @@ class Settings(BaseModel):
 
 
 class Contents(Settings):
-    """A whole profile."""
+    """The settings and records of a profile."""
 
     projects: list[Project] = []
     notes: list[Note] = []
@@ -101,7 +101,7 @@ class Ids(BaseModel):
 
 
 class Change(Contents):
-    """What differs from the last save: new and edited records, the ids that went, and the order."""
+    """Changes since the last save: new and edited records, removed ids and the order."""
 
     name: str = Field(min_length=1, max_length=50)
     order: Ids
@@ -111,9 +111,9 @@ class Change(Contents):
 class Save(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: Annotated[int, Field(strict=True, ge=0)]
-    # Names this one save. If its answer got lost, sending it again changes nothing.
+    # Identifies the save, so repeating the same request has no effect.
     save: str = Field(pattern=r"^[0-9a-f-]{16,40}$")
-    # Nothing at all removes the profile.
+    # None deletes the profile.
     data: Change | None
 
 
@@ -122,7 +122,7 @@ def guest_id(secret: str) -> str:
 
 
 def readable(model: type[BaseModel], row, kind: str) -> dict | None:
-    """One document as the browser reads it. An unreadable edit must not hide the others."""
+    """Convert a document for the browser. Invalid documents are logged and skipped."""
     try:
         found = model.model_validate({**row.to_dict(), "id": row.id})
     except ValidationError as exc:
@@ -132,15 +132,15 @@ def readable(model: type[BaseModel], row, kind: str) -> dict | None:
     return {"id": row.id, **found.model_dump(mode="json", exclude_none=True)}
 
 
-# Coalesce contention from two tabs on one worker. The database transaction
-# remains the authority across workers, including when Vercel scales out.
+# Saves of the same profile run one after the other within a process. Conflicts between processes
+# are detected by the database transaction.
 _write_locks: WeakValueDictionary[tuple, asyncio.Lock] = WeakValueDictionary()
 
 
 class Snapshot:
-    """The layout until 28 December 2026: a whole profile in one encrypted document.
+    """The previous layout, which stored each profile as one encrypted document.
 
-    It is read when its browser returns, and the first save in the new layout removes it.
+    It is still read. The first save in the current layout removes it.
     """
 
     def __init__(self, db: firestore.AsyncClient, secret: str, profile: str):
@@ -192,7 +192,7 @@ class GuestStorage:
     ):
         self.db = db
         self.id = guest_id(secret)
-        # False for a profile that is only saved in the background while another one is open.
+        # False if the profile is saved in the background while another one is open.
         self.active = active
         self.guest = db.collection("guests").document(self.id)
         self.profile = self.guest.collection("profiles").document(profile or "default")
@@ -200,7 +200,7 @@ class GuestStorage:
         self.old = Snapshot(db, secret, profile)
 
     async def profiles(self) -> list[dict]:
-        """The profiles this guest created. The one everybody starts with is not listed."""
+        """List the profiles that the guest created, without the default profile."""
         rows, names = await asyncio.gather(
             self.guest.collection("profiles").select(["name"]).get(timeout=6),
             self.old.names(),
@@ -223,7 +223,7 @@ class GuestStorage:
         known = (guest.to_dict() or {}).get("active")
         if self.active and known != self.profile.id:
             await self.guest.set(self.used(settings.name), merge=True, timeout=6)
-        # The revision came first, so a save in between is noticed later and never overwritten.
+        # The revision is read before the records, so a save in between is detected as a conflict.
         lists = await asyncio.gather(
             *(self.profile.collection(kind).get(timeout=6) for kind in RECORDS)
         )
@@ -231,14 +231,14 @@ class GuestStorage:
         for kind, rows in zip(RECORDS, lists):
             order = saved.get("order", {}).get(kind, [])
             place = {key: at for at, key in enumerate(order)}
-            # A record someone added in the Firebase console goes first, as a new one does.
+            # Records without a stored position come first, like new ones.
             rows = sorted(rows, key=lambda row: place.get(row.id, -1))
             found = [readable(RECORDS[kind], row, kind) for row in rows]
             data[kind] = [item for item in found if item]
         return {"revision": saved.get("revision", 0), "data": data}
 
     def used(self, name: str) -> dict:
-        """What the guest's own document says: when they were here and which profile is open."""
+        """Return the fields of the guest document: last use and active profile."""
         about = {"active": self.profile.id, "name": name} if self.active else {}
         return {**about, "updated": firestore.SERVER_TIMESTAMP}
 
@@ -248,12 +248,12 @@ class GuestStorage:
             found = await self.profile.get(transaction=transaction, timeout=6)
             saved = found.to_dict() or {}
             revision = saved.get("revision", 0)
-            # Removing a profile that is gone already is no conflict.
+            # Deleting a profile that no longer exists is not a conflict.
             if revision != change.revision and (change.data or found.exists):
                 if saved.get("save") == change.save:
                     return {"revision": revision}
                 raise HTTPException(409)
-            # A transaction has to read everything before it writes.
+            # Transactions require all reads before the first write.
             others = None if found.exists else await self.old.others(transaction)
             if change.data:
                 self.write(transaction, change, saved)
@@ -277,7 +277,7 @@ class GuestStorage:
                 known = row.id in before
                 fields = row.model_dump(exclude={"id"}, exclude_none=not known)
                 if known:
-                    # Merging keeps the day it was first saved, so emptied fields go by name.
+                    # Merging keeps "created", so cleared fields have to be deleted explicitly.
                     gone = firestore.DELETE_FIELD
                     fields = {k: gone if v is None else v for k, v in fields.items()}
                 else:
@@ -300,12 +300,12 @@ class GuestStorage:
         transaction.set(self.guest, self.used(data.name), merge=True)
 
     async def remove(self, transaction):
-        """Delete the profile with everything in it, and the guest with their last profile."""
+        """Delete the profile with its records, and the guest with its last profile."""
         rows = []
         for kind in RECORDS:
             listing = self.profile.collection(kind).select([])
             rows += await listing.get(transaction=transaction, timeout=6)
-        # Every chat with its messages, in one question however many there are.
+        # The recursive query returns all chats together with their messages.
         rows += await self.chats.recursive().select([]).get(timeout=6)
         siblings = self.guest.collection("profiles").select([]).limit(2)
         siblings = await siblings.get(transaction=transaction, timeout=6)

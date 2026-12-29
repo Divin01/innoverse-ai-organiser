@@ -1,9 +1,8 @@
-"""When a model fails in any way, another real model finishes the same request."""
+"""Routing and failover between providers, tested with scripted HTTP responses."""
 
 import asyncio
 import json
 import logging
-from datetime import datetime
 from types import SimpleNamespace
 
 import httpx
@@ -14,8 +13,8 @@ from ..mira.agent import DEFAULT_MODEL, THINK_SCHEMA, analyse, resume
 from ..mira.assistant import respond
 from ..mira.relay import (
     FLASH,
-    FREE,
     HOSTED,
+    OPEN,
     PRO,
     DeepSeek,
     Google,
@@ -51,14 +50,12 @@ def chunk(finish=None, **delta):
 
 
 def written(answer, finish="stop"):
-    """An answer in two pieces after some reasoning, as a host streams it."""
+    """A streamed answer in two chunks, preceded by reasoning."""
     text = answer if isinstance(answer, str) else json.dumps(answer)
     spent = {
         "prompt_tokens": 5000,
         "completion_tokens": 700,
-        "cost": 0.0012,
         "prompt_tokens_details": {"cached_tokens": 1000},
-        "prompt_cache_hit_tokens": 1000,
         "completion_tokens_details": {"reasoning_tokens": 200},
     }
     half = len(text) // 2
@@ -71,7 +68,7 @@ def written(answer, finish="stop"):
 
 
 def handed_in(answer, finish="tool_calls"):
-    """The same answer as the arguments of the strict call."""
+    """The same answer as arguments of the strict function call."""
     text = json.dumps(answer)
     half = len(text) // 2
     pieces = [{"name": "answer", "arguments": ""}, *({"arguments": t} for t in (text[:half], text[half:]))]  # fmt: skip
@@ -89,7 +86,7 @@ def called(*calls, text=None, finish="tool_calls", **reasoning):
     message = {"content": text, "tool_calls": tool_calls, **reasoning}  # fmt: skip
     return httpx.Response(
         200,
-        # Empty lines keep the connection open until the answer is there.
+        # Hosts send empty lines as keep-alive before the answer.
         text="\n\n"
         + json.dumps(
             {
@@ -101,7 +98,7 @@ def called(*calls, text=None, finish="tool_calls", **reasoning):
 
 
 class Host:
-    """Plays one response per request and keeps what it was sent."""
+    """Returns one scripted response per request and records the requests."""
 
     def __init__(self, *responses, service=DeepSeek, models=(FLASH,), **how):
         self.responses, self.sent, self.paths = list(responses), [], []
@@ -142,12 +139,12 @@ def ask(client, text="Move the venue to Friday"):
 
 
 def genuine(events):
-    """A model decided this, not the fixed rules."""
+    """Whether the draft comes from a model and contains the expected decisions."""
     assert events[-1]["draft"].get("mode") != "extractive"
     return outcome(events) == DECIDED
 
 
-def test_deepseek_hands_in_every_answer_through_a_strict_call():
+def test_deepseek_answers_through_a_strict_call():
     found = handed_in(draft(*FOUND))
     host = Host(found, found, handed_in(NOTHING), strict=True)
     assert genuine(organise(chain(host)))
@@ -155,14 +152,14 @@ def test_deepseek_hands_in_every_answer_through_a_strict_call():
     for body in host.sent:
         [tool] = body["tools"]
         assert body["tool_choice"] == {"type": "function", "function": {"name": "answer"}}  # fmt: skip
-        # A forced call and silent thinking exclude each other. The answer holds the reasoning.
+        # A required call can't be combined with hidden reasoning.
         assert body["reasoning_effort"] == "none" and "response_format" not in body
         assert tool["function"]["strict"] and "$ref" not in json.dumps(tool)
-        # The call carries the schema, so the instructions don't pay for it twice.
+        # The schema is part of the call, so the instructions don't repeat it.
         assert "EXAMPLE JSON" not in body["messages"][0]["content"]
 
     def complete(schema):
-        """DeepSeek refuses a schema with an optional or an unlisted field."""
+        """Whether all fields are required and listed, as strict mode expects."""
         if isinstance(schema, list):
             return all(map(complete, schema))
         if not isinstance(schema, dict):
@@ -176,7 +173,7 @@ def test_deepseek_hands_in_every_answer_through_a_strict_call():
     assert all(complete(b["tools"][0]["function"]["parameters"]) for b in host.sent)
 
 
-def test_without_the_beta_deepseek_is_shown_the_exact_shape():
+def test_json_mode_describes_the_schema_in_the_instructions():
     host = Host(written(draft(*FOUND)), written(NOTHING))
     assert genuine(organise(chain(host)))
     first, second = host.sent
@@ -184,7 +181,7 @@ def test_without_the_beta_deepseek_is_shown_the_exact_shape():
     assert first["model"] == second["model"] == "deepseek-flash"
     assert first["reasoning_effort"] == "none" and first["stream"] is True
     assert first["response_format"] == {"type": "json_object"}
-    # The schema and an example follow the instructions. JSON mode needs both.
+    # JSON mode needs the schema and an example after the instructions.
     system = first["messages"][0]["content"]
     written_out = system.split("in this order:\n", 1)[1].split("\n", 1)[0]
     schema = json.loads(written_out)
@@ -192,17 +189,17 @@ def test_without_the_beta_deepseek_is_shown_the_exact_shape():
     task = schema["properties"]["tasks"]["items"]
     assert task["required"] == list(task["properties"]) and "title" in task["required"]
     assert "The final timing words exactly as written" in system
-    # DeepSeek asks for an example in the prompt. It holds no fact that could leak into a draft.
+    # The example only contains placeholders.
     sample = json.loads(system.rsplit("\n", 1)[-1])
     assert list(sample) == list(schema["properties"])
     assert list(sample["tasks"][0]) == task["required"]
     assert sample["tasks"][0]["owner"] == sample["tasks"][0]["date"] == "…"
-    # A filled-in question would invite the model to ask one every time.
+    # Optional questions are null in the example.
     assert sample["tasks"][0]["ask"] is None and sample["meeting_day"]["clues"]
     assert json.loads(first["messages"][1]["content"])["text"] == meeting().text
 
 
-def test_other_hosts_have_to_enforce_the_shape():
+def test_other_hosts_must_enforce_the_schema():
     host = Host(written(draft(*FOUND)), written(NOTHING), service=OpenRouter, models=HOSTED)  # fmt: skip
     assert genuine(organise(chain(host)))
     [first, _] = host.sent
@@ -227,12 +224,12 @@ def slow():
         httpx.Response(400),
         httpx.ConnectError("down"),
         slow,
-        # The status was 200, but the answer never came or stopped halfway.
+        # Status 200, but the answer is missing or incomplete.
         sse({"error": {"code": 429, "message": "private"}, "choices": []}),
         sse(chunk(content='{"title": "Kick'), {"error": {"code": 502}, "choices": []}),
         written(json.dumps(draft(*FOUND))[:300], "length"),
         written(json.dumps(draft(*FOUND))[:300], "insufficient_system_resource"),
-        # Blank, spaces only, not JSON, or JSON in another shape.
+        # Empty, only spaces, not JSON, or JSON with another schema.
         written("", "stop"),
         written("     "),
         written("Sure! Here are the tasks."),
@@ -240,16 +237,16 @@ def slow():
     ],
     ids=lambda b: getattr(b, "__name__", None) or type(b).__name__,
 )
-def test_every_kind_of_failure_ends_with_a_real_answer(broken, monkeypatch, caplog):
+def test_every_failure_is_handled_by_the_next_route(broken, monkeypatch, caplog):
     monkeypatch.setitem(relay.PATIENCE, "stream", 0.1)
     first, second = Host(broken), Host(written(draft(*FOUND)), written(NOTHING))
-    # Whatever is left of the note belongs to the second model, which also rereads it.
+    # The second model completes the request, including the reread.
     first.responses += [httpx.Response(503)] * 3
     assert genuine(organise(chain(first, second)))
     assert "private" not in caplog.text and "Marcus" not in caplog.text
 
 
-def test_a_failed_reread_is_done_by_the_next_model():
+def test_a_failed_reread_is_repeated_by_the_next_model():
     first = Host(written(draft(*FOUND)), written("oops"), httpx.Response(503))
     second = Host(written(NOTHING))
     events = organise(chain(first, second))
@@ -261,19 +258,19 @@ def test_google_takes_over_with_the_same_request():
     google = Google(Model(draft(*FOUND), NOTHING))
     down = Host(httpx.Response(402))
     assert genuine(organise(chain(down, google)))
-    # The reread skips the service that has just failed instead of waiting for it again.
+    # The reread skips the route that failed before.
     assert len(down.sent) == 1 and len(google.client.requests) == 2
 
 
-def test_rules_are_the_very_last_resort():
+def test_rules_are_used_if_every_route_fails():
     hosts = [Host(*[httpx.Response(402)] * 4) for _ in range(3)]
     events = organise(chain(*hosts))
     assert events[-1]["draft"]["mode"] == "extractive"
-    # Out of credits everywhere. Nobody is asked twice for the same note.
+    # A refused account is not asked again for the same note.
     assert [len(h.sent) for h in hosts] == [1, 1, 1]
 
 
-def test_a_route_rests_and_comes_back():
+def test_a_failed_route_is_paused_and_used_again():
     async def run():
         first, second = Host(httpx.Response(429), written("{}")), Host(*[written("{}") for _ in range(2)])  # fmt: skip
         line = chain(first, second)
@@ -289,7 +286,7 @@ def test_a_route_rests_and_comes_back():
         line.routes[0].until = 0
         await once()
         assert len(first.sent) == 2
-        # If all of them rest, trying one is still better than giving up.
+        # If all routes are paused, they are still tried in order.
         for route in line.routes:
             route.until = float("inf")
         assert [r.name for r in line.order()] == ["first", "second"]
@@ -297,7 +294,7 @@ def test_a_route_rests_and_comes_back():
     asyncio.run(run())
 
 
-def test_answers_to_questions_survive_an_outage():
+def test_answers_are_kept_during_an_outage():
     moved = {**DEMO, "date": "2027-01-12", "ask": None}
     second = Host(written(edit(0, moved)))
     line = chain(Host(httpx.Response(503)), second)
@@ -324,7 +321,7 @@ def test_ask_mira_uses_tools_and_keeps_the_reasoning(why):
     result = ask(chain(host))
     assert edits(result) == {"venue": {"date": "2027-01-08"}} and not result["local"]
     first, second = host.sent
-    # DeepSeek refuses a forced call while it thinks.
+    # DeepSeek doesn't support a required call while reasoning is on.
     assert first["tool_choice"] == "auto" and "response_format" not in first
     assert first["reasoning_effort"] == "low"
     assert "Reply only with function calls" in first["messages"][0]["content"]
@@ -332,7 +329,7 @@ def test_ask_mira_uses_tools_and_keeps_the_reasoning(why):
     assert first["tools"][0]["function"]["name"] and first["tools"][0]["type"] == "function"  # fmt: skip
     _, asked, said, told = second["messages"]
     assert asked["role"] == "user" and "Move the venue" in asked["content"]
-    # DeepSeek answers 400 when its reasoning is missing. It goes back once, in full.
+    # DeepSeek requires its reasoning in the next round. It is returned once and unchanged.
     returned = {k: v for k, v in said.items() if k.startswith("reasoning")}
     best = "reasoning_details" if "reasoning_details" in why else next(iter(why), "")
     assert returned == ({best: why[best]} if why else {})
@@ -355,7 +352,7 @@ def test_ask_mira_uses_tools_and_keeps_the_reasoning(why):
 )
 def test_ask_mira_starts_over_with_another_model(broken, monkeypatch):
     monkeypatch.setitem(relay.PATIENCE, "whole", 0.1)
-    # The first model breaks down in the middle of a plan. None of that plan is kept.
+    # The first model fails during a plan. Its unfinished plan is discarded.
     first = Host(called(("delete_tasks", {"tasks": ["T1"]})), broken)
     second = Host(called(MOVE, DONE))
     result = ask(chain(first, second))
@@ -364,7 +361,7 @@ def test_ask_mira_starts_over_with_another_model(broken, monkeypatch):
     assert "private" not in json.dumps(result)
 
 
-def test_plain_words_count_as_the_finish_call():
+def test_plain_text_counts_as_the_finish_call():
     host = Host(called(MOVE), called(text="Friday it is.", reasoning_content="Hm."))
     result = ask(chain(host))
     assert edits(result) == {"venue": {"date": "2027-01-08"}}
@@ -379,38 +376,19 @@ def test_the_last_round_only_offers_finish():
     assert len(offered[0]) > 10 and offered[-1] == ["finish"]
 
 
-def test_broken_arguments_go_back_to_the_model():
+def test_invalid_arguments_are_returned_to_the_model():
     host = Host(called(("edit_tasks", '{"tasks": ["T1"')), called(MOVE, DONE))
     assert edits(ask(chain(host))) == {"venue": {"date": "2027-01-08"}}
     assert "error" in host.sent[1]["messages"][-1]["content"]
 
 
-def test_the_log_names_the_model_that_answered_and_what_it_cost(caplog):
+def test_the_log_names_the_model_and_its_tokens(caplog):
     caplog.set_level(logging.INFO, "mira.usage")
     organise(chain(Host(written(draft(*FOUND)), written(NOTHING), service=OpenRouter)))
-    assert "host/model: 5,000 in (1,000 cached), 500 out, 200 thinking, $0.0012" in caplog.text  # fmt: skip
+    assert "host/model: 5,000 in (1,000 cached), 500 out, 200 thinking" in caplog.text
 
 
-@pytest.mark.parametrize(
-    ("now", "times"),
-    [("2026-12-28 07:00", 2), ("2026-12-28 05:30", 1), ("2026-12-27 07:00", 1)],
-    ids=["peak", "between peaks", "Sunday"],
-)
-def test_deepseek_prices_follow_the_hour(now, times, monkeypatch):
-    clock = SimpleNamespace(
-        now=lambda zone: datetime.fromisoformat(now).replace(tzinfo=zone)
-    )
-    monkeypatch.setattr(relay, "datetime", clock)
-    spent = {
-        "prompt_tokens": 2_000_000,
-        "prompt_cache_hit_tokens": 1_000_000,
-        "completion_tokens": 1_000_000,
-    }
-    cost = DeepSeek(None, [FLASH]).cost(spent)
-    assert cost == pytest.approx(0.753 * times)
-
-
-def test_routes_follow_the_keys(monkeypatch):
+def test_routes_follow_the_configured_keys(monkeypatch):
     for name in ("DEEPSEEK", "OPENROUTER", "GEMINI"):
         monkeypatch.delenv(f"{name}_API_KEY", raising=False)
         monkeypatch.delenv(f"{name}_BASE_URL", raising=False)
@@ -430,24 +408,23 @@ def test_routes_follow_the_keys(monkeypatch):
         "DeepSeek on OpenRouter",
         "Gemini on Google",
         "Gemini on OpenRouter",
-        "Free models",
+        "Open models",
     ]
     addresses = [str(r.service.http.base_url) for r in relay.connect().routes[2:4]]
     assert addresses == ["https://api.deepseek.com", "https://openrouter.ai/api/v1/"]
     monkeypatch.setenv("MIRA_FIRST_MODEL", "Gemini")
     assert names()[:3] == ["Gemini on Google", "Gemini on OpenRouter", "DeepSeek"]
-    # A list may name three models, and the free route must never reach a paid one.
-    assert len(HOSTED) <= 3 and len(FREE) <= 3
-    assert all(name.endswith(":free") for name in FREE)
+    # OpenRouter accepts at most three models per request.
+    assert len(HOSTED) <= 3 and len(OPEN) <= 3
 
 
-def test_references_are_written_out_completely():
+def test_schema_references_are_replaced():
     text = json.dumps(relay.inline(THINK_SCHEMA))
     assert "$ref" not in text and "$defs" not in text
     assert SimpleNamespace(**relay.arguments("[1]")) == SimpleNamespace()
 
 
-def test_a_blank_answer_is_read_again_by_deepseek_itself():
+def test_a_blank_answer_is_repeated_by_deepseek():
     flash = Host(written("   "))
     pro = Host(written(draft(*FOUND)), written(NOTHING), models=[PRO])
     gemini = Host(service=OpenRouter, models=None)
@@ -461,14 +438,14 @@ def test_two_readings_of_a_long_note_are_compared():
     host = Host(handed_in(draft(*FOUND)), handed_in(draft(slip, *FOUND[1:])), handed_in(NOTHING), strict=True)  # fmt: skip
     assert genuine(organise(chain(host)))
     first, other, reread = [json.loads(b["messages"][1]["content"]) for b in host.sent]
-    # Neither reader sees the other one. Only the reread compares them.
+    # Both readings are independent. The reread compares them.
     assert first == other and "second_reading" not in first
     assert reread["second_reading"]["tasks"][0]["owner"] == "Priya"
     assert reread["draft"][0]["owner"] == FOUND[0]["owner"]
 
 
 @pytest.mark.parametrize("broken", [httpx.Response(503), written("   "), slow])
-def test_the_draft_goes_on_without_a_second_reading(broken, monkeypatch):
+def test_the_second_reading_is_optional(broken, monkeypatch):
     monkeypatch.setattr(agent, "OTHER_WAITS", 0.1)
     host = Host(handed_in(draft(*FOUND)), broken, handed_in(NOTHING), strict=True)
     assert genuine(organise(chain(host)))
@@ -482,59 +459,58 @@ def test_a_short_note_is_read_once():
     assert len(host.sent) == 2
 
 
-def test_only_a_quick_model_reads_twice():
-    for how in ({}, {"service": OpenRouter, "models": FREE}):
+def test_only_a_fast_model_reads_twice():
+    for how in ({}, {"service": OpenRouter, "models": OPEN}):
         host = Host(written(draft(*FOUND)), written(NOTHING), **how)
         assert genuine(organise(chain(host))) and len(host.sent) == 2
 
 
-@pytest.mark.parametrize("credit", [True, False])
-def test_after_two_blank_answers_another_company_is_asked(credit):
+@pytest.mark.parametrize("available", [True, False])
+def test_two_blank_answers_lead_to_another_provider(available):
     blank = written("  ")
     direct = Host(blank, blank, written(draft(*FOUND)), written(NOTHING))
     twins = [DeepSeek(direct.service.http, [m]) for m in (FLASH, PRO)]
-    replies = [written(draft(*FOUND)), written(NOTHING)] if credit else [httpx.Response(402)]  # fmt: skip
+    replies = [written(draft(*FOUND)), written(NOTHING)] if available else [httpx.Response(402)]  # fmt: skip
     other = Host(*replies, service=OpenRouter, models=HOSTED)
     assert genuine(organise(chain(direct, *twins, other)))
-    # Without credit there, DeepSeek gets the note back.
-    assert [len(direct.sent), len(other.sent)] == ([2, 2] if credit else [4, 1])
+    # If the other provider refuses the request, DeepSeek is asked again.
+    assert [len(direct.sent), len(other.sent)] == ([2, 2] if available else [4, 1])
 
 
-def test_backups_cost_nothing_while_deepseek_works():
+def test_backups_are_not_called_while_deepseek_works():
     gemini = Host(service=OpenRouter, models=None)
-    free = Host(service=OpenRouter, models=FREE)
-    line = chain(Host(written(draft(*FOUND)), written(NOTHING)), gemini, free)
+    last = Host(service=OpenRouter, models=OPEN)
+    line = chain(Host(written(draft(*FOUND)), written(NOTHING)), gemini, last)
     assert genuine(organise(line))
-    line = chain(Host(called(MOVE, DONE)), gemini, free)
+    line = chain(Host(called(MOVE, DONE)), gemini, last)
     assert edits(ask(line)) == {"venue": {"date": "2027-01-08"}}
-    assert gemini.sent == free.sent == []
+    assert gemini.sent == last.sent == []
 
 
 @pytest.mark.parametrize(
     ("broken", "asked"),
     [(slow, 0), (httpx.Response(402), 0), (httpx.Response(503), 1)],
-    ids=["silent", "no credit", "overloaded"],
+    ids=["silent", "refused", "overloaded"],
 )
-def test_an_outage_at_deepseek_is_only_waited_for_once(broken, asked, monkeypatch):
+def test_an_account_failure_pauses_all_its_routes(broken, asked, monkeypatch):
     monkeypatch.setitem(relay.PATIENCE, "stream", 0.1)
     direct = Host(broken, httpx.Response(503))
     pro = DeepSeek(direct.service.http, [PRO])
     other = Host(written(draft(*FOUND)), written(NOTHING), service=OpenRouter, models=HOSTED)  # fmt: skip
     line = chain(direct, pro, other)
     assert genuine(organise(line))
-    # An overloaded model says nothing about the other one. Silence and an empty account do.
+    # An overload affects one model. A missing response or a refusal affects the account.
     assert [r["model"] for r in direct.sent] == [FLASH, PRO][: 1 + asked]
     assert [r.ready for r in line.routes] == [False, False, True]
 
 
-def test_a_dead_gemini_does_no_harm():
-    """The worst day: DeepSeek is down and Gemini has no credit. The free models still finish."""
+def test_the_open_models_answer_if_all_others_fail():
     deepseek = Host(httpx.Response(503))
     gemini = Host(httpx.Response(402), service=OpenRouter, models=None)
-    free = Host(written(draft(*FOUND)), written(NOTHING), service=OpenRouter, models=FREE)  # fmt: skip
-    assert genuine(organise(chain(deepseek, gemini, free)))
-    assert len(gemini.sent) == 1 and len(free.sent) == 2
-    # Gemini takes the plain request, because it follows a schema without an example.
+    last = Host(written(draft(*FOUND)), written(NOTHING), service=OpenRouter, models=OPEN)  # fmt: skip
+    assert genuine(organise(chain(deepseek, gemini, last)))
+    assert len(gemini.sent) == 1 and len(last.sent) == 2
+    # Gemini follows the schema without an example in the instructions.
     [asked] = gemini.sent
     assert asked["models"] == ["google/gemini-3.8-flash"]
     assert "EXAMPLE JSON" not in asked["messages"][0]["content"]

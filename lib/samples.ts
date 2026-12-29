@@ -1,5 +1,7 @@
-/** The meetings under "Try an example". People and projects are invented. Deadlines are words such
- *  as "tomorrow" or "by Friday" instead of dates, so an example never gets old. */
+/**
+ * Example meetings for "Try an example", with fictional people and projects.
+ * Deadlines are relative, such as "tomorrow" or "by Friday", so they stay valid.
+ */
 export const samples = [
   { title: "Design review", text: `Mobile checkout, design review
 Amina, Ravi, Zoë and Pieter were there. Lindiwe couldn't make it and sent her comments by email.
@@ -163,5 +165,5 @@ That's plenty of time. Last time we were done by half past eight.
 Then that's everything. 24 readers, no stream, and we stay under the limit. Thanks, all.` },
 ];
 
-/** An example that nobody has changed. It makes way for the next note without a question. */
+/** Whether a text is an unmodified example. */
 export const isExample = (text: string) => samples.some(sample => sample.text === text.trim());

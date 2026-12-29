@@ -1,4 +1,4 @@
-"""Reproduce the inline-transcript failure without API credentials."""
+"""Rule-based analysis of a transcript with inline timestamps."""
 
 import asyncio
 from datetime import date

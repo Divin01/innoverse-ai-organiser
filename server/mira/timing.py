@@ -1,4 +1,4 @@
-"""Resolve quoted deadlines as local wall times, without inventing missing hours."""
+"""Resolve quoted deadlines to local dates and times. Missing times stay empty."""
 
 import re
 from datetime import date, datetime, time, timedelta
@@ -25,7 +25,7 @@ WEEKDAY = r"(?:mon|tues|wednes|thurs|fri|satur|sun)day"
 ORDINAL = r"\d{1,2}(?:st|nd|rd|th)?"
 NAMED = rf"(?:{MONTH} {ORDINAL}|{ORDINAL} {MONTH})"
 DATED = rf"(?:\d{{4}}-\d\d-\d\d|{NAMED},? \d{{4}})"
-# "Thursday, 7 January" is one deadline. Reading it as two loses the date.
+# A weekday with a date, such as "Thursday, 7 January", is a single deadline.
 SPOKEN = rf"(?:next week |this |next )?{WEEKDAY},? (?:the )?(?:{DATED}|{NAMED})"
 PAIRED = re.compile(
     rf"(?:next week |this |next )?(?P<weekday>{WEEKDAY}),? (?:the )?(?P<day>{DATED}|{NAMED})"
@@ -40,13 +40,13 @@ CLOCK = (
     r"(?:noon|midnight|(?:0?[1-9]|1[0-2])(?::[0-5]\d)?[ \t]*[ap]\.?m\.?|"
     r"(?:[01]?\d|2[0-3])[:h][0-5]\d)"
 )
-# Match a continuous phrase in either order. Never cross a transcript line.
+# A continuous phrase within one line, with the day and the time in either order.
 PHRASE = (
     rf"(?:(?:due )?(?:before|by|on|at|due) )?(?:"
     rf"{DAY}(?:,? (?:at |by |before )?{CLOCK})?|{CLOCK}(?:,? (?:on |by )?{DAY})?|"
     rf"{DURATION}|as soon as possible|before \w+)"
 )
-# A window, not a day. Nobody may turn one of these into an exact deadline.
+# Periods without an exact day.
 VAGUE = re.compile(
     r"\b(?:(?:next|this|coming) (?:week|month|quarter|year)|soon|asap|as soon as possible|sometime|eventually|whenever|later)\b",
     re.IGNORECASE,
@@ -71,7 +71,10 @@ def number(value: str) -> int:
 
 
 def deadline(phrase: str, anchor: date) -> str:
-    """Use the next occurrence for a named month and day. Reject ambiguous numeric dates."""
+    """Resolve a phrase to an ISO date. Ambiguous phrases return an empty string.
+
+    A month and day without a year refer to their next occurrence.
+    """
     value = re.sub(
         r"^(?:due\s+)?(?:by|on|due|before the end of|end of)\s+",
         "",
@@ -104,7 +107,7 @@ def deadline(phrase: str, anchor: date) -> str:
     offset = {"today": 0, "tonight": 0, "tomorrow": 1, "the day after tomorrow": 2}.get(
         value
     )
-    # A bare weekday means its next occurrence, including the note day itself.
+    # A weekday refers to its next occurrence, including the day of the note.
     weekday = re.sub(r" (morning|afternoon|evening)$", "", value.removeprefix("this "))
     if weekday in WEEKDAYS:
         offset = (WEEKDAYS.index(weekday) - anchor.weekday()) % 7
@@ -144,7 +147,7 @@ def nearest(day: date, weekday: str) -> str:
 
 
 def weekday_clash(phrase: str, anchor: date) -> list[str]:
-    """Both readings when a named weekday and its calendar date disagree."""
+    """Return both possible dates if a weekday doesn't match its date."""
     match = PAIRED.search(phrase.casefold())
     target = deadline(match["day"], anchor) if match else ""
     if not target:
@@ -167,7 +170,7 @@ def clock_value(value: str) -> str:
 def resolve_due(
     phrase: str, excerpt: str, anchor: date, reference: str | None
 ) -> tuple[str, str | None]:
-    """Verify the quote and recover adjacent timing if a model clipped the phrase."""
+    """Resolve a deadline quoted in the excerpt, including adjacent words the quote left out."""
     source = HEADER.sub("", excerpt).casefold()
     value = phrase.casefold().strip(" .,")
     if not value or not re.search(rf"(?<!\w){re.escape(value)}(?!\w)", source):
@@ -199,7 +202,7 @@ def resolve_due(
     day = re.search(DAY, value)
     due = deadline(day[0], anchor) if day else ""
     time_str = clock_value(clock[0])
-    # The tracker has inclusive minute precision. Keep the original bound in the quote.
+    # Deadlines are inclusive, so "before 16:00" becomes 15:59.
     if due and value[: clock.start()].endswith("before "):
         try:
             last = datetime.fromisoformat(f"{due}T{time_str}") - timedelta(minutes=1)
@@ -212,7 +215,7 @@ def resolve_due(
 def action_title(
     title: str, due: str, clock: str | None, anchor: date, reference: str | None
 ) -> str:
-    """Do not leave an editable deadline duplicated in the action title."""
+    """Remove a deadline from the title if it matches the deadline of the task."""
     suffix = ENDING.search(title.rstrip(".!"))
     if not suffix or not due:
         return title

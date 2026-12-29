@@ -1,6 +1,6 @@
-"""What the model fills in, and the rule-based checks used only when it is unreachable.
+"""Schemas for the answers of the model, and rule-based checks for drafts without a model.
 
-With the model available, agent.py and review.py leave every decision to it.
+agent.py and review.py use the schemas. The rules only apply if no model is available.
 """
 
 import re
@@ -58,12 +58,12 @@ class NoteInput(Schema):
 
 
 def clip(limit: int):
-    """Shorten a quote or a list that runs long instead of rejecting a whole analysis."""
+    """Shorten long text and lists instead of rejecting the complete answer."""
     return BeforeValidator(lambda v: v[:limit] if isinstance(v, (str, list)) else v)
 
 
 def shorten(limit: int):
-    """The same for sentences people read. They end on a whole word."""
+    """Shorten displayed text at a word boundary."""
 
     def cut(value):
         if not isinstance(value, str) or len(value := value.strip()) <= limit:
@@ -74,7 +74,7 @@ def shorten(limit: int):
 
 
 def blank(value) -> bool:
-    """Models sometimes write the word null where they mean to leave a field empty."""
+    """Whether a value is empty or a placeholder such as the word "null"."""
     return isinstance(value, str) and value.strip(" .\"'").casefold() in {
         "",
         "null",
@@ -84,7 +84,7 @@ def blank(value) -> bool:
 
 
 class Filled(Schema):
-    """Filled in by the model. A field that may stay empty is empty when it says so in words."""
+    """Base class for model answers. Placeholders in optional fields become None."""
 
     @model_validator(mode="before")
     @classmethod
@@ -163,7 +163,7 @@ class Action(Filled):
         default=None,
         description="Only when the whole note cannot settle a detail of this task. Never which day the meeting was, because meeting_day already asks that.",
     )
-    # Answers from the human. Never part of the schema the model fills in.
+    # The reviewer's answers. They are not part of the schema for the model.
     settled: dict[Literal["owner", "deadline"], str] = {}
 
 
@@ -211,7 +211,7 @@ class Extraction(Filled):
     meeting_day: MeetingDay | None = None
     reflection: Annotated[list[Thought], clip(8)] = []
     title: Annotated[str, shorten(120)] = Field(min_length=1)
-    # Empty is allowed here, so that the reread can write it. finish() never returns it empty.
+    # Can be empty, because a reread can still add it. finish() always returns a summary.
     summary: Annotated[str, shorten(900)]
     tasks: list[Action] = Field(max_length=60)
 
@@ -261,11 +261,11 @@ class Audit(Recheck):
 
 
 class State(Schema):
-    """Everything needed to continue after the human replies. The browser holds it."""
+    """State for continuing an analysis with the reviewer's answers. Kept by the browser."""
 
     draft: Extraction
     audit: Audit
-    # The day this draft counts from. A different one in the reply means it was corrected.
+    # The day the draft is based on. A different day in the reply is a correction.
     day: date | None = None
     said: list[Annotated[str, clip(500)]] = Field(default=[], max_length=16)
     mode: Literal["extractive"] | None = None
@@ -286,21 +286,20 @@ class Reply(Schema):
 
 
 class InvalidDraft(Exception):
-    """Model response is incomplete or includes an unsupported passage."""
+    """The model's answer is invalid or quotes text that is not in the note."""
 
 
 def uncovered_requests(text: str, existing: list[Action]) -> list[Action]:
-    """Surface standalone unchecked commands that neither model pass covered."""
+    """Find standalone requests that the existing tasks don't cover."""
     result = []
-    # Explicit cancellations and superseded plans need contextual judgement.
+    # Cancelled and changed plans can't be resolved by rule, so nothing is added.
     if re.search(
         r"\b(cancel\w*|already|no longer|ignore|discard|instead|completed|done|don't|not needed)\b",
         text,
         re.IGNORECASE,
     ):
         return result
-    # Keep the exact quote for the UI. The command itself may follow a
-    # bullet, a spoken transition or a first-person commitment.
+    # The excerpt keeps the complete line. The title leaves out bullets and introductory phrases.
     for line in re.split(r"\n+|(?<=[.!?])\s+", text):
         line = line.strip()
         value = re.sub(
@@ -344,7 +343,7 @@ def uncovered_requests(text: str, existing: list[Action]) -> list[Action]:
 
 
 def open_requests(text: str, existing: list[Action]) -> list[Action]:
-    """An explicit open assignment can survive other changes of plan in the meeting."""
+    """Find open requests such as "someone needs to", unless they were settled later."""
     found: list[Action] = []
     for match in OPEN_REQUEST.finditer(text):
         if len(existing) + len(found) >= 60:
@@ -397,7 +396,7 @@ def open_requests(text: str, existing: list[Action]) -> list[Action]:
         ):
             continue
         later = text[match.end() + len(clause) :]
-        # Never bring back an item after its own cancellation, handover or completion.
+        # Skip requests that were cancelled, handed over or completed later.
         if re.match(r"^\s*\?", later) or any(
             re.search(
                 r"(?i)\b(?:cancel\w*|don['’]t|on hold|hold off|scrap\w*|ignore|already|no longer|completed|done|instead|not needed|will|i['’]ll)\b",
@@ -430,12 +429,12 @@ def open_requests(text: str, existing: list[Action]) -> list[Action]:
 
 
 def uncovered_promises(text: str, existing: list[Action]) -> list[Action]:
-    """Backstop for crisp spoken commitments, including a second verb in one turn."""
+    """Find spoken commitments that the existing tasks don't cover."""
     turns = get_turns(text)
     found: list[Action] = []
     if not turns:
         return found
-    # Never resurrect work when the conversation includes a potential cancellation.
+    # Nothing is added if the conversation contains a possible cancellation.
     if re.search(
         r"(?i)\b(?:cancel\w*|disregard|instead|no longer|already (?:sent|done|booked|completed)|taken over|scrap\w*|won['’]t|don['’]t need)\b",
         text,
@@ -514,7 +513,7 @@ def revise(draft: Extraction, audit: Audit) -> Extraction:
     tasks = []
     for i, task in enumerate(draft.tasks):
         changed = changes.get(i, task)
-        # The human's answers outlive every later pass.
+        # The reviewer's answers are kept in every later pass.
         if changed is None and any(task.settled.values()):
             changed = task
         if changed and changed is not task:
@@ -529,7 +528,7 @@ def revise(draft: Extraction, audit: Audit) -> Extraction:
 
 
 def project_name(text: str, proposed: str | None) -> str:
-    """Suggest only. The user must confirm project creation or linking."""
+    """Suggest a project name, which the user confirms in the review."""
     group = re.match(
         r"(?i)^WhatsApp Group:\s*(Project [\w &'-]{1,32}?)(?:\s+[–—-]\s+|\n|$)", text
     )
@@ -609,14 +608,14 @@ def apply_audit(
 
 
 def contextual_evidence(task: Action, text: str) -> tuple[str, str]:
-    """Recover a clipped antecedent only when it is adjacent and unambiguous."""
+    """Complete a quote that leaves out an adjacent and unambiguous name or deadline."""
     quote, owner = task.excerpt, task.owner or ""
     if text.count(quote) != 1:
         return quote, owner
     position = text.index(quote)
     prefix = text[max(0, position - 110) : position]
-    # A turn can contain two commitments with different clocks. Narrow a
-    # multi-sentence citation only when one sentence uniquely matches the task.
+    # A turn can contain several commitments. A quote of several sentences is reduced to one if
+    # only that sentence matches the task.
     parts = re.split(r"(?<=[.!?])\s+", quote)
     if len(parts) > 1:
         terms = set(re.findall(r"\w{4,}", task.title.casefold())) - {
@@ -634,14 +633,13 @@ def contextual_evidence(task: Action, text: str) -> tuple[str, str]:
             quote = matches[0]
             position = text.index(quote, position)
             prefix = text[max(0, position - 110) : position]
-    # Extend only a quoted timing suffix, and only within this same phrase.
+    # Complete a deadline that was cut off within its phrase.
     if task.due and quote.casefold().endswith(task.due.casefold()):
         start = position + len(quote) - len(task.due)
         timing = TIMING.match(text, start)
         if timing and len(task.due) < len(timing[0]) and timing.end() - position <= 900:
             quote = text[position : timing.end()]
-    # Sometimes the excerpt stops immediately before the due phrase. Recover
-    # only a contiguous suffix of this clause, never the next speaker's words.
+    # Add a deadline that directly follows the quote in the same clause.
     end = position + len(quote)
     joiner = re.match(r",?[ \t]+", text[end:])
     if (
@@ -656,7 +654,7 @@ def contextual_evidence(task: Action, text: str) -> tuple[str, str]:
             and (not task.due or task.due.casefold() in suffix[0].casefold())
         ):
             quote = text[position : suffix.end()]
-    # Include names split away from their verb by the model, e.g. 'Sarah | is sending'.
+    # Add a name that was separated from its verb, such as "Sarah | is sending".
     if owner and re.match(r"(?i)^(will|needs?|must|has|is|should|to)\b", quote):
         subject = re.search(rf"(?<!\w){re.escape(owner)}\s+$", prefix, re.IGNORECASE)
         if subject:
@@ -713,8 +711,7 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
         due = ""
         clock = None
         timings = [m[0] for m in TIMING.finditer(body)]
-        # Re-read the literal clause before asking. Never choose between two
-        # dates by proximity, or silently replace a fabricated timing string.
+        # Without a deadline in the draft, the quote is used if it contains exactly one.
         single = len(timings) == 1 and not re.search(
             r"(?i)\b(?:maybe|instead of|tentative|either|might|unsure|no rush|not confirmed|last|since|originally|yesterday)\b",
             body,
@@ -790,8 +787,7 @@ def verified(draft: Extraction, note: NoteInput) -> dict:
                     *weekday_clash(phrase or "", note.date),
                 )
             )
-        # An accepted handoff can include a more precise time than the earlier
-        # request. Match the same outcome and day, never two independent promises.
+        # An accepted request replaces the earlier one with the same title and day.
         if direct and turn and owner == turn.speaker:
             for previous in tasks.copy():
                 if (

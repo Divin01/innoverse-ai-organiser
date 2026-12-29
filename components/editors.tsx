@@ -123,12 +123,12 @@ export function NoteEditor({ note, review }: { note: Note; review?: Review }) {
     if (review) setTasks([...tasks, task]);
     else editTask(task);
   }
-  // The note box was emptied when the draft was ready, so its words come back from the note.
+  // Restore the note text to the composer, which was cleared when the draft opened.
   function rewrite() {
     replaceDraft({ draft: note.text, attachment: note.title, reference: { date: form.date, time: form.time ?? "" } });
     open({ kind: "compose" });
   }
-  // "Tomorrow" counts from this day, so correcting it goes back to Mira with the draft it has.
+  // Relative deadlines depend on the note date, so a corrected date starts a new analysis of the draft.
   function recount(draft: Review) {
     const { text } = note;
     const time = form.time ?? "";

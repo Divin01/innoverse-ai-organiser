@@ -17,8 +17,7 @@ export const workspaceSchema = z.object({
   })),
 });
 const stored = z.object({
-  // False while the server has no Firebase to save to. One that doesn't say is still being
-  // updated, so nothing goes there yet and the page tries again.
+  // False if the server has no database. A missing value is an error, so the page tries again.
   enabled: z.boolean(),
   guest: text.default(""),
   profiles: z.array(z.object({ id: z.string().regex(/^[a-f0-9]{32}$/), name: z.string().min(1).max(50) })).default([]),
@@ -28,10 +27,10 @@ export type Stored = z.infer<typeof stored>;
 
 const lists = ["projects", "notes", "tasks"] as const;
 type List = typeof lists[number];
-/** What Firebase holds, as a fingerprint of the settings and of every record. */
+/** Fingerprints of the settings and of each record, as last saved. */
 export type Marks = Record<string, string>;
 
-/** Two different records have a one in 2^53 chance to look the same (cyrb53). */
+/** 53-bit hash of a value (cyrb53). */
 function mark(value: unknown) {
   let a = 0xdeadbeef, b = 0x41c6ce57;
   for (const letter of new TextEncoder().encode(JSON.stringify(value))) {
@@ -46,14 +45,16 @@ function mark(value: unknown) {
 const settings = ({ name, dark, starter }: Data) => ({ name, dark, starter });
 
 export function marks(data: Data): Marks {
-  // Parsing puts every field in the same order, wherever the record came from.
+  // Parsing normalises the order of the fields.
   const clean = workspaceSchema.parse(data);
   return Object.fromEntries([["settings", mark(settings(clean))],
     ...lists.flatMap(list => clean[list].map(row => [list + "/" + row.id, mark(row)]))]);
 }
 
-/** The next save: records that are new or different, the ids that went, and the order. Null when
- *  Firebase has it all. A very large workspace goes out in parts, so call it again afterwards. */
+/**
+ * Build the next save: new and changed records, removed ids and the order. Returns null if
+ * everything is saved. Large workspaces are saved in parts, so it is called again after each save.
+ */
 export function changes(known: Marks, data: Data, room = 300000) {
   const clean = workspaceSchema.parse(data);
   const now = marks(clean);
@@ -83,8 +84,10 @@ export function changes(known: Marks, data: Data, room = 300000) {
 }
 export type Change = NonNullable<ReturnType<typeof changes>>["data"];
 
-/** Bring together what changed here and what changed in Firebase since both looked like `known`.
- *  Null when one record was changed in both places, because only the person can settle that. */
+/**
+ * Merge local and remote changes since the last common state `known`. Returns null if the same
+ * record was changed on both sides, so the user can choose a version.
+ */
 export function merge(known: Marks, here: Data, there: Data): Data | null {
   const mine = workspaceSchema.parse(here), theirs = workspaceSchema.parse(there);
   const ours = marks(mine), other = marks(theirs);
@@ -92,12 +95,12 @@ export function merge(known: Marks, here: Data, there: Data): Data | null {
   function settle<T extends { id: string }>(list: List, a: T[], b: T[]) {
     const local = new Map(a.map(row => [row.id, row])), remote = new Map(b.map(row => [row.id, row]));
     const added = a.filter(row => !remote.has(row.id));
-    // New records go where the app puts them: projects last, everything else on top.
+    // New projects are added at the end, other new records at the top, as in the app.
     return (list === "projects" ? [...b, ...added] : [...added, ...b]).flatMap(({ id }) => {
       const key = list + "/" + id;
       if (ours[key] === other[key] || other[key] === known[key]) return local.get(id) ?? [];
       if (ours[key] === known[key]) return remote.get(id) ?? [];
-      // Deleted in one place and edited in the other. The edit is the safer one to keep.
+      // If a record was deleted on one side and edited on the other, the edit is kept.
       if (local.has(id) && remote.has(id)) clash = true;
       return local.get(id) ?? remote.get(id) ?? [];
     });
@@ -111,21 +114,21 @@ export function merge(known: Marks, here: Data, there: Data): Data | null {
   return clash ? null : merged;
 }
 
-/** One request to the saved copy. Failures have a short name that the page explains. */
+/** Send a request to the workspace API. Failures throw an error with a short code. */
 export async function reach(path: string, profile: string, init: RequestInit = {}) {
   const small = typeof init.body !== "string" || init.body.length < 20000;
   const headers = new Headers(init.headers);
   headers.set("Content-Type", "application/json");
   if (profile) headers.set("x-mira-profile", profile);
   const response = await fetch("/api/workspace" + path, {
-    // Lets a last save finish while the page closes. Browsers allow that for small ones only.
+    // keepalive lets a save finish while the page closes. Browsers limit it to small requests.
     cache: "no-store", keepalive: !!init.method && small, ...init, headers,
   });
   if (response.ok) return response.json();
   throw new Error(({ 401: "denied", 403: "denied", 404: "missing", 409: "conflict", 413: "large", 422: "outdated" } as Record<number, string>)[response.status] ?? "unavailable");
 }
 
-// A profile that is saved in the background must not be listed as the open one.
+// Background saves must not change the active profile.
 const quietly = (background: boolean): HeadersInit => background ? { "x-mira-background": "true" } : {};
 
 export async function loadWorkspace(profile: string, background = false): Promise<Stored> {

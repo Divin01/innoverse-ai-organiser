@@ -1,4 +1,4 @@
-"""Independent extractive draft when the cloud model isn't available."""
+"""Rule-based draft for notes if no model is available."""
 
 import re
 
@@ -21,7 +21,7 @@ def fallback(note: NoteInput) -> dict:
         if lead:
             lead_text = lead[0].lower()
             body = body[lead.end() :].strip()
-            # Spoken confirmations often use a noun phrase or "get X done".
+            # Spoken commitments often use a noun phrase or "get X done".
             if lead_text.endswith("on track for") and re.search(
                 r"(?i)\b(?:report|proposal|draft|invoice|presentation|deck|documentation|brief)\b",
                 body,
@@ -153,7 +153,7 @@ def fallback(note: NoteInput) -> dict:
         note,
         recover=False,
     )
-    # If another speaker offered the same work, avoid silently picking one of them.
+    # The owner stays open if several speakers offered the same work.
     unique = {}
     for item in result["tasks"]:
         key = (

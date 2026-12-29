@@ -1,4 +1,7 @@
-"""Regenerate with python -m server.train_intent. Only synthetic examples are used."""
+"""Train the commitment classifier on synthetic examples.
+
+Run python -m server.train_intent to regenerate mira/intent_weights.py.
+"""
 
 from pathlib import Path
 

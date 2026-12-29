@@ -1,11 +1,11 @@
-"""The small part that is not the model's job.
+"""Calendar, consistency checks and formatting around the model's decisions.
 
-Nothing here decides what a task is, who owns it or when it is due. It gives the model a
-calendar, tells it when a quote or a date does not add up, and applies the human's answers.
-The model may stand by its reading. Then the reviewer sees a hint and the model's answer.
+This module does not decide what a task is, who owns it or when it is due. It provides a calendar,
+reports quotes and dates that don't match the note, and applies the reviewer's answers. The model
+can keep its reading. The reviewer then sees the task together with a hint.
 
-One thing is not left to judgement. "Tuesday, 14 January" cannot be right when the 14th is a
-Thursday, so the model either quotes the words that settle it or the human is asked.
+A weekday that contradicts its date, such as "Tuesday, 14 January" when the 14th is a Thursday,
+requires a quote that settles it. Without one, the reviewer is asked.
 """
 
 import re
@@ -33,8 +33,10 @@ ORIGIN = {
 
 
 def calendar(start: date, weeks: int) -> list[str]:
-    """One line per week, such as "2027-01 Mon 4 Tue 5 Wed 6". The weekday stands next to every
-    day, and the year and month are only written where they change."""
+    """Return one line per week, such as "2027-01 Mon 4 Tue 5 Wed 6".
+
+    The year and month are only written where they change.
+    """
     return [
         " ".join(
             f"{month} " + " ".join(f"{day:%a} {day.day}" for day in days)
@@ -50,10 +52,10 @@ def calendar(start: date, weeks: int) -> list[str]:
 def describe(
     note: NoteInput, found: MeetingDay | None = None, given: NoteInput | None = None
 ) -> dict:
-    """The note, and a calendar to read dates from instead of calculating them."""
+    """Return the note with a calendar, so the model can look dates up."""
     first = note.date - timedelta(days=note.date.weekday(), weeks=13)
     last = first + timedelta(weeks=31)
-    # Old transcripts and distant deadlines fall outside those weeks.
+    # Older transcripts and distant deadlines can fall outside the weeks of the calendar.
     month = note.date.year * 12 + note.date.month - 1
     months = [date(m // 12, m % 12 + 1, 1) for m in range(month - 24, month + 25)]
     rest = groupby(
@@ -72,8 +74,8 @@ def describe(
             )
             + "Doubt it once more."
         )
-    # What stays the same between rereads comes first. The provider charges a fraction for an
-    # opening it has just seen, so "meeting", which can change, belongs after the note.
+    # Fields that stay the same between rereads come first, so the provider can cache the prefix.
+    # "meeting" can change and therefore follows them.
     return {
         "text": note.text,
         "calendar": calendar(first, 31),
@@ -101,7 +103,7 @@ def valid_time(value: str | None) -> str:
 
 
 def contradiction(task: Action, note: NoteInput) -> list[str]:
-    """The date they named, then the nearest day that is the weekday they named."""
+    """Return the named date and the nearest date with the named weekday, if they differ."""
     if task.settled.get("deadline"):
         return []
     named = task.named
@@ -112,13 +114,13 @@ def contradiction(task: Action, note: NoteInput) -> list[str]:
 
 
 def proven(task: Action, corpus: str) -> bool:
-    """Whether the model quoted other words that settle it, not the contradiction itself."""
+    """Whether the model quoted evidence other than the contradiction itself."""
     proof = exact(corpus, task.named.proof or "") if task.named else ""
     return len(proof.split()) > 1 and not exact(proof, task.due or "")
 
 
 def facts(task: Action, note: NoteInput, said: list[str]) -> list[tuple[str, str]]:
-    """What does not add up, worded for the model and for the reviewer."""
+    """List inconsistencies, each with a message for the model and a hint for the reviewer."""
     found = []
     corpus = "\n".join([note.text, *said])
     if not exact(note.text, task.excerpt):
@@ -186,7 +188,7 @@ def facts(task: Action, note: NoteInput, said: list[str]) -> list[tuple[str, str
 
 
 def day_doubt(day: MeetingDay | None) -> str:
-    """The days left by the clues, if the model's own answer is not the same."""
+    """Describe a difference between the days the clues allow and the model's answer."""
     sets = [{d for d in map(valid_day, c.days) if d} for c in day.clues] if day else []
     if not sets:
         return ""
@@ -209,7 +211,7 @@ def objections(draft: Extraction, note: NoteInput, said: list[str]) -> list[dict
         if problem
     ]
     if draft.meeting_day and not draft.meeting_day.known:
-        # The human already gets this question once, with the days to choose from.
+        # The day of the meeting is already asked separately, with the days to choose from.
         found += [
             {
                 "index": index,
@@ -229,7 +231,7 @@ def objections(draft: Extraction, note: NoteInput, said: list[str]) -> list[dict
 
 
 def questions(task: Action, note: NoteInput, said: list[str]) -> list[dict]:
-    """The model's question, plus one for a contradiction it passed over without proof."""
+    """Return the model's question, and one for a contradiction without evidence."""
     asked = task.ask if task.ask and task.ask.field not in task.settled else None
     result = []
     if asked:
@@ -259,13 +261,13 @@ def questions(task: Action, note: NoteInput, said: list[str]) -> list[dict]:
 def meeting(
     draft: Extraction, note: NoteInput, given: NoteInput | None, ask: bool
 ) -> dict:
-    """How the day was worked out, and whether the human still has to pick it."""
+    """Explain how the day was determined and list the options if it is still open."""
     found = draft.meeting_day
     if not found or valid_day(found.date) != note.date.isoformat():
         return {}
     result = {"why": found.why}
     picked = given.date if given and note.reference == "selected" else note.date
-    # Two days that lead to the same deadlines are not worth a question.
+    # The day is only asked if a deadline depends on it.
     open_day = note.reference == "auto" and not found.known and found.decides
     if ask and (open_day or picked != note.date):
         days = [note.date.isoformat(), *map(valid_day, found.options)]
@@ -291,7 +293,7 @@ def finish(
     mode: str | None = None,
     checked: bool = True,
 ) -> dict:
-    """Lay out the model's decisions for review. The human's answers always win."""
+    """Format the model's decisions for review. The reviewer's answers take priority."""
     said = said or []
     turns = get_turns(note.text)
     tasks, actions = [], []
@@ -332,12 +334,12 @@ def finish(
         for item in audit.insights
         if (quote := exact(note.text, item.excerpt)) and len(quote) <= 400
     ]
-    # Both list the key points, so a note with insights would repeat itself.
+    # Highlights and insights both list the key points, so only one of them is returned.
     quotes = [q for raw in audit.highlights if (q := exact(note.text, raw))]
     highlights = [q for q in dict.fromkeys(quotes) if len(q) <= 220 and not insights]
     result = {
         "title": draft.title,
-        # It is the first thing people read. The model's key points stand in for a missing one.
+        # Without a summary, the first key points are used instead.
         "summary": draft.summary
         or " ".join(item["text"] for item in insights[:2])
         or draft.title,
@@ -358,7 +360,7 @@ def finish(
 
 
 def hold(result, actions, audit, said=(), mode=None, draft=None) -> dict:
-    """Attach what a resumed analysis needs. Rules alone only resume for an answer."""
+    """Attach the state for a resumed analysis. Extractive drafts only need it for questions."""
     if not mode or any(task.get("ask") for task in result["tasks"]):
         keep = {"revisions": [], "missed": [], "reflection": [], "summary": None}
         keep["meeting_day"] = None

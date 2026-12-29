@@ -5,7 +5,7 @@ import { dateKey, initialiseWorkspace, isBlank, recordId, type Data } from "@/li
 import { changes, loadWorkspace, marks, merge, saveWorkspace, type Marks } from "@/lib/sync";
 import type { Profile } from "./context";
 
-/** Holds "off" once someone stopped saving, and otherwise what Firebase last confirmed. */
+/** Local storage key of the last saved fingerprints, or "off" if saving is turned off. */
 const savedKey = (profile: string) => "mira.backup.revision" + (profile && "." + profile);
 export const isOff = (profile: string) => localStorage.getItem(savedKey(profile)) === "off";
 
@@ -16,14 +16,14 @@ function confirmed(profile: string): Marks {
   } catch { return {}; }
 }
 
-/** Whether this browser holds something of a profile that Firebase doesn't have yet. */
+/** Whether a profile has changes that are not saved yet. */
 export const isBehind = ({ id, name }: Profile, data: Data) => !isOff(id) && !!changes(confirmed(id), { ...data, name });
 
 type State =
-  // Nothing goes to Firebase, because someone stopped it or this server has none.
+  // Saving is turned off, or the server has no database.
   | { mode: "off"; available: boolean }
   | { mode: "checking"; tries: number }
-  // The content stays as it is until Firebase answers. Later edits wait for the next save.
+  // `data` is fixed until the save is complete. Later edits are part of the next save.
   | { mode: "saving"; revision: number; data: Data; save: string; tries: number }
   | { mode: "saved"; revision: number; data: Data }
   | { mode: "deleting"; revision: number; save: string }
@@ -44,14 +44,16 @@ function explain(cause: unknown): Extract<State, { mode: "error" }> {
       : reasons[code] ?? "Mira can’t reach Firebase right now. Your changes are safe in this browser and will be saved as soon as it answers." };
 }
 
-/** Firebase holds the profile. The browser keeps a copy so that work goes on without a connection.
- *  Leave out `discover` for a profile that isn't open. Its problems wait until someone opens it. */
+/**
+ * Keep a profile in sync with the database. The local copy allows work without a connection.
+ * Without `discover`, the profile is saved in the background and no errors are shown.
+ */
 export function useBackup(data: Data, restore: (data: Data, opened: boolean) => void, storageError: boolean, { id, name }: Profile, discover?: (list: Profile[]) => void) {
   const [state, set] = useState<State>(() => storageError || isOff(id) ? { mode: "off", available: !storageError } : { mode: "checking", tries: 0 });
   const [known, setKnown] = useState<Marks>(() => confirmed(id));
   const [guest, setGuest] = useState("");
   const told = useRef(false);
-  // The examples that someone new got while Firebase didn't answer. Untouched, they make way for saved work.
+  // Examples that were added while the database was unavailable. Unchanged ones are replaced by saved work.
   const filler = useRef<Data | null>(null);
   const background = !discover;
   const onRestore = useEffectEvent(restore);
@@ -60,10 +62,10 @@ export function useBackup(data: Data, restore: (data: Data, opened: boolean) => 
   const current = state.mode === "saving" ? state.data : data;
   const pending = ["checking", "saving", "deleting"].includes(state.mode) || (state.mode === "saved" && state.data !== data);
 
-  // Written together with the workspace itself, so the two always belong to the same tab.
+  // Stored together with the workspace, so both always come from the same tab.
   useEffect(() => {
     if (storageError || isOff(id)) return;
-    try { localStorage.setItem(savedKey(id), JSON.stringify(known)); } catch { /* The workspace reports a full browser. */ }
+    try { localStorage.setItem(savedKey(id), JSON.stringify(known)); } catch { /* Storage errors are reported with the workspace. */ }
   }, [data, known, id, storageError]);
 
   useEffect(() => {
@@ -84,7 +86,7 @@ export function useBackup(data: Data, restore: (data: Data, opened: boolean) => 
       setGuest(found.guest);
       if (found.profiles.length) onDiscover(found.profiles);
       const mine = { ...current, name }, theirs = found.data;
-      // This browser has nothing of its own yet, so whatever was saved comes back.
+      // An empty local workspace is replaced by the saved one.
       const opened = !!theirs && (current === filler.current || (isBlank(current) && !current.starter));
       const merged = !theirs ? mine : opened ? theirs : merge(known, mine, theirs);
       if (!merged) {
@@ -110,7 +112,7 @@ export function useBackup(data: Data, restore: (data: Data, opened: boolean) => 
           }
           const revision = await saveWorkspace(id, { revision: state.revision, save: state.save, data: part.data }, background);
           if (!active) return;
-          // Back to the start of this step, in case a large workspace has more to send.
+          // Repeat the step, because large workspaces are saved in parts.
           setKnown(part.known);
           set({ ...state, revision, save: recordId() });
         } else if (state.mode === "deleting") {
@@ -124,18 +126,18 @@ export function useBackup(data: Data, restore: (data: Data, opened: boolean) => 
         if (!active) return;
         const stale = cause instanceof Error && cause.message === "conflict";
         if (stale && state.mode === "deleting") tell("Another tab just changed this profile. Try again to delete it.");
-        // Another tab saved first. Read its version and bring both together.
+        // Another tab saved first, so load its version and merge both.
         if (stale && (state.mode === "deleting" || (state.mode === "saving" && state.tries < 3))) {
           return set({ mode: "checking", tries: state.mode === "saving" ? state.tries + 1 : 0 });
         }
-        // Nobody should start in an empty workspace because of this. The next attempt follows at once.
+        // A new workspace starts with the examples, even if the database is unavailable.
         const local = id || background ? current : initialiseWorkspace(current, dateKey(new Date()));
         if (local !== current) {
           filler.current = local;
           return onRestore(local, false);
         }
         const failure = explain(cause);
-        // The same save can go out twice. Firebase recognises it if only the answer was lost.
+        // The save is repeated with the same id, so it isn't applied twice.
         if (failure.temporary && !retried && navigator.onLine && state.mode !== "deleting") {
           again = window.setTimeout(() => step(true), 1200);
           return;
@@ -168,7 +170,7 @@ export function useBackup(data: Data, restore: (data: Data, opened: boolean) => 
 
   return {
     state, pending, storageError, guest,
-    /** Whether conversations with Mira are kept as well. */
+    /** Whether chats are saved. */
     chats: !!guest && state.mode !== "off" && state.mode !== "deleting",
     connect: () => {
       toast.dismiss("cloud");
@@ -186,7 +188,7 @@ export function useBackup(data: Data, restore: (data: Data, opened: boolean) => 
 }
 export type Backup = ReturnType<typeof useBackup>;
 
-/** One or two words for the top of the page. */
+/** The status text at the top of the page. */
 export function saveStatus({ state, pending, storageError }: Backup) {
   if (storageError) return "Not saved";
   if (state.mode === "off") return "This browser only";

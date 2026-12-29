@@ -6,7 +6,7 @@ import { reach } from "./sync.ts";
 const text = z.string();
 const status = z.enum(["", "waiting", "applied", "dismissed", "undone", "stale", "replaced"]) satisfies z.ZodType<Status | "">;
 const chat = z.object({ id: text, title: text, created: text, updated: text, total: z.number().int().positive() });
-/** One question as it is kept: what was asked, answered, planned and confirmed. */
+/** One saved question with its answer, plan and outcome. */
 const message = z.object({
   id: text, at: text, page: text, question: text, answer: text, status, local: z.boolean(),
   items: z.array(z.object({ kind: z.enum(["task", "note"]), id: text, title: text })),
@@ -16,14 +16,14 @@ const message = z.object({
 export type Chat = z.infer<typeof chat>;
 export type Kept = z.infer<typeof message>;
 
-/** A name that sorts by age and reads as a time, such as 20261228-140511123-3fa4b2. */
+/** Create a sortable id from the current time, such as 20261228-140511123-3fa4b2. */
 export function chatKey(now: Date) {
   const digits = now.toISOString().replace(/\D/g, "");
   return digits.slice(0, 8) + "-" + digits.slice(8) + "-" + recordId().slice(0, 6);
 }
 export const moment = (now: Date) => now.toISOString().slice(0, 19) + "Z";
 
-/** The chats that were used last, or last before the time another one was used. */
+/** Load one page of chats, most recently used first. `before` continues an earlier page. */
 export async function listChats(profile: string, before = "") {
   return z.object({ chats: z.array(chat), more: z.boolean() }).parse(await reach("/chats" + (before && "?before=" + before), profile));
 }
@@ -37,10 +37,12 @@ function heading(question: string) {
   return line.length > 90 ? line.slice(0, 89).trimEnd() + "…" : line;
 }
 
-/** Keeps the conversations of one profile in Firebase. Requests go out one after the other, so the
- *  newest outcome always wins and nothing arrives after its chat was deleted. */
+/**
+ * Save the chats of one profile. Requests run one after the other, so the latest state is
+ * saved last and a deleted chat is not written again.
+ */
 export function recorder(profile: string) {
-  // Every message as Firebase has it, and the conversations with something left to save.
+  // Messages as last saved, and chats with unsaved messages.
   const kept = new Map<string, string>(), left = new Map<string, Kept[]>();
   let last: Promise<void> = Promise.resolve();
   const queue = (work: () => Promise<void>) => last = last.then(work, work);
@@ -68,13 +70,13 @@ export function recorder(profile: string) {
   }
 
   return {
-    /** Fails when Firebase can't be reached. The next call sends all that is still missing. */
+    /** Save a chat. Rejects if the database can't be reached. The next call sends what is missing. */
     keep(now: Kept[]) {
-      // Parsing leaves out what only the open page needs, such as buttons that still work.
+      // Parsing removes fields that only the open page needs.
       if (now.length) left.set(now[0].id, now.map(m => message.parse(m)));
       return queue(send);
     },
-    /** A conversation that came from Firebase. Only what is added to it has to be saved. */
+    /** Register a loaded chat, so only new messages are saved. */
     known(past: Kept[]) {
       for (const m of past) kept.set(m.id, JSON.stringify(message.parse(m)));
     },
@@ -89,7 +91,7 @@ export function recorder(profile: string) {
   };
 }
 
-/** In the same order, under the day each was last used. */
+/** Group chats by the day of their last use. */
 export function byDay(chats: Chat[], today: string) {
   const days = new Map<string, Chat[]>();
   for (const item of chats) {

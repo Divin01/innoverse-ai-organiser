@@ -58,7 +58,7 @@ export type Question = {
   profile: string; profiles: string[]; sync: "off" | "saved" | "busy" | "conflict" | "error"; chats: boolean;
 };
 
-/** Send one message and report each step until Mira answers. */
+/** Send a message to Ask Mira. `onStep` receives the progress until the reply arrives. */
 export async function askMira(question: Question, signal: AbortSignal, onStep: (label: string) => void): Promise<Reply> {
   const response = await fetch("/api/assistant", {
     method: "POST", headers: { "Content-Type": "application/json" }, signal, body: JSON.stringify(question),
@@ -74,7 +74,7 @@ export async function askMira(question: Question, signal: AbortSignal, onStep: (
   throw new Error("interrupted");
 }
 
-/** The whole workspace, so Mira can look anywhere. Only a very large one has its longest notes shortened. */
+/** Copy the workspace for a request. The longest notes are shortened if it exceeds the size limit. */
 export function snapshot({ starter, dark, projects, notes, tasks }: Data, limit = 500000) {
   let room = 50000;
   while (true) {
@@ -92,7 +92,7 @@ export type Plan = {
   dark?: boolean; command?: Command;
 };
 
-/** Tie each change to the exact records it was made for. */
+/** Create a plan that links each change to the current version of its record. */
 export function makePlan(data: Data, changes: Change[], command?: Command | null): Plan {
   const plan: Plan = { projects: [], notes: [], tasks: [], command: command ?? undefined };
   function step<T extends { id: string }>(rows: T[], blank: Partial<T>, { id, kind, fields }: Exclude<Change, { list: "settings" }>): Step<T> {
@@ -114,13 +114,13 @@ export function makePlan(data: Data, changes: Change[], command?: Command | null
 
 export const isEmpty = (plan: Plan) => !plan.command && plan.dark === undefined && !plan.projects.length && !plan.notes.length && !plan.tasks.length;
 
-/** Something is lost for good or removed, so the button says so and only a click confirms it. */
+/** Whether a plan deletes data. Such plans can only be confirmed with the button. */
 export function isDestructive(plan: Plan) {
   return [...plan.projects, ...plan.notes, ...plan.tasks].some(s => !s.after)
     || !!plan.command && ["clear_workspace", "delete_sync", "use_cloud_copy", "keep_browser_copy", "delete_chats"].includes(plan.command.action);
 }
 
-/** Completion is recorded when the person confirms, not when Mira suggested it. */
+/** Set the completion time to the moment of confirmation. */
 export function stamp(plan: Plan, today: string, clock: string): Plan {
   return { ...plan, tasks: plan.tasks.map(s => s.after?.completed && !s.before?.completed
     ? { ...s, after: { ...s.after, completed: today, completedTime: clock } } : s) };
@@ -131,7 +131,7 @@ function swap<T extends { id: string }>(rows: T[], steps: Step<T>[], undo: boole
   const added: { row: T; at: number }[] = [];
   for (const { before, after, at } of steps) {
     const [from, to] = undo ? [after, before] : [before, after];
-    // Records are immutable, so a different object means someone edited it in the meantime.
+    // Records are immutable, so a different object means that the record was edited.
     if (from ? !rows.includes(from) : rows.some(row => row.id === to?.id)) return null;
     if (from) replaced.set(from, to);
     else if (to) added.push({ row: to, at });
@@ -145,7 +145,7 @@ function swap<T extends { id: string }>(rows: T[], steps: Step<T>[], undo: boole
   return atEnd ? [...next, ...fresh] : [...fresh, ...next];
 }
 
-/** Apply or undo a whole plan, or return the same data when any part of it no longer fits. */
+/** Apply or undo a complete plan. Returns the unchanged data if any part no longer applies. */
 export function applyPlan(data: Data, plan: Plan, undo = false): Data {
   const projects = swap(data.projects, plan.projects, undo, true);
   const notes = swap(data.notes, plan.notes, undo);
@@ -170,20 +170,20 @@ export type Row = { key: string; kind: "add" | "edit" | "delete"; label: string;
 
 const count = (n: number, word: string) => n + " " + word + (n === 1 ? "" : "s");
 
-/** Say what will happen in plain words, as the person would check it before confirming. */
+/** Describe a plan as a list of changes for the confirmation. */
 export function describe(plan: Plan, data: Data, today: string, profile = "", chats = false): Row[] {
   const rows: Row[] = [];
   const names = new Map([...data.projects, ...plan.projects.flatMap(s => s.after ?? s.before ?? [])].map(p => [p.id, p.name]));
   const folder = (id: string) => names.get(id) || "No project";
   function when({ date, time }: { date: string; time?: string }) {
     if (!date) return "No date";
-    // The exact day follows, because the same words are read again later in a past chat.
+    // Relative days include the exact date, because past chats show the same text later.
     const near = ["Today", "Tomorrow", "Yesterday"].find(name => name === relative(date, today));
     return withTime((near ? near + ", " : "") + pretty(date, { ...(!near && { weekday: "short" }), day: "numeric", month: "short",
       ...(date.slice(0, 4) !== today.slice(0, 4) && { year: "numeric" }) }), time);
   }
   const removed = new Set(plan.projects.filter(s => !s.after).map(s => s.before!.id));
-  // Tasks that only follow their note or lose a deleted folder are counted, not listed one by one.
+  // Tasks that only move with their note or lose a deleted project are counted, not listed.
   const followers = new Map<string, { tasks: number; notes: number }>();
   function follow(id: string, list: "tasks" | "notes") {
     const total = followers.get(id) ?? { tasks: 0, notes: 0 };

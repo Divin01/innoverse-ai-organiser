@@ -5,7 +5,7 @@ import { byDay, chatKey, listChats, moment, readChat, recorder } from "../lib/ch
 const say = (id, question, extra) => ({ id, at: "2026-12-28T09:00:00Z", page: "Notes", question, answer: "Ready.", status: "", local: false, items: [], changes: [], files: [], ...extra });
 const wait = ms => new Promise(done => setTimeout(done, ms));
 
-/** Answers each save when the test says so. */
+/** Mock the API. Each request stays open until the test calls ok() or lose(). */
 function server(t) {
   const calls = [];
   t.mock.method(globalThis, "fetch", (url, init) => new Promise((done, fail) => {
@@ -14,7 +14,7 @@ function server(t) {
   return calls;
 }
 
-test("names sort by age and read as a time", () => {
+test("chat ids are sortable and contain the time", () => {
   const early = chatKey(new Date("2026-12-28T09:05:11.123Z")), late = chatKey(new Date("2026-12-28T14:05:11.004Z"));
   assert.match(early, /^20261228-090511123-[0-9a-f]{6}$/);
   assert.ok(early < late);
@@ -27,7 +27,7 @@ test("a conversation is saved in order, one request at a time", async t => {
   const first = say("a", "Organise this for me please:\nSecond line", { status: "waiting", choices: ["Only on the open page"] });
   const saved = book.keep([first]);
   await wait(5);
-  // The person confirms and asks on while the first save is still under way.
+  // The chat changes while the first save is still running.
   void book.keep([{ ...first, status: "applied" }]);
   void book.keep([{ ...first, status: "applied" }, say("b", "And now?")]);
   await wait(5);
@@ -43,17 +43,17 @@ test("a conversation is saved in order, one request at a time", async t => {
   calls[1].ok();
   await saved;
   await book.keep([{ ...first, status: "applied" }, say("b", "And now?")]);
-  assert.equal(calls.length, 2, "nothing new, nothing sent");
+  assert.equal(calls.length, 2, "no changes, no request");
 });
 
-test("nothing is lost while Firebase is out of reach", async t => {
+test("unsaved messages are kept while the database is unavailable", async t => {
   const calls = server(t);
   const book = recorder("");
   const lost = book.keep([say("a", "First")]);
   await wait(5);
   calls[0].lose();
   await assert.rejects(lost, TypeError);
-  // Meanwhile a new chat was started. The next save brings the one before it as well.
+  // The next save of a new chat also includes the unsaved one.
   const again = book.keep([say("b", "Second")]);
   await wait(5);
   calls[1].ok();
@@ -63,7 +63,7 @@ test("nothing is lost while Firebase is out of reach", async t => {
   assert.deepEqual(calls.map(call => call.url.split("/").at(-1)), ["a", "a", "b"]);
 });
 
-test("an opened chat goes on under its own name", async t => {
+test("an opened chat continues under its id", async t => {
   const calls = server(t);
   const past = [say("a", "First"), say("b", "Second")];
   const book = recorder("c".repeat(32));
@@ -78,13 +78,13 @@ test("an opened chat goes on under its own name", async t => {
   await going;
 });
 
-test("a deleted chat never comes back", async t => {
+test("a deleted chat is not saved again", async t => {
   const calls = server(t);
   const book = recorder("");
   void book.keep([say("a", "First")]);
   const gone = book.forget("a");
   await wait(5);
-  // The deletion waits for the save before it.
+  // The deletion runs after the pending save.
   assert.deepEqual(calls.map(call => call.method), ["PUT"]);
   calls[0].ok();
   await wait(5);
@@ -95,7 +95,7 @@ test("a deleted chat never comes back", async t => {
   await late;
   assert.equal(calls.length, 2);
 
-  // After deleting everything, a conversation that goes on is saved again as a whole.
+  // After all chats were deleted, a continued chat is saved completely.
   const all = book.forget();
   await wait(5);
   assert.equal(calls[2].url, "/api/workspace/chats");
@@ -108,7 +108,7 @@ test("a deleted chat never comes back", async t => {
   await rest;
 });
 
-test("a very long conversation goes out in parts", async t => {
+test("a long conversation is saved in parts", async t => {
   const sizes = [];
   t.mock.method(globalThis, "fetch", async (url, init) => {
     sizes.push([Object.keys(JSON.parse(init.body).messages).length, init.body.length]);
@@ -120,10 +120,10 @@ test("a very long conversation goes out in parts", async t => {
   assert.ok(sizes.every(([, length]) => length < 200000));
 });
 
-test("the list keeps its order, is grouped by day and goes on where it ended", async t => {
+test("the list is grouped by day and loads the next page", async t => {
   const calls = [];
   const chat = (id, updated) => ({ id, title: "Chat " + id, created: updated, updated, total: 1 });
-  // Local noon, so the test reads the same in every time zone.
+  // Local noon keeps the test independent of the time zone.
   const at = day => new Date(2026, 11, day, 12).toISOString();
   t.mock.method(globalThis, "fetch", async (url, init) => {
     calls.push([init.method ?? "GET", url]);

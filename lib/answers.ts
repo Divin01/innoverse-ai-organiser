@@ -1,8 +1,8 @@
 import type { Details, Reply } from "./analysis";
 
-/** `date` is the day of the meeting, which may differ from the one the draft counts from. */
+/** Build the reply for a set of answers. `date` is the confirmed day of the meeting. */
 export function answerQuestions(prompt: Details, answers: Record<number, string>, date = prompt.review.note.date): Reply {
-  // Bind each correction to its verified source and task id, never to a similar title.
+  // Answers are matched by task id, not by title.
   const checks = { ...prompt.review.checks };
   const tasks = prompt.review.tasks.map(task => {
     const patch = { ...task };

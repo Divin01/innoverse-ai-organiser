@@ -1,4 +1,4 @@
-"""Small English commitment classifier. Raw names and note contents are never training data."""
+"""Classifier for commitments in English sentences, trained on synthetic examples."""
 
 import math
 import re

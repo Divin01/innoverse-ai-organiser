@@ -1,4 +1,4 @@
-// Small deterministic variations keep the silhouettes identical during hydration.
+// Deterministic variations keep server and client rendering identical.
 function Grove({ from, to, y, slope, size, count, colour }: {
   from: number; to: number; y: number; slope: number; size: number; count: number; colour: string;
 }) {

@@ -9,13 +9,13 @@ const edit = (data, id, fields) => ({ ...data, tasks: data.tasks.map(t => t.id =
 const without = (data, id) => ({ ...data, tasks: data.tasks.filter(t => t.id !== id) });
 const ids = rows => rows.map(row => row.id);
 
-test("a save carries only what changed and the order of everything", () => {
+test("a save contains only changed records and the complete order", () => {
   const first = changes({}, base);
   assert.deepEqual([first.data.projects.length, first.data.notes.length, first.data.tasks.length], [3, 3, 7]);
   assert.equal(first.data.name, "Alex Gray");
   assert.deepEqual(first.known, known);
   assert.equal(changes(known, base), null);
-  // The order of the fields says nothing, and neither does an optional one that is undefined.
+  // The order of fields and undefined optional fields are ignored.
   const shuffled = { ...base, tasks: base.tasks.map(t => Object.fromEntries(Object.entries({ ...t, speaker: undefined }).reverse())) };
   assert.equal(changes(known, shuffled), null);
 
@@ -31,14 +31,14 @@ test("a save carries only what changed and the order of everything", () => {
   assert.deepEqual(changes(known, { ...base, dark: true }).data.tasks, []);
 });
 
-test("a very large workspace goes out in parts that each fit", () => {
+test("a large workspace is saved in parts within the size limit", () => {
   const notes = Array.from({ length: 30 }, (_, i) => ({ ...base.notes[0], id: "n" + i, text: "é".repeat(20000) }));
   const large = { ...base, notes };
   let held = {}, parts = 0;
   const seen = [];
   for (let part; (part = changes(held, large)); held = part.known) {
     assert.ok(new TextEncoder().encode(JSON.stringify(part.data)).length < 700000);
-    // Nothing is listed before it is saved.
+    // The order only lists saved records.
     seen.push(...ids(part.data.notes));
     assert.deepEqual(part.data.order.notes, seen);
     assert.ok(++parts < 20);
@@ -46,11 +46,11 @@ test("a very large workspace goes out in parts that each fit", () => {
   assert.ok(parts > 3);
   assert.deepEqual(seen, ids(notes));
   const huge = { ...base, notes: [{ ...notes[0], text: "x".repeat(400000) }] };
-  assert.equal(changes({}, huge).data.notes.length, 0, "it waits for a part of its own");
+  assert.equal(changes({}, huge).data.notes.length, 0, "a large note is saved in its own part");
   assert.equal(changes(changes({}, huge).known, huge).data.notes.length, 1);
 });
 
-test("changes from two places come together", () => {
+test("changes from two tabs are merged", () => {
   const added = { ...newTask(), id: "mine", title: "From this tab" };
   const mine = edit({ ...base, tasks: [added, ...base.tasks], dark: true }, "a", { owner: "Nia" });
   const theirs = without(edit({ ...base, projects: [...base.projects, { id: "club", name: "Hiking club", colour: "mint" }] }, "b", { title: "Renamed there" }), "g");
@@ -60,13 +60,13 @@ test("changes from two places come together", () => {
   assert.equal(both.tasks[2].title, "Renamed there");
   assert.equal(both.projects.at(-1).name, "Hiking club");
   assert.equal(both.dark, true);
-  // Whichever side did nothing leaves the other as it is.
+  // A side without changes accepts the other one.
   assert.equal(changes(marks(theirs), merge(known, base, theirs)), null);
   assert.equal(changes(marks(mine), merge(known, mine, base)), null);
   assert.equal(changes(known, merge({}, base, base)), null);
 });
 
-test("a deletion counts, an edit outlives a deletion and only a real clash is left to the person", () => {
+test("deletions are applied, edits win over deletions and real conflicts are reported", () => {
   assert.ok(!ids(merge(known, base, without(base, "a")).tasks).includes("a"));
   assert.ok(!ids(merge(known, without(base, "a"), base).tasks).includes("a"));
   const edited = edit(base, "a", { title: "Edited" });
@@ -75,12 +75,12 @@ test("a deletion counts, an edit outlives a deletion and only a real clash is le
   }
   assert.equal(merge(known, edited, edit(base, "a", { title: "Edited there" })), null);
   assert.ok(merge(known, edited, edit(base, "a", { title: "Edited" })));
-  // Without a common starting point nothing is thrown away.
+  // Without a common state, all records are kept.
   assert.equal(merge({}, without(base, "a"), without(base, "b")).tasks.length, 7);
   assert.equal(merge({}, base, edited), null);
 });
 
-test("requests name the profile and explain a refusal", async t => {
+test("requests contain the profile and failures have a code", async t => {
   const calls = [];
   let answer = () => Response.json({ enabled: true, guest: "abc", revision: 2, data: base, profiles: [{ id: "a".repeat(32), name: "Work" }] });
   t.mock.method(globalThis, "fetch", async (url, init) => { calls.push([url, init]); return answer(); });
@@ -98,7 +98,7 @@ test("requests name the profile and explain a refusal", async t => {
     answer = () => new Response(null, { status: code });
     await assert.rejects(saveWorkspace("", { revision: 2, save: "x", data: null }), { message: name });
   }
-  // The version before this one said nothing about it and kept a whole profile as one copy.
+  // A response without `enabled` is incomplete.
   answer = () => Response.json({ revision: 3, data: base, profiles: [] });
-  await assert.rejects(loadWorkspace(""), "a server that is still being updated gets nothing");
+  await assert.rejects(loadWorkspace(""), "an incomplete response is rejected");
 });
