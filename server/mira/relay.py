@@ -283,8 +283,9 @@ class Chat:
 class DeepSeek(Chat):
     """DeepSeek's own API. Strict mode returns answers through a required function call.
 
-    This beta feature is the only way the API enforces a schema. JSON mode only guarantees valid
-    JSON, so the schema is added to the instructions there.
+    This beta feature is the closest the API comes to enforcing a schema. It does not enforce the
+    order of the fields, so the instructions list it: the reasoning has to come before the decision.
+    JSON mode only guarantees valid JSON, so the whole schema is added to the instructions there.
     """
 
     def __init__(self, http, models: list[str], strict=False):
@@ -301,14 +302,24 @@ class DeepSeek(Chat):
         shape = request.get("response_format")
         if not (shape and self.strict):
             return super().body(request)
+        schema = inline(shape["schema"])
         answer = {
             "name": "answer",
             "description": "Hand in your answer.",
             "strict": True,
-            "parameters": inline(shape["schema"]),
+            "parameters": schema,
         }
+        ordered = (
+            "\n\nInside your own sentences, quote words with “these marks”. A plain double quote "
+            "would end the text. Write the fields of your answer in exactly this order. Each one "
+            "builds on those before it, so never write a decision before its reasoning:\n"
+            + order(schema)
+        )
+        system = request["system_instruction"] + ordered
         return {
-            **super().body({**request, "response_format": None}),
+            **super().body(
+                {**request, "response_format": None, "system_instruction": system}
+            ),
             "reasoning_effort": self.effort(request),
             "tools": [{"type": "function", "function": answer}],
             "tool_choice": {"type": "function", "function": {"name": "answer"}},
@@ -383,6 +394,18 @@ def inline(schema, definitions=None):
         rest = {k: v for k, v in schema.items() if k != "$ref"}
         schema = {**definitions[schema["$ref"].rsplit("/", 1)[-1]], **rest}
     return {k: inline(v, definitions) for k, v in schema.items() if k != "$defs"}
+
+
+def order(schema: dict) -> str:
+    """List the fields of a schema in their order, for example "title, tasks (why, owner)"."""
+    if "anyOf" in schema:
+        return order(schema["anyOf"][0])
+    if schema.get("type") == "array":
+        return order(schema["items"])
+    return ", ".join(
+        f"{name} ({inner})" if (inner := order(value)) else name
+        for name, value in schema.get("properties", {}).items()
+    )
 
 
 def example(schema: dict, inner=False):

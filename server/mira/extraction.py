@@ -106,6 +106,18 @@ class Thought(Schema):
     answer: Annotated[str, shorten(600)]
 
 
+class Work(Schema):
+    """One piece of work that the note mentions, followed to the last remark about it."""
+
+    what: Annotated[str, shorten(160)] = Field(
+        description="The work in a few words, starting with a verb."
+    )
+    last_word: Annotated[str, clip(240)] = Field(
+        description="The last remark about it in the note, copied exactly and kept short."
+    )
+    ended: Literal["taken", "open", "done", "dropped", "idea", "decision"]
+
+
 class Question(Schema):
     """Something only the human can settle."""
 
@@ -134,7 +146,7 @@ class Named(Filled):
 class Action(Filled):
     why: Annotated[str, shorten(400)] | None = Field(
         default=None,
-        description="Understand this one first: who asked, who finally agreed, what changed later and how the day follows from the meeting day.",
+        description="Understand this one first: who asked, who finally agreed, what changed later and how the deadline follows from the day they spoke.",
     )
     title: Annotated[str, shorten(300)] = Field(min_length=1)
     excerpt: Annotated[str, clip(900)] = Field(
@@ -145,7 +157,7 @@ class Action(Filled):
         description="Who finally took it on, by the fullest name in the note, or null.",
     )
     due: Annotated[str, clip(100)] | None = Field(
-        description="The final timing words exactly as written, including clock time, or null.",
+        description="The final timing words exactly as written, including clock time, or null. Words that only take a deadline away, such as no rush, are null.",
     )
     named: Named | None = Field(
         default=None,
@@ -161,54 +173,86 @@ class Action(Filled):
     )
     ask: Question | None = Field(
         default=None,
-        description="Only when the whole note cannot settle a detail of this task. Never which day the meeting was, because meeting_day already asks that.",
+        description="Only when the whole note cannot settle a detail of this task.",
     )
     # The reviewer's answers. They are not part of the schema for the model.
     settled: dict[Literal["owner", "deadline"], str] = {}
 
 
+class Anchor(Schema):
+    """Words that tie a calendar date to the day on which they were spoken."""
+
+    quote: Annotated[str, clip(160)] = Field(
+        description="Their exact words, as short as possible."
+    )
+    date: str = Field(description="The calendar date they name, as YYYY-MM-DD.")
+    lies: Literal[
+        "today",
+        "tomorrow",
+        "yesterday",
+        "this week",
+        "next week",
+        "last week",
+        "not said",
+    ] = Field(
+        description="Where the words put that date, seen from the day they were spoken. today: they state that day, such as a heading or the date of a message. not said: they do not tell how far away it is, such as by Thursday, 9 March."
+    )
+
+
 class Clue(Schema):
-    """One remark that narrows down the day of the conversation."""
+    """One remark that tells something about the day on which the conversation took place."""
 
-    quote: Annotated[str, clip(160)] = Field(description="Their exact words.")
+    quote: Annotated[str, clip(160)] = Field(
+        description="Their exact words, as short as possible."
+    )
     means: Annotated[str, clip(160)] = Field(
-        description="What these words rule out, in a few words."
+        description="What these words show, in a few words for the reader, such as: Wednesday was still to come."
     )
-    days: Annotated[list[str], clip(7)] = Field(
-        description="Every day they still leave possible, as YYYY-MM-DD."
+    today: Literal["is", "is not", "is before", "is after", "unknown"] = Field(
+        description="The same as a statement about the day they spoke, completed by weekday. unknown: the words tell nothing about it."
+    )
+    weekday: Literal[
+        "Monday",
+        "Tuesday",
+        "Wednesday",
+        "Thursday",
+        "Friday",
+        "Saturday",
+        "Sunday",
+        "the weekend",
+    ]
+
+
+class Promise(Schema):
+    """Open work with a deadline that is counted from the day of the conversation."""
+
+    what: Annotated[str, shorten(80)] = Field(
+        description="Whose work it is and what, in a few words, such as: Kabelo's pull request."
+    )
+    due: Annotated[str, clip(60)] = Field(
+        description="The words that set the deadline, copied exactly, such as: tomorrow morning."
     )
 
 
-class MeetingDay(Filled):
-    """When the conversation happened, which every relative deadline counts from."""
+class MeetingDay(Schema):
+    """When the conversation took place, which every relative deadline counts from."""
 
-    clues: Annotated[list[Clue], clip(7)] = Field(
-        default=[],
-        description="Remarks from every speaker that narrow it down. Empty when the note states the day.",
+    source: Literal["record", "own list"] = Field(
+        description="record: something said or written before it was pasted, such as a transcript, a voice memo, a chat, an email, minutes or notes about a meeting. own list: nothing but to-dos that the writer just typed for themself."
     )
-    left: Annotated[list[str], clip(7)] = Field(
-        default=[],
-        description="Take the days of the first clue and cross out each one that any other clue leaves out. What remains, as YYYY-MM-DD. Empty without clues.",
+    anchors: Annotated[list[Anchor], clip(4)] = Field(
+        description="The words with a calendar date that state the day or fix its week. Empty without such words."
     )
-    why: Annotated[str, shorten(400)] = Field(
-        description="One to three plain sentences for the reader: which words decide it, what they rule out and which days are left."
+    clues: Annotated[list[Clue], clip(12)] = Field(
+        description="One entry for each remark that tells something about the weekday. Empty when the note states the day."
     )
-    date: str = Field(description="The day that fits best as YYYY-MM-DD")
-    options: Annotated[list[str], clip(3)] = Field(
-        description="Every other day in left, likeliest first. Empty when only one is left or there are no clues."
-    )
-    decides: Annotated[str, shorten(200)] | None = Field(
-        default=None,
-        description="Whose deadline for what would move on another day, in a few words without dates. Null when none would.",
-    )
-    quote: str | None = Field(description="The exact words that prove it, or null.")
-    known: bool = Field(
-        description="True when the note states the day or its words leave only this one. False when more than one day is left."
+    promises: Annotated[list[Promise], clip(8)] = Field(
+        description="The open work whose deadline is counted from that day and was not lifted later. Empty when there is none."
     )
 
 
 class Extraction(Filled):
-    meeting_day: MeetingDay | None = None
+    work: Annotated[list[Work], clip(60)] = []
     reflection: Annotated[list[Thought], clip(8)] = []
     title: Annotated[str, shorten(120)] = Field(min_length=1)
     # Can be empty, because a reread can still add it. finish() always returns a summary.
@@ -219,6 +263,11 @@ class Extraction(Filled):
     @classmethod
     def real_summary(cls, value: str) -> str:
         return "" if blank(value) else value
+
+    @property
+    def open_work(self) -> list[str]:
+        """The pieces of work that still have to be done, with or without an owner."""
+        return [item.what for item in self.work if item.ended in {"taken", "open"}]
 
 
 class Revision(Filled):
@@ -237,10 +286,6 @@ class Insight(Schema):
 class Recheck(Filled):
     """Another look at a draft that is nearly settled: only what still has to change."""
 
-    meeting_day: MeetingDay | None = Field(
-        default=None,
-        description="Work it out afresh if you deduced the day yourself. Null when it was given or confirmed.",
-    )
     reflection: Annotated[list[Thought], clip(8)] = []
     summary: Annotated[str, shorten(900)] | None = Field(
         default=None, description="Corrected summary only if the current one is wrong."
@@ -524,6 +569,7 @@ def revise(draft: Extraction, audit: Audit) -> Extraction:
         title=draft.title,
         summary=audit.summary or draft.summary,
         tasks=(tasks + audit.missed)[:60],
+        work=draft.work,
     )
 
 

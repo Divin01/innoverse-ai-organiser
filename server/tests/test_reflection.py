@@ -1,8 +1,8 @@
 """Rereads, questions and answers, tested with a scripted model and two synthetic transcripts.
 
-oryx.txt contains changed deadlines and no meeting date. The decisions of the model must reach the
-review unchanged. khanya.txt fits two meeting days equally well and contains the invalid date
-"Tuesday, 14 January". Both have to lead to a question.
+oryx.txt contains changed deadlines and work without an owner. The decisions of the model must
+reach the review unchanged. khanya.txt contains the invalid date "Tuesday, 14 January", which has
+to lead to a question. The day of the meeting has its own tests in test_meeting_day.py.
 """
 
 import asyncio
@@ -113,20 +113,6 @@ DEMO = task(
     "Yes, I'll present the demo then.",
     ask=ASK,
 )
-TUESDAY = {
-    "clues": [
-        {
-            "quote": "we agreed yesterday with executive steering",
-            "means": "Not a Monday.",
-            "days": ["2027-01-05"],
-        }
-    ],
-    "why": "They agreed yesterday with steering, so it was not a Monday.",
-    "date": "2027-01-05",
-    "options": [],
-    "quote": "next week Friday, 15 January",
-    "known": True,
-}
 
 
 def meeting(text=ORYX, day="2027-01-05", reference="confirmed"):
@@ -135,6 +121,10 @@ def meeting(text=ORYX, day="2027-01-05", reference="confirmed"):
 
 def draft(*tasks, **extra):
     return {"title": "Kickoff", "summary": "Plans.", "tasks": list(tasks), **extra}
+
+
+def work(what, ended):
+    return {"what": what, "last_word": "It is up to you.", "ended": ended}
 
 
 def edit(index, replacement):
@@ -251,39 +241,34 @@ def test_a_new_question_is_checked_before_it_is_asked():
     assert "ask" not in events[-1]["draft"]["tasks"][0]
 
 
-def test_the_meeting_day_is_determined_and_checked():
-    monday = {**TUESDAY, "date": "2027-01-04", "why": "Work ended over the weekend."}
-    early = {**FOUND[2], "date": "2027-01-05"}
+def test_open_work_without_a_task_is_reported_once():
+    inventory = FOUND[3]
+    listed = [
+        work("Finish the schema migration runbook", "taken"),
+        work("Send CyberShield the API endpoint inventory", "open"),
+        work("Clean up the orphaned invoice rows", "done"),
+        work("Migrate the SOAP endpoints to GraphQL", "dropped"),
+        work("Call the vendor if the drill fails", "idea"),
+        work("Keep the REST wrappers as they are", "decision"),
+    ]
     model = Model(
-        draft(early, meeting_day=monday),
-        {**edit(0, FOUND[2]), "meeting_day": TUESDAY},
-        NOTHING,
+        draft(RUNBOOK, work=listed), {**NOTHING, "missed": [inventory]}, NOTHING
     )
-    events = organise(model, meeting(day="2026-12-26", reference="auto"))
-    assert not any(e["type"] == "clarify" for e in events)
-    assert "over the weekend" in model.requests[1]["original"]["meeting"]["origin"]
-    assert "5 January" in model.requests[2]["original"]["meeting"]["day"]
-    assert events[-1]["draft"]["referenceDate"] == "2027-01-05"
-    assert outcome(events) == [("Kabelo", "2027-01-06", "10:29")]
-
-
-def test_a_meeting_day_that_contradicts_its_clues_is_checked_again():
-    both = ["2027-01-05", "2027-01-06"]
-    clues = [{**TUESDAY["clues"][0], "days": both}, *TUESDAY["clues"]]
-    # The clues allow one day, but the answer and the first reread keep two.
-    torn = {**TUESDAY, "clues": clues, "options": both[1:], "known": False}
-    model = Model(
-        draft(*FOUND, meeting_day=torn),
-        {**NOTHING, "meeting_day": torn},
-        {**NOTHING, "meeting_day": {**torn, "options": [], "known": True}},
-        NOTHING,
-    )
-    events = organise(model, meeting(day="2026-12-26", reference="auto"))
-    for request in model.requests[1:3]:
-        [doubt] = [p for p in request["things_to_check"] if "clues" in p["problem"]]
-        assert "leave 2027-01-05 when" in doubt["problem"]
-    assert not any("clues" in p["problem"] for p in model.requests[3]["things_to_check"])  # fmt: skip
-    assert "options" not in events[-1]["draft"]["meeting"]
+    events = organise(model, meeting())
+    first, second = model.requests[1:]
+    assert first["open_work"] == [item["what"] for item in listed[:2]]
+    [gap] = [p for p in first["things_to_check"] if p["index"] == "open_work"]
+    assert "cover: Send CyberShield the API endpoint inventory." in gap["problem"]
+    # The first reread decides about it.
+    assert not any(p["index"] == "open_work" for p in second["things_to_check"])
+    assert [t[0] for t in outcome(events)] == ["", "Devin"]
+    # The progress display counts the work while it is being listed.
+    found = [e["found"] for e in events if e["type"] == "reading" and "found" in e]
+    assert found == sorted(found) and found[-1] == len(listed)
+    # Nothing is reported if every piece of open work has a task.
+    model = Model(draft(RUNBOOK, work=listed[:1] + listed[2:]), NOTHING)
+    organise(model, meeting())
+    assert not model.requests[1]["things_to_check"]
 
 
 def test_removed_tasks_are_reported_to_the_next_reread():
@@ -342,28 +327,6 @@ def test_a_long_key_point_ends_on_a_whole_word():
     assert text.startswith(shown["text"][:-1] + " ")
 
 
-def test_the_meeting_day_is_only_asked_if_necessary():
-    # The selected day contradicts the note.
-    found = draft(*FOUND, meeting_day=TUESDAY)
-    note = meeting(day="2026-12-26", reference="selected")
-    result = organise(Model(found, NOTHING), note)[-1]["draft"]
-    assert result["referenceDate"] == "2027-01-05"
-    assert result["meeting"]["options"] == ["2027-01-05", "2026-12-26"]
-    assert result["meeting"]["why"].startswith("You chose Saturday 26 December 2026")
-    # A confirmed day is not questioned.
-    events = organise(
-        Model(found, NOTHING), note.model_copy(update={"reference": "confirmed"})
-    )
-    assert events[-1]["draft"]["referenceDate"] == "2026-12-26"
-    assert "meeting" not in events[-1]["draft"]
-    # An unknown day is only asked if a deadline depends on it.
-    pasted = meeting(day="2026-12-26", reference="auto")
-    for decides, asks in [("Kabelo's pull request", True), (None, False)]:
-        lost = {**TUESDAY, "known": False, "date": "2026-12-26", "decides": decides}
-        events = organise(Model(draft(*FOUND, meeting_day=lost), NOTHING), pasted)
-        assert ("options" in events[-1]["draft"]["meeting"]) == asks
-
-
 GUIDE = "I'll have the merchant sandbox onboarding guide drafted and shared with support by Tuesday, 14 January."
 KHANYA_TASKS = [
     task(
@@ -390,21 +353,11 @@ KHANYA_TASKS = [
         GUIDE,
     ),
 ]
-EITHER = {
-    "clues": [],
-    "why": "Monday is over and Thursday is still ahead, so Tuesday and Wednesday both fit.",
-    "date": "2027-01-06",
-    "options": ["2027-01-05"],
-    "decides": "Lerato's certificate PR",
-    "quote": None,
-    "known": False,
-}
 
 
 def khanya(*turns):
-    model = Model(draft(*KHANYA_TASKS, meeting_day=EITHER), *turns)
-    note = meeting(KHANYA, day="2026-12-27", reference="auto")
-    return model, organise(model, note)
+    model = Model(draft(*KHANYA_TASKS), *turns)
+    return organise(model, meeting(KHANYA, "2027-01-06"))[-1]["draft"]
 
 
 def corrected(result, day, *answers):
@@ -417,34 +370,14 @@ def corrected(result, day, *answers):
     )
 
 
-def test_two_possible_days_are_reread_and_then_asked():
-    model, events = khanya(NOTHING)
-    assert not any(e["type"] == "clarify" for e in events)
-    # The reread receives the other possible day first.
-    assert (
-        "could not rule out 2027-01-05"
-        in (model.requests[1]["original"]["meeting"]["origin"])
-    )
-    result = events[-1]["draft"]
-    assert result["referenceDate"] == "2027-01-06"
-    assert result["meeting"] == {
-        "why": EITHER["why"],
-        "options": ["2027-01-06", "2027-01-05"],
-        "decides": "Lerato's certificate PR",
-    }
+def test_only_the_contradicting_date_is_asked():
+    result = khanya(NOTHING)
     assert ["ask" in t for t in result["tasks"]] == [False, False, True]
-    # A clue found in the reread settles the day without a question.
-    found = {**EITHER, "date": "2027-01-05", "options": [], "known": True}
-    moved = edit(0, {**KHANYA_TASKS[0], "date": "2027-01-06"})
-    _, events = khanya({**moved, "meeting_day": found}, NOTHING)
-    result = events[-1]["draft"]
-    assert result["referenceDate"] == "2027-01-05"
-    assert "options" not in result["meeting"]
-    assert outcome(events)[0] == ("Lerato", "2027-01-06", "10:59")
+    assert result["tasks"][2]["ask"][0]["options"] == ["2027-01-14", "2027-01-12"]
 
 
 def test_a_corrected_day_moves_relative_deadlines():
-    result = khanya(NOTHING)[1][-1]["draft"]
+    result = khanya(NOTHING)
     model = Model(edit(0, {**KHANYA_TASKS[0], "date": "2027-01-06"}), NOTHING)
     events = collect(resume(model, DEFAULT_MODEL, corrected(result, "2027-01-05")))
     told = model.requests[0]
@@ -454,8 +387,8 @@ def test_a_corrected_day_moves_relative_deadlines():
     assert 0 in problems and 1 not in problems
     assert [t[1] for t in outcome(events)] == ["2027-01-06", "2027-01-07", "2027-01-14"]
     final = events[-1]["draft"]
-    assert final["referenceDate"] == "2027-01-05" and "meeting" not in final
-    # The same applies without a model. Accepting the suggested day needs no model call.
+    assert final["referenceDate"] == "2027-01-05"
+    # The same applies without a model. If the day stays the same, nothing is requested.
     for day, first in [("2027-01-05", "2027-01-06"), ("2027-01-06", "2027-01-07")]:
         events = collect(resume(None, DEFAULT_MODEL, corrected(result, day)))
         assert [t[1] for t in outcome(events)] == [first, "2027-01-07", "2027-01-14"]
@@ -511,7 +444,7 @@ def test_key_points_are_not_repeated():
     quotes = ["We explicitly rejected rewriting the ISO-8583 adapter"]
     for insights, highlights in [([point], []), ([], quotes)]:
         audit = {**NOTHING, "insights": insights, "highlights": quotes}
-        result = khanya(audit)[1][-1]["draft"]
+        result = khanya(audit)
         assert result.get("insights", []) == insights
         assert result["highlights"] == highlights
 

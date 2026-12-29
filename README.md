@@ -10,7 +10,7 @@ Built with Next.js, React, FastAPI, DeepSeek and Cloud Firestore, and hosted on 
 
 ## Try the workflow
 
-For a quick look, open the app, pick any meeting under **Try an example** and choose **Organise**. The AI model reads the examples in the same way as your own notes. No sign-in is needed.
+For a quick look, open the app, pick any meeting under **Try an example** and choose **Organise**. The AI model reads the examples in the same way as your own notes. They carry no date, so Mira first asks when the meeting was. No sign-in is needed.
 
 This walkthrough covers the main features:
 
@@ -18,7 +18,7 @@ This walkthrough covers the main features:
 2. Compare the draft with its quotes. Thabo fixes the login bug and Sarah sends the client deck, both by **1 January 2027**. Joost sends the customer quotes before 17:00 on **31 December 2026**. The venue task has no deadline, because the note only says “next week”. The launch hold is one of the key points.
 3. Choose **Save note**. Open **My tasks**, complete a task and reload the page to check that everything was saved.
 4. Open a task to see its details and the linked note. Open the note and choose **PDF** for a printable copy.
-5. Organise **Team transcript**, a conversation with several speakers. If no date is selected and a deadline depends on it, Mira asks for the meeting day. The label “Project: Cedar” preselects a new project for the note and its tasks.
+5. Organise **Team transcript**, a conversation with several speakers, without selecting a date. Several deadlines count from the day of the meeting, so Mira asks for it first. It reads the note for tasks after your answer. The label “Project: Cedar” preselects a new project for the note and its tasks.
 
 To start with an empty workspace, open the avatar and choose **+ Create new profile workspace**.
 
@@ -97,7 +97,7 @@ flowchart LR
     C <--> E[Calendar and checks]
     C -->|NDJSON events| F[Review draft]
     C -->|If something is unclear| L[Questions for you]
-    L -->|POST /api/organise/resume| C
+    L -->|Your answers| C
     F -->|Save| G[Browser profile]
     G -->|GET and PUT /api/workspace| H[("Firestore: profiles, work and chats")]
     F -->|POST /api/export| I[PDF renderer]
@@ -114,7 +114,7 @@ flowchart LR
 | --- | --- |
 | [Composer](components/composer.tsx) and [file reader](lib/attachments.ts) | Extract text from files in the browser. The original file stays on the device. |
 | [Next.js routes](app/api/forward.ts) | Check the origin and size of a request, forward known routes only and keep credentials on the server. |
-| [Agent](server/mira/agent.py), [review step](server/mira/review.py) and [schemas](server/mira/extraction.py) | Read and reread the note, match every quote to the source and continue with your answers. |
+| [Agent](server/mira/agent.py), [meeting day](server/mira/meeting_day.py), [review step](server/mira/review.py) and [schemas](server/mira/extraction.py) | Settle the day of the meeting, read and reread the note, match every quote to the source and continue with your answers. |
 | [Workspace](lib/organiser.ts) | Link tasks, notes and projects. Home, Calendar and My tasks show the same records. |
 | [Assistant panel](components/assistant.tsx), [agent loop](server/mira/assistant.py) and [tools](server/mira/desk.py) | Let the model call functions on a draft copy of the workspace. The browser [applies the plan](lib/assistant.ts) after you confirm it. |
 | [Saving](components/backup.tsx), [changes](lib/sync.ts) and [storage](server/mira/storage.py) | Send only changed records. Firestore transactions reject outdated versions, and edits from two tabs are merged. |
@@ -123,20 +123,20 @@ flowchart LR
 
 ### Key decisions
 
-- **The model decides, the code checks.** Python provides a calendar and points out inconsistencies. It never replaces an owner or a date that the model chose.
+- **The model decides, the code checks.** Python provides a calendar and points out inconsistencies. It never replaces an owner or a deadline that the model chose. Only the day of the meeting is counted in code, from the remarks that the model found, because language models are unreliable with calendars.
 - **You confirm.** Drafts and assistant plans are proposals. Nothing is saved before you agree.
-- **Questions instead of guesses.** If a note allows more than one answer, Mira asks and updates the draft with your reply.
+- **Questions instead of guesses.** If a note allows more than one answer, Mira asks. The question about the day comes before everything else, because the deadlines count from it.
 - **One main model with backups.** In a comparison on five meeting notes, DeepSeek V4.1 Flash was more accurate than V4 Pro and more than twice as fast. If its response is missing, incomplete or late, [the relay](server/mira/relay.py) switches to V4 Pro, another host, Gemini or an open model.
 - **A draft in every case.** If no model can be reached, [fixed rules](server/mira/extractive.py) and a [small classifier](server/mira/intent.py) create a simpler draft. The review labels it as extractive.
 - **No account.** A guest cookie opens the saved work, so the app can be used immediately.
 
 ### How a draft is checked
 
-1. **Find the meeting day.** “Tomorrow” and “Friday” count from the day of the conversation. The model looks for a heading, a message date or remarks in the text, lists the days that each remark allows and keeps those that fit all of them.
-2. **Understand the note.** Before listing tasks, the model writes down questions and answers, such as who accepted a task and whether a deadline changed. The progress screen shows them. Longer notes are read twice independently, and the results are compared.
-3. **Reconsider.** Another pass rereads the note and questions the draft. This repeats until nothing changes, for up to three passes and 55 seconds in total.
+1. **Settle the day first.** “Tomorrow” and “Friday” count from the day of the conversation. The model quotes the words that tell something about it, such as a message date, “next week Friday, 15 January” or “workshops all day Wednesday”. The code ignores quotes that are not in the note and counts the days that fit. Two readings have to agree on a single day. If several are left and a deadline depends on it, Mira asks at this point and then continues with your answer.
+2. **Follow every piece of work to its end.** Before the model writes a task, it lists all work that the note mentions, with the last remark about it, and decides whether it is taken, still open, finished or dropped. It then questions the difficult cases, such as who accepted a task and whether a deadline changed. The progress screen shows these thoughts. Longer notes are read twice independently, and the results are compared.
+3. **Reconsider.** Another pass rereads the note and questions the draft, beginning with open work that no task covers. This repeats until nothing changes, for up to three passes and 55 seconds in total.
 4. **Check the facts.** Quotes that are not word for word and dates that don’t match the calendar are reported to the model. It corrects them or keeps its decision, and the task then shows a hint.
-5. **Ask what is left.** Open questions appear together with the likely answers. Your reply goes back to the model, which updates every task that depends on it.
+5. **Ask what is left.** Open questions about single tasks appear together with the likely answers. Your reply goes back to the model, which updates every task that depends on it.
 6. **Confirm and save.** **How Mira worked this out** shows the reasoning behind a task. If you correct the note date, **Update deadlines** recalculates the tasks.
 
 ### Dates and files
@@ -187,7 +187,8 @@ npx firebase-tools emulators:exec --project demo-mira "python -m pytest server -
 
 | Tests | Focus |
 | --- | --- |
-| [Analysis](server/tests/test_reflection.py) and [chat threads](server/tests/test_chat.py) | Only the model or the reviewer can change a decision. Unclear meeting days, two commitments in one message and declined work. |
+| [Meeting day](server/tests/test_meeting_day.py) and [progress](tests/analysis.test.mjs) | The day is found or asked before any task is read, and the answer starts the complete analysis. A step is only ticked once its result has arrived. |
+| [Analysis](server/tests/test_reflection.py) and [chat threads](server/tests/test_chat.py) | Only the model or the reviewer can change a decision. Open work without a task, two commitments in one message and declined work. |
 | [Model relay](server/tests/test_relay.py) | Fourteen kinds of failure, such as blank, incomplete and silent responses. Each one must still lead to a complete draft. |
 | [Ask Mira](server/tests/test_assistant.py) and [plans](tests/assistant.test.mjs) | Confirmation, refused steps, undo and outdated records. |
 | [Saving](tests/sync.test.mjs), [past chats](tests/chats.test.mjs) and [storage](server/tests/test_storage.py) | Changes from two tabs, lost connections, deletions and separate guests. |
@@ -201,8 +202,8 @@ The first five meetings are available under **Try an example**. The other three 
 | Voice-note transcript | The recipient of the recap is not its owner. The budget sheet is due on Friday instead of today. |
 | Project catch-up | The tentative colour change and the withdrawn blog posts are not tasks. “Next week” has no exact date. |
 | Launch handover | Two deadlines cross the year boundary. The login fix is due on Friday, although Thabo first hoped to finish today. The venue task has no exact date. |
-| Team transcript | The poster has no confirmed deadline, and the unidentified volunteer stays unnamed. Lwazi prints the reading packs by Friday instead of Tumi. |
-| [Project Oryx](tests/oryx.txt) | Six open tasks and no meeting date. Mira determines the week of 4 January 2027, moves the runbook to Friday and leaves the CyberShield request without an owner. |
+| Team transcript | The poster has no confirmed deadline, and the unidentified volunteer stays unnamed. Lwazi prints the reading packs by Friday instead of Tumi. Asking the author for permission is a task without an owner. |
+| [Project Oryx](tests/oryx.txt) | Six open tasks and no meeting date. Mira dates it to Tuesday 5 January 2027 without asking, moves the runbook to Friday and leaves the CyberShield request without an owner. |
 | [Project Khanya](tests/khanya.txt) | Two possible meeting days. Mira asks whether it was Tuesday 5 or Wednesday 6 January, and which part of “Tuesday, 14 January” is correct. |
 | [Client rollout](tests/rollout.txt) | Five open tasks and a changed deadline. The completed migration, the rejected colour change and the paused room booking are not tasks. |
 
@@ -212,9 +213,9 @@ The wording and grouping of a draft can vary between runs.
 
 Codex and Claude Code assisted with interpreting the brief, implementing the interface and the service, writing tests and diagnosing model errors. Checking the drafts against the original notes led to these corrections:
 
-- **Omitted tasks.** In an early version of **Design review**, the model listed one of three tasks and mentioned the other two only in the summary. The reread now looks for open work that no task covers.
+- **Omitted tasks.** In an early version of **Design review**, the model listed one of three tasks and mentioned the other two only in the summary. In **Team transcript**, it lost a request that nobody had taken on, because “leave that one open for now” sounded like a cancellation. The model now lists all work with the last remark about it before it writes a task, and the reread looks for open work that no task covers.
 - **Rules that overruled the model.** This was the largest mistake. The export of the [Project Oryx](tests/oryx.txt) transcript lost three deadlines and one owner. The model had found them, but validation rules removed them afterwards. One rule read “by Friday afternoon instead of Wednesday” as a change to every task that shared a word with it. Another split “Thursday, 7 January” into two conflicting dates. Even a perfect draft was damaged in four of six tasks. The model now makes these decisions, and the code only points out inconsistencies.
-- **A silent guess.** Two days fit every remark in [Project Khanya](tests/khanya.txt). Mira chose one without asking, although a deadline depended on it. The model now lists the days that each remark allows, and Mira asks if more than one is left. In thirteen later runs, it asked every time.
+- **A silent guess.** Two days fit every remark in [Project Khanya](tests/khanya.txt). Mira chose one without asking, although a deadline depended on it. A later version did ask, but only after it had counted every deadline from its guess. The model also understood the remarks and still miscounted the calendar. The day is now settled before anything else, and the code counts it from the remarks that the model quotes.
 
 ## Deployment
 

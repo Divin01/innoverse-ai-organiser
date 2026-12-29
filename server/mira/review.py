@@ -16,11 +16,10 @@ from .extraction import (
     Action,
     Audit,
     Extraction,
-    MeetingDay,
     NoteInput,
     State,
 )
-from .meeting import exact, get_turns, locate
+from .meeting import exact, get_turns, locate, topic
 from .reference import long_day
 from .timing import nearest, resolve_due, weekday_clash
 
@@ -49,9 +48,7 @@ def calendar(start: date, weeks: int) -> list[str]:
     ]
 
 
-def describe(
-    note: NoteInput, found: MeetingDay | None = None, given: NoteInput | None = None
-) -> dict:
+def describe(note: NoteInput) -> dict:
     """Return the note with a calendar, so the model can look dates up."""
     first = note.date - timedelta(days=note.date.weekday(), weeks=13)
     last = first + timedelta(weeks=31)
@@ -61,21 +58,7 @@ def describe(
     rest = groupby(
         (day for day in months if not first <= day < last), lambda day: day.year
     )
-    origin = ORIGIN[note.reference]
-    if found and note.reference in {"auto", "selected"}:
-        others = [d for d in map(valid_day, found.options) if d]
-        origin = (
-            f"You worked this out yourself: {found.why} "
-            + (f"You could not rule out {', '.join(others)}. " if others else "")
-            + (
-                f"The human had picked {long_day(given.date)}. "
-                if given and note.reference == "selected"
-                else ""
-            )
-            + "Doubt it once more."
-        )
-    # Fields that stay the same between rereads come first, so the provider can cache the prefix.
-    # "meeting" can change and therefore follows them.
+    # The text and the calendar come first, so the provider can cache them for the next call.
     return {
         "text": note.text,
         "calendar": calendar(first, 31),
@@ -86,7 +69,7 @@ def describe(
         "meeting": {
             "day": f"{long_day(note.date)} ({note.date.isoformat()})",
             "time": note.time,
-            "origin": origin,
+            "origin": ORIGIN[note.reference],
         },
     }
 
@@ -187,22 +170,6 @@ def facts(task: Action, note: NoteInput, said: list[str]) -> list[tuple[str, str
     return found
 
 
-def day_doubt(day: MeetingDay | None) -> str:
-    """Describe a difference between the days the clues allow and the model's answer."""
-    sets = [{d for d in map(valid_day, c.days) if d} for c in day.clues] if day else []
-    if not sets:
-        return ""
-    left, answer = (
-        ", ".join(sorted(days)) or "no day"
-        for days in (set.intersection(*sets), {day.date, *day.options})
-    )
-    return (
-        ""
-        if left == answer
-        else f"The days in your clues leave {left} when taken together. You answered {answer}. Check each clue again, then the answer."
-    )
-
-
 def objections(draft: Extraction, note: NoteInput, said: list[str]) -> list[dict]:
     found = [
         {"index": index, "problem": problem}
@@ -210,24 +177,26 @@ def objections(draft: Extraction, note: NoteInput, said: list[str]) -> list[dict
         for problem, _ in facts(task, note, said)
         if problem
     ]
-    if draft.meeting_day and not draft.meeting_day.known:
-        # The day of the meeting is already asked separately, with the days to choose from.
-        found += [
-            {
-                "index": index,
-                "problem": "If this ask is really about which day the meeting was, set it to null and keep the date for the likeliest day. meeting_day already asks that.",
-            }
-            for index, task in enumerate(draft.tasks)
-            if task.ask
-            and task.ask.field == "deadline"
-            and not contradiction(task, note)
-        ]
-    if problem := day_doubt(draft.meeting_day):
-        found.append({"index": "meeting_day", "problem": problem})
     if not draft.summary:
         problem = "The summary is empty. Write it: 1-3 factual sentences about the whole note."
         found.append({"index": "summary", "problem": problem})
     return found
+
+
+def gaps(draft: Extraction) -> list[dict]:
+    """Report open work that no task seems to cover. The model decides whether one is missing."""
+    covered = [topic(f"{task.title} {task.excerpt}") for task in draft.tasks]
+    missing = [
+        what
+        for what in draft.open_work
+        if (words := topic(what))
+        and not any(2 * len(words & task) >= len(words) for task in covered)
+    ]
+    if not missing and len(draft.open_work) <= len(draft.tasks):
+        return []
+    named = "; ".join(missing) or "one of them"
+    problem = f"open_work has {len(draft.open_work)} entries and the draft {len(draft.tasks)} tasks. No task seems to cover: {named}. Add what is missing. Two entries can share a task."
+    return [{"index": "open_work", "problem": problem}]
 
 
 def questions(task: Action, note: NoteInput, said: list[str]) -> list[dict]:
@@ -258,42 +227,21 @@ def questions(task: Action, note: NoteInput, said: list[str]) -> list[dict]:
     return result
 
 
-def meeting(
-    draft: Extraction, note: NoteInput, given: NoteInput | None, ask: bool
-) -> dict:
-    """Explain how the day was determined and list the options if it is still open."""
-    found = draft.meeting_day
-    if not found or valid_day(found.date) != note.date.isoformat():
-        return {}
-    result = {"why": found.why}
-    picked = given.date if given and note.reference == "selected" else note.date
-    # The day is only asked if a deadline depends on it.
-    open_day = note.reference == "auto" and not found.known and found.decides
-    if ask and (open_day or picked != note.date):
-        days = [note.date.isoformat(), *map(valid_day, found.options)]
-        if picked != note.date:
-            days.insert(1, picked.isoformat())
-            result["why"] = (
-                f"You chose {long_day(picked)}, but the note points to {long_day(note.date)}. {found.why}"
-            )
-        result["options"] = list(dict.fromkeys(filter(None, days)))[:4]
-        if found.decides:
-            result["decides"] = found.decides
-    return {"meeting": result}
-
-
 def finish(
     draft: Extraction,
     audit: Audit,
     note: NoteInput,
     said: list[str] | None = None,
     *,
-    given: NoteInput | None = None,
+    why: str = "",
     ask: bool = True,
     mode: str | None = None,
     checked: bool = True,
 ) -> dict:
-    """Format the model's decisions for review. The reviewer's answers take priority."""
+    """Format the model's decisions for review. The reviewer's answers take priority.
+
+    `why` explains how the day of the meeting was determined.
+    """
     said = said or []
     turns = get_turns(note.text)
     tasks, actions = [], []
@@ -346,7 +294,7 @@ def finish(
         "tasks": [tasks[i] for i in order],
         "referenceDate": note.date.isoformat(),
         "referenceTime": note.time or "",
-        **meeting(draft, note, given, ask),
+        **({"meeting": {"why": why}} if why else {}),
         "people": list(dict.fromkeys(t.speaker for t in turns if t.speaker))[:24],
         "project": audit.project
         if audit.project and exact(note.text, audit.project)
@@ -356,20 +304,18 @@ def finish(
         **({"mode": mode} if mode else {}),
         **({} if checked else {"unchecked": True}),
     }
-    return hold(result, [actions[i] for i in order], audit, said, mode, draft)
+    return hold(result, [actions[i] for i in order], audit, said, mode)
 
 
-def hold(result, actions, audit, said=(), mode=None, draft=None) -> dict:
+def hold(result, actions, audit, said=(), mode=None) -> dict:
     """Attach the state for a resumed analysis. Extractive drafts only need it for questions."""
     if not mode or any(task.get("ask") for task in result["tasks"]):
         keep = {"revisions": [], "missed": [], "reflection": [], "summary": None}
-        keep["meeting_day"] = None
         result["state"] = State(
             draft=Extraction(
                 title=result["title"],
                 summary=result["summary"],
                 tasks=actions,
-                meeting_day=draft.meeting_day if draft else None,
             ),
             audit=audit.model_copy(update=keep),
             day=result["referenceDate"],

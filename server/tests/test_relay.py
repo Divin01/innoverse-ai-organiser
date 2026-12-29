@@ -157,6 +157,10 @@ def test_deepseek_answers_through_a_strict_call():
         assert tool["function"]["strict"] and "$ref" not in json.dumps(tool)
         # The schema is part of the call, so the instructions don't repeat it.
         assert "EXAMPLE JSON" not in body["messages"][0]["content"]
+    # Strict mode doesn't enforce the order of the fields, so the instructions list it.
+    fields = host.sent[0]["messages"][0]["content"].rsplit("\n", 1)[-1]
+    assert fields.startswith("work (what, last_word, ended), reflection (question, ")
+    assert "tasks (why, title, excerpt, owner, due, " in fields
 
     def complete(schema):
         """Whether all fields are required and listed, as strict mode expects."""
@@ -195,7 +199,7 @@ def test_json_mode_describes_the_schema_in_the_instructions():
     assert list(sample["tasks"][0]) == task["required"]
     assert sample["tasks"][0]["owner"] == sample["tasks"][0]["date"] == "…"
     # Optional questions are null in the example.
-    assert sample["tasks"][0]["ask"] is None and sample["meeting_day"]["clues"]
+    assert sample["tasks"][0]["ask"] is None and sample["work"]
     assert json.loads(first["messages"][1]["content"])["text"] == meeting().text
 
 

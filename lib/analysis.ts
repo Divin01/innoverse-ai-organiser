@@ -8,16 +8,13 @@ export type Review = Extract<Editor, { kind: "review" }>;
 const day = z.iso.date();
 const clock = z.union([z.iso.time({ precision: -1 }), z.literal("")]);
 const reference = z.object({ type: z.literal("reference"), date: day, time: clock });
-const clarification = z.object({ type: z.literal("clarify"), dates: z.array(day).max(3), excerpt: z.string().max(240), reason: z.string().max(500).optional() });
+const clarification = z.object({ type: z.literal("clarify"), dates: z.array(day).max(3), excerpt: z.string().max(240),
+  reason: z.string().max(500).optional(), decides: z.string().max(200).optional() });
 const thought = z.object({ type: z.literal("thinking"), question: z.string().min(1).max(240), answer: z.string().min(1).max(600) });
 const question = z.object({
   field: z.enum(["owner", "deadline", "detail"]),
   question: z.string().min(1).max(240), why: z.string().max(400),
   options: z.array(z.string().max(80)).max(4),
-});
-// How the meeting day was determined. `options` lists the possible days if it is still open.
-const meeting = z.object({
-  why: z.string().max(700), options: z.array(day).max(4).optional(), decides: z.string().max(200).optional(),
 });
 const item = z.object({
   ask: z.array(question).max(3).default([]),
@@ -33,7 +30,8 @@ const item = z.object({
 });
 const result = z.object({
   referenceDate: day.optional(), referenceTime: clock.optional(),
-  meeting: meeting.optional(), unchecked: z.boolean().optional(),
+  // How the day of the meeting was determined.
+  meeting: z.object({ why: z.string().max(700) }).optional(), unchecked: z.boolean().optional(),
   people: z.array(z.string().max(80)).max(24).default([]),
   title: z.string().trim().min(1).max(120),
   summary: z.string().trim().min(1).max(900),
@@ -48,7 +46,8 @@ const result = z.object({
 });
 const event = z.discriminatedUnion("type", [
   reference, clarification, thought,
-  z.object({ type: z.literal("reading") }),
+  // `found` counts the pieces of work while the note is being read.
+  z.object({ type: z.literal("reading"), found: z.number().int().min(1).max(60).optional() }),
   z.object({ type: z.literal("actions"), summary: z.string().max(900), count: z.number().int().min(0).max(60) }),
   z.object({ type: z.literal("checking") }),
   z.object({ type: z.literal("reconciling") }),
@@ -63,10 +62,10 @@ export type Thought = z.infer<typeof thought>;
 
 export type Details = {
   type: "details"; review: Review; people: string[]; state: unknown; round: number;
-  day?: { why: string; options: string[]; decides?: string };
   fields: (z.infer<typeof question> & { taskId: string; task: number })[];
 };
-export type Questions = z.infer<typeof clarification> | Details;
+export type DayPrompt = z.infer<typeof clarification>;
+export type Questions = DayPrompt | Details;
 
 /**
  * The reviewer's answers. A different `date` corrects the day of the meeting.
@@ -94,11 +93,10 @@ function review(request: RequestDraft, draft: z.infer<typeof result>, round: num
   });
   const fields = draft.tasks.flatMap((item, i) =>
     item.ask.map(ask => ({ ...ask, task: i, taskId: tasks[i].id })));
-  const { why, options, decides } = draft.meeting ?? {};
   const ready: Review = { kind: "review", note, tasks, checks, reasons, source: draft.mode === "extractive" ? "Extractive" : "Mira", suggestedProject: draft.project, fromHome,
-    day: why, unchecked: draft.unchecked, state: draft.state, round };
-  if (!draft.state || (!fields.length && !options)) return ready;
-  return { type: "details", review: ready, people: draft.people, fields, state: draft.state, round, ...(why && options && { day: { why, options, decides } }) };
+    day: draft.meeting?.why, unchecked: draft.unchecked, state: draft.state, round };
+  if (!draft.state || !fields.length) return ready;
+  return { type: "details", review: ready, people: draft.people, fields, state: draft.state, round };
 }
 
 export async function analyse(request: RequestDraft, signal: AbortSignal, onProgress: (value: Progress) => void, reply?: Reply): Promise<Review | Questions> {

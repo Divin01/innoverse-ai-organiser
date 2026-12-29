@@ -223,7 +223,7 @@ export function BackupSettings({ backup, data }: { backup: Backup; data: Data })
   </div>;
   return <div className="notice backup-settings">
     <strong aria-live="polite">{pending ? <CloudUpload size={17}/> : <CloudCheck size={17}/>}{pending ? saveStatus(backup) + "…" : "Saved in Firebase"}</strong>
-    <p>{count(data.projects.length, "project")}, {count(data.notes.length, "note")} and {count(data.tasks.length, "task")}, saved as you work, together with your chats with Mira. Only this browser can open them here, so clearing its site data loses access. The owner of this site can read what is saved.</p>
+    <p>{count(data.projects.length, "project")}, {count(data.notes.length, "note")} and {count(data.tasks.length, "task")}, saved as you work, together with your chats with Mira. Only this browser can open them here, so clearing its site data loses access.</p>
     {guest && <p className="workspace-id">Workspace ID <code>{guest}</code></p>}
     {confirm ? <>
       <p>Delete this profile and its chats from Firebase and stop saving? What you see stays in this browser.</p>

@@ -1,67 +1,73 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowRight, CalendarDays, Check, MessageCircleQuestion, UserRound } from "lucide-react";
+import { useWorkspace } from "./context";
 import { DatePicker } from "./date-picker";
 import { pretty, shift } from "@/lib/organiser";
 import { answerQuestions } from "@/lib/answers";
-import type { Questions, Reply, RequestDraft, Review } from "@/lib/analysis";
+import type { DayPrompt, Details, Reply, RequestDraft, Review } from "@/lib/analysis";
 
 const fullDay = (date: string) => pretty(date, { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 
-export function Clarification({ prompt, request, resume, reply, finish }: {
-  prompt: Questions;
+/** The question that comes before everything else, because all deadlines count from this day. */
+export function DayQuestion({ prompt, request, resume }: {
+  prompt: DayPrompt;
   request: RequestDraft;
   resume: (date: string) => void;
+}) {
+  const { today } = useWorkspace();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const days = prompt.dates.length ? prompt.dates : [request.date, shift(request.date, -1)];
+  // Preselect the most likely day.
+  const [date, choose] = useState(days[0]);
+  useEffect(() => { heading.current?.focus(); }, []);
+
+  return <form className="clarification" onSubmit={event => { event.preventDefault(); resume(date); }}>
+    <h2 id="agent-title" tabIndex={-1} ref={heading}>When was this meeting?</h2>
+    <p>Every “tomorrow” and “Friday” counts from that day, so I need to be sure before I go on.</p>
+    <div className="question-card">
+      {prompt.excerpt && <blockquote>{prompt.excerpt}</blockquote>}
+      {prompt.reason && <p className="question-why">{prompt.reason}</p>}
+      {prompt.decides && <p className="question-why">Depends on it: {prompt.decides}</p>}
+      <DatePicker label="Meeting date" value={date} onChange={choose}/>
+      <div className="answer-options">
+        {days.map(day => <button key={day} type="button" aria-pressed={date === day} onClick={() => choose(day)}>
+          {date === day && <Check size={14}/>}{day === today ? "Today" : day === shift(today, -1) ? "Yesterday" : fullDay(day)}
+        </button>)}
+      </div>
+      <footer>
+        {request.reference === "selected" && <button type="button" className="small-link" onClick={() => resume(request.date)}>
+          Keep {pretty(request.date, { day: "numeric", month: "short", year: "numeric" })}
+        </button>}
+        <button className="primary">Continue analysis<ArrowRight size={16}/></button>
+      </footer>
+    </div>
+  </form>;
+}
+
+/** Details of single tasks that the whole note could not settle. */
+export function Clarification({ prompt, reply, finish }: {
+  prompt: Details;
   reply: (value: Reply) => void;
   finish: (review: Review) => void;
 }) {
   const heading = useRef<HTMLHeadingElement>(null);
-  // Preselect the most likely meeting day.
-  const [date, choose] = useState(prompt.type === "clarify" ? prompt.dates[0] || request.date : prompt.review.note.date);
   const [answers, setAnswers] = useState<Record<number, string>>({});
   useEffect(() => { heading.current?.focus(); }, []);
-  const pickingDate = prompt.type === "clarify";
-  const day = pickingDate ? undefined : prompt.day;
-  const count = pickingDate ? 1 : prompt.fields.length + (day ? 1 : 0);
-  const changed = !pickingDate && (date !== prompt.review.note.date || Object.values(answers).some(value => value.trim()));
+  const count = prompt.fields.length;
 
   function submit() {
-    if (pickingDate) return resume(date);
-    // Answers are sent to the model. Without changes, the draft opens directly.
-    if (changed) reply(answerQuestions(prompt, answers, date));
+    // Answers are sent to the model. Without any, the draft opens directly.
+    if (Object.values(answers).some(value => value.trim())) reply(answerQuestions(prompt, answers));
     else finish(prompt.review);
   }
 
   return <form className="clarification" onSubmit={event => { event.preventDefault(); submit(); }}>
     <h2 id="agent-title" tabIndex={-1} ref={heading}>
-      {pickingDate || (day && count === 1) ? "When was this meeting?" : prompt.round > 1 ? "One more thing" : "I need your help with " + (count === 1 ? "one detail" : count + " details")}
+      {prompt.round > 1 ? "One more thing" : "I need your help with " + (count === 1 ? "one detail" : count + " details")}
     </h2>
-    <p>{pickingDate
-      ? prompt.reason ?? (prompt.dates.length ? "I found different dates. Which one should I use for the deadlines?" : "The note uses relative dates. I’ll use the meeting date to work out the deadlines.")
-      : "I reread the note and couldn’t settle this myself. I’ll rethink the draft with what you tell me."}</p>
+    <p>I reread the note and couldn’t settle this myself. I’ll rethink the draft with what you tell me.</p>
     <div className="question-card">
-      {pickingDate ? <>
-        {prompt.excerpt && <blockquote>{prompt.excerpt}</blockquote>}
-        <DatePicker label="Meeting date" value={date} onChange={choose}/>
-        <div className="answer-options">
-          {(prompt.dates.length ? Array.from(new Set([...prompt.dates, request.date])) : [request.date, shift(request.date, -1)]).map(day =>
-            <button key={day} type="button" aria-pressed={date === day} onClick={() => choose(day)}>
-              {date === day && <Check size={14}/>}{prompt.dates.length ? fullDay(day) : day === request.date ? "Today" : "Yesterday"}
-            </button>)}
-        </div>
-      </> : <>
-        {day && <section>
-          <label htmlFor="meeting-day"><span><CalendarDays size={16}/>{count === 1 ? "Pick the right day" : "When was this meeting?"}</span></label>
-          <p className="question-why">{day.why}</p>
-          {day.decides && <p className="question-why">Depends on it: {day.decides}</p>}
-          <DatePicker id="meeting-day" label="Meeting date" hideLabel value={date} onChange={choose}/>
-          <div className="answer-options">
-            {(day.options.length > 1 ? day.options : [request.date, shift(request.date, -1)]).map(option =>
-              <button key={option} type="button" aria-pressed={date === option} onClick={() => choose(option)}>
-                {date === option && <Check size={14}/>}{fullDay(option)}
-              </button>)}
-          </div>
-        </section>}
-        {prompt.fields.map(({ field, taskId, question, why, options }, i) => {
+      {prompt.fields.map(({ field, taskId, question, why, options }, i) => {
         const task = prompt.review.tasks.find(item => item.id === taskId)!;
         const change = (value: string) => setAnswers(previous => ({ ...previous, [i]: value }));
         const choices = Array.from(new Set(field === "owner" ? [...options, ...prompt.people] : options)).slice(0, 5);
@@ -82,13 +88,10 @@ export function Clarification({ prompt, request, resume, reply, finish }: {
             </button>)}
           </div>}
         </section>;
-        })}
-      </>}
+      })}
       <footer>
-        <button type="button" className="small-link" onClick={() => pickingDate ? resume(request.date) : finish(prompt.review)}>
-          {pickingDate ? (prompt.reason ? "Keep " : "Skip · use ") + pretty(request.date, { day: "numeric", month: "short", year: "numeric" }) : "Skip and review"}
-        </button>
-        <button className="primary">{pickingDate ? "Continue analysis" : changed || !day ? "Send to Mira" : "Continue"}<ArrowRight size={16}/></button>
+        <button type="button" className="small-link" onClick={() => finish(prompt.review)}>Skip and review</button>
+        <button className="primary">Send to Mira<ArrowRight size={16}/></button>
       </footer>
     </div>
   </form>;

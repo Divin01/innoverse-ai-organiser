@@ -132,6 +132,7 @@ def test_stream_and_correction():
     )
     assert [e["type"] for e in events] == [
         "reading",
+        "reference",
         "checking",
         "retry",
         "actions",

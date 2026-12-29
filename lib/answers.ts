@@ -1,7 +1,7 @@
 import type { Details, Reply } from "./analysis";
 
-/** Build the reply for a set of answers. `date` is the confirmed day of the meeting. */
-export function answerQuestions(prompt: Details, answers: Record<number, string>, date = prompt.review.note.date): Reply {
+/** Build the reply for a set of answers. */
+export function answerQuestions(prompt: Details, answers: Record<number, string>): Reply {
   // Answers are matched by task id, not by title.
   const checks = { ...prompt.review.checks };
   const tasks = prompt.review.tasks.map(task => {
@@ -18,7 +18,7 @@ export function answerQuestions(prompt: Details, answers: Record<number, string>
     return patch;
   });
   return {
-    state: prompt.state, round: prompt.round, date, time: date === prompt.review.note.date ? prompt.review.note.time : undefined,
+    state: prompt.state, round: prompt.round, date: prompt.review.note.date, time: prompt.review.note.time,
     fallback: { ...prompt.review, tasks, checks },
     answers: prompt.fields.map(({ task, field, question }, i) => ({ task, field, question, answer: answers[i]?.trim() ?? "" })),
   };

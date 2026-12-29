@@ -20,6 +20,9 @@ RELATIVE = re.compile(
     re.IGNORECASE,
 )
 
+# Shown to the reviewer if nothing in the note tells the day.
+UNDATED = "The note doesn’t say which day it was."
+
 
 def heading_dates(note: NoteInput) -> list[str]:
     """Find dates in headings and metadata. Dates in the discussion are ignored."""
@@ -64,6 +67,17 @@ def long_day(day: date) -> str:
     return f"{day:%A} {day.day} {day:%B %Y}"
 
 
+def spoken(day: date, lies: str) -> tuple[date, date]:
+    """Return the first and last day on which somebody can call a date "next week", for example."""
+    monday = day - timedelta(days=day.weekday())
+    weeks = {"last week": 1, "this week": 0, "next week": -1}
+    if lies in weeks:
+        first = monday + timedelta(weeks=weeks[lies])
+        return first, first + timedelta(days=6)
+    then = day + timedelta(days={"yesterday": 1, "today": 0, "tomorrow": -1}[lies])
+    return then, then
+
+
 def meeting_window(note: NoteInput) -> tuple[date, date, re.Match] | None:
     """Return the period in which the meeting took place, derived from phrases with dates.
 
@@ -88,14 +102,9 @@ def meeting_window(note: NoteInput) -> tuple[date, date, re.Match] | None:
         if not days or (lead == "this" and not weekday):
             continue
         day = min(days, key=lambda d: abs(d - note.date))
-        monday = day - timedelta(days=day.weekday())
-        first, last = {
-            "next week": (monday - timedelta(days=7), monday - timedelta(days=1)),
-            "this": (monday, day),
-            "today": (day, day),
-            "tomorrow": (day - timedelta(days=1),) * 2,
-            "yesterday": (day + timedelta(days=1),) * 2,
-        }[lead]
+        first, last = spoken(day, "this week" if lead == "this" else lead)
+        if lead == "this":
+            last = day
         if window and (first > window[1] or last < window[0]):
             return None  # The phrases contradict each other.
         if window:
@@ -159,5 +168,14 @@ def anchor(note: NoteInput) -> tuple[NoteInput, dict | None]:
         }
     if conflict or (note.reference == "auto" and meeting and relative and not days):
         quote = snippet(note.text, relative.start(), relative.end()) if relative else ""
-        return note, {"type": "clarify", "dates": days[:3], "excerpt": quote}
+        reason = UNDATED
+        if days:
+            named = "more than one date" if len(days) > 1 else "a different day"
+            reason = f"The top of the note names {named}."
+        return note, {
+            "type": "clarify",
+            "dates": days[:3],
+            "excerpt": quote,
+            "reason": reason,
+        }
     return note, None

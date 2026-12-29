@@ -29,13 +29,10 @@ test("all answers are sent, with skipped questions left blank", () => {
   assert.equal(reply.date, "2027-01-08");
 });
 
-test("a corrected meeting day is sent with the answers and clears the previous time", () => {
+test("the answers keep the day and time of the draft", () => {
   const timed = { ...prompt, review: { ...prompt.review, note: { date: "2027-01-08", time: "09:00" } } };
-  assert.deepEqual([answerQuestions(timed, {}).date, answerQuestions(timed, {}).time], ["2027-01-08", "09:00"]);
-  const reply = answerQuestions(timed, {}, "2027-01-07");
-  assert.deepEqual([reply.date, reply.time], ["2027-01-07", undefined]);
-  // The existing draft keeps its original date.
-  assert.equal(reply.fallback.note.date, "2027-01-08");
+  const { date, time } = answerQuestions(timed, {});
+  assert.deepEqual([date, time], ["2027-01-08", "09:00"]);
 });
 
 test("the fallback draft contains every answer", () => {

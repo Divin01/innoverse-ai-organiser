@@ -24,7 +24,7 @@ The brief leaves the framework, model and storage choice open. It suggests six t
 | --- | --- |
 | Fresh visit | Each guest receives a separate copy of the example workspace. Clearing it persists across reloads. No sign-in is required. |
 | Composer | Choose two examples in a row. The second replaces the first. Undo restores replaced text of your own. The composer is empty once the draft is ready. |
-| Team transcript | Match first-person promises to named speakers, keep unknown owners blank, check for later timing changes, leave out work that was dropped again and offer a project to confirm. |
+| Team transcript | Match first-person promises to named speakers, keep unknown owners blank, keep open work that nobody took on, check for later timing changes, leave out work that was dropped again and offer a project to confirm. |
 | Project filing | Review a named project, save two notes about it and check that their tasks share the same folder. Conflicting labels require manual selection. |
 | Ask Mira | On My tasks, Notes, Calendar and projects, open the assistant and check the current filter or date. Review a citation. Verify that Home has no launcher and that an open chat stays when the page changes. |
 | Assistant actions | Ask for a new project with two tasks. Nothing is saved until Confirm. Undo restores the workspace. Dismiss a plan, then ask again. Editing a target invalidates an earlier plan. A deletion needs its red button and typing “yes” does not confirm it. |
@@ -32,8 +32,8 @@ The brief leaves the framework, model and storage choice open. It suggests six t
 | Profile switcher | Create a profile, confirm its initials and save a task. Switch back and verify that the first dashboard is unchanged. |
 | Group chat | Keep two deliverables from the same reply separate. An accepted handoff replaces an earlier request. |
 | Attachments and PDF | Inspect a long paste or file in the note editor. Export a printable draft or saved note with task status and original text. |
-| Undated transcript | Paste [Project Oryx](../tests/oryx.txt) without choosing a date. Mira works out the meeting week, keeps all six actions and asks nothing. |
-| Unclear meeting day | Paste [Project Khanya](../tests/khanya.txt) without choosing a date. Two days fit, so Mira asks which one it was and names the deadline that depends on it. Change the note date in review and choose Update deadlines to correct it later. |
+| Undated transcript | Paste [Project Oryx](../tests/oryx.txt) without choosing a date. Mira works out the day of the meeting, explains it, keeps all six actions and asks nothing. |
+| Unclear meeting day | Paste [Project Khanya](../tests/khanya.txt) without choosing a date. Two days fit, so Mira asks which one it was before it reads any task, and names the deadline that depends on it. All remaining steps follow after the answer. Change the note date in review and choose Update deadlines to correct it later. |
 | Conflicting date | Say “Tuesday, 14 January” in a note from January 2027. Mira asks which day was meant, then updates every task that depends on it. |
 | Launch handover | Preserve Thabo, Sarah, Mandla and Joost as owners, flag the vague venue deadline and highlight the launch hold. |
 | Design review | Capture the three named actions and both ownerless commands. Resolve “today”, “tomorrow” and “by Monday” from the selected date. |

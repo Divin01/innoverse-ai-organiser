@@ -114,7 +114,7 @@ function Settings() {
 
 function Help() {
   return <div className="form-fields help-body">
-    <p className="help-text">Paste notes or attach a text file, PDF or Word document, then choose <b>Organise</b>. Mira sends the current note, date and time to an external AI service for analysis. Check the suggested tasks against their sources before saving. Pin a task to keep it in Today. If the service is unavailable, Mira can extract a simpler draft. Always check the source before saving.</p>
+    <p className="help-text">Paste notes or attach a text file, PDF or Word document, then choose <b>Organise</b>. Mira sends the current note, date and time to an external AI service for analysis. If the note doesn’t say when the meeting was, Mira asks you first. Check the suggested tasks against their sources before saving. Pin a task to keep it in Today. If the service is unavailable, Mira can extract a simpler draft. Always check the source before saving.</p>
     <div className="result-list">
       {[["Search", "Ctrl / ⌘ K"], ["New note", "N"], ["New task", "T"], ["Organise note", "Ctrl / ⌘ Enter"], ["Help", "?"], ["Close a window", "Esc"]].map(([title, key]) =>
         <div key={title}>{title}<kbd>{key}</kbd></div>)}
