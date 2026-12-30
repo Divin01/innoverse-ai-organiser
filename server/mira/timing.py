@@ -25,7 +25,7 @@ WEEKDAY = r"(?:mon|tues|wednes|thurs|fri|satur|sun)day"
 ORDINAL = r"\d{1,2}(?:st|nd|rd|th)?"
 NAMED = rf"(?:{MONTH} {ORDINAL}|{ORDINAL} {MONTH})"
 DATED = rf"(?:\d{{4}}-\d\d-\d\d|{NAMED},? \d{{4}})"
-# A weekday with a date, such as "Thursday, 7 January", is a single deadline.
+# A weekday with a date, such as "Thursday, 4 March", is a single deadline.
 SPOKEN = rf"(?:next week |this |next )?{WEEKDAY},? (?:the )?(?:{DATED}|{NAMED})"
 PAIRED = re.compile(
     rf"(?:next week |this |next )?(?P<weekday>{WEEKDAY}),? (?:the )?(?P<day>{DATED}|{NAMED})"
@@ -202,7 +202,7 @@ def resolve_due(
     day = re.search(DAY, value)
     due = deadline(day[0], anchor) if day else ""
     time_str = clock_value(clock[0])
-    # Deadlines are inclusive, so "before 16:00" becomes 15:59.
+    # Deadlines are inclusive, so "before 15:00" becomes 14:59.
     if due and value[: clock.start()].endswith("before "):
         try:
             last = datetime.fromisoformat(f"{due}T{time_str}") - timedelta(minutes=1)

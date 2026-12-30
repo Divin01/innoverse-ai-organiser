@@ -4,7 +4,7 @@ This module does not decide what a task is, who owns it or when it is due. It pr
 reports quotes and dates that don't match the note, and applies the reviewer's answers. The model
 can keep its reading. The reviewer then sees the task together with a hint.
 
-A weekday that contradicts its date, such as "Tuesday, 14 January" when the 14th is a Thursday,
+A weekday that contradicts its date, such as "Monday, 9 June" when the 9th is a Wednesday,
 requires a quote that settles it. Without one, the reviewer is asked.
 """
 

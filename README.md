@@ -1,174 +1,475 @@
-# Mira · AI organiser
+# Mira: AI Organiser for Meeting Notes
 
-[Open the app](https://innoverse-ai.divindaniel.com) · [Run locally](#run-locally) · [Example PDF](output/pdf/project-finch.pdf) · [Requirements](docs/REQUIREMENTS.md) · [Build plan](docs/BUILD_PLAN.md)
+> **Turns messy notes, chats and transcripts into a short summary and a list of tasks, each with an owner, a deadline and the exact words it comes from.**
 
-Mira turns meeting transcripts, chat threads and rough notes into a short summary, key points and trackable tasks. Each suggested task shows the words it comes from. You check the draft, correct it where needed and save the note with its tasks in one step.
+[Open the live app](https://innoverse-ai.divindaniel.com) · [Example PDF report](output/pdf/project-finch.pdf) · [Requirements](docs/REQUIREMENTS.md) · [Build plan](docs/BUILD_PLAN.md)
 
-Built with Next.js, React, FastAPI, DeepSeek and Cloud Firestore, and hosted on Vercel.
+---
+
+## Table of Contents
+
+- [Overview](#overview)
+- [The Brief at a Glance](#the-brief-at-a-glance)
+- [Try It Online](#try-it-online)
+- [How Mira Thinks](#how-mira-thinks)
+  - [Who Decides What](#who-decides-what)
+  - [From Note to Tasks](#from-note-to-tasks)
+  - [Reasoning Like a Detective](#reasoning-like-a-detective)
+  - [Problems and Solutions](#problems-and-solutions)
+- [Works With Any Notes](#works-with-any-notes)
+- [How Mira Keeps You Organised](#how-mira-keeps-you-organised)
+- [Features](#features)
+- [Prerequisites](#prerequisites)
+- [Quick Start (Full Setup)](#quick-start-full-setup)
+  - [Step 1: Clone the Repository](#step-1-clone-the-repository)
+  - [Step 2: Install the Frontend](#step-2-install-the-frontend)
+  - [Step 3: Install the Backend](#step-3-install-the-backend)
+  - [Step 4: Add an API Key](#step-4-add-an-api-key)
+  - [Step 5: Start the App](#step-5-start-the-app)
+- [Architecture & Tech Stack](#architecture--tech-stack)
+- [Key Decisions](#key-decisions)
+- [How AI Was Used](#how-ai-was-used)
+- [One Place the AI Got It Wrong](#one-place-the-ai-got-it-wrong)
+- [What Does Not Work Yet](#what-does-not-work-yet)
+- [What I Would Improve](#what-i-would-improve)
+- [Testing](#testing)
+- [Project Structure](#project-structure)
+- [API Endpoints](#api-endpoints)
+- [Environment Variables Reference](#environment-variables-reference)
+- [Privacy and Data](#privacy-and-data)
+- [Troubleshooting](#troubleshooting)
+- [Summary: What to Run](#summary-what-to-run)
+- [Author](#author)
+
+---
+
+## Overview
+
+After a meeting, the real work is hidden in the conversation. People change deadlines, hand tasks over, and mention work that nobody takes on. Mira reads the whole note, works out where things stood at the end and shows a draft to check before anything is saved.
+
+1. **Organise notes**: Paste a transcript, chat or voice note, or attach a file. Mira returns a summary, key points and tasks with owners and deadlines.
+2. **Review with evidence**: Every task shows the words it comes from. If the note leaves something open, Mira asks instead of guessing.
+3. **Stay organised**: Tasks from all notes come together in Today, My tasks, Calendar and projects.
+4. **Ask Mira**: An assistant answers questions about your work and plans changes, which you confirm.
+5. **Export and save**: Notes can be exported as PDF. Work is saved in the browser and in Cloud Firestore.
 
 ![Mira home with today's tasks, three projects and recent notes](docs/mira-workspace.png)
 
-## Try the workflow
+---
 
-For a quick look, open the app, pick any meeting under **Try an example** and choose **Organise**. The AI model reads the examples in the same way as your own notes. The dates in **Project Oryx** are enough for Mira to work out the day of the meeting. The others carry no date, so Mira first asks when the meeting was. No sign-in is needed.
+## The Brief at a Glance
 
-This walkthrough covers the main features:
+Mira was built for The Innoverse mini project, “Your AI organiser”. This table shows where each point of the brief is answered.
 
-1. On **Home**, choose **Try an example → Launch handover**. Set the note date to **31 December 2026** with the calendar button, so that the deadlines match this guide. Then choose **Organise**.
-2. Compare the draft with its quotes. Thabo fixes the login bug and Sarah sends the client deck, both by **1 January 2027**. Joost sends the customer quotes before 17:00 on **31 December 2026**. The venue task has no deadline, because the note only says “next week”. The launch hold is one of the key points.
-3. Choose **Save note**. Open **My tasks**, complete a task and reload the page to check that everything was saved.
-4. Open a task to see its details and the linked note. Open the note and choose **PDF** for a printable copy.
-5. Organise **Team transcript**, a conversation with several speakers, without selecting a date. Several deadlines count from the day of the meeting, so Mira asks for it first. It reads the note for tasks after your answer. The label “Project: Cedar” preselects a new project for the note and its tasks.
+| The brief asks for | Where to find it |
+|---|---|
+| **Make sense of notes**: a short summary and action items with owners and due dates | [How Mira Thinks](#how-mira-thinks) and [Works With Any Notes](#works-with-any-notes) |
+| **Keep you organised**: what is due, what is done and what matters most | [How Mira Keeps You Organised](#how-mira-keeps-you-organised) |
+| **Difficult cases**, such as notes with no clear owner or date | [Problems and Solutions](#problems-and-solutions) |
+| **It must run**: a live link or clear steps | [Live app](https://innoverse-ai.divindaniel.com) and [Quick Start](#quick-start-full-setup) |
+| **The decisions and why** | [Key Decisions](#key-decisions) |
+| **How AI was used to build it** | [How AI Was Used](#how-ai-was-used) |
+| **One place the AI got it wrong** and what was done about it | [One Place the AI Got It Wrong](#one-place-the-ai-got-it-wrong) |
+| **What does not work yet** | [What Does Not Work Yet](#what-does-not-work-yet) |
+| **What to improve with more time** | [What I Would Improve](#what-i-would-improve) |
+| **At least three different sets of notes** in the repository | [Seven sets with their expected results](docs/REQUIREMENTS.md#test-notes) |
+| **No keys or secrets** in the repository | [Environment Variables Reference](#environment-variables-reference) |
 
-To start with an empty workspace, open the avatar and choose **+ Create new profile workspace**.
+---
 
-## Ask Mira
+## Try It Online
 
-The round button on **My tasks**, **Notes**, **Calendar** and every project opens the assistant. It answers questions about your work and carries out requests in any language, also several steps at once. You see the complete plan and confirm it before anything is saved.
+No sign-in or setup is needed.
+
+1. Open [innoverse-ai.divindaniel.com](https://innoverse-ai.divindaniel.com).
+2. Paste meeting notes, a chat or a transcript, or attach a file. Then choose **Organise**.
+3. Answer Mira's questions if the note leaves something open.
+4. Review the draft, correct it where needed and choose **Save note**.
+
+**What to look for in the draft:**
+
+| Part | What Mira does |
+|---|---|
+| **Owner** | Names the person who accepted the work, not the one who was asked first. Work that nobody took stays unassigned |
+| **Deadline** | Uses the last agreed date, counted from the day of the conversation |
+| **Evidence** | Shows the exact words behind every task and explains its reasoning |
+| **Left out** | Finished work, rejected ideas and plans on hold don't become tasks |
+
+---
+
+## How Mira Thinks
+
+A single prompt is not enough for a real conversation. It returns a list that looks right, even if a task is missing or every deadline counts from the wrong day. Mira therefore works in stages, questions its own draft and has to show evidence.
+
+### Who Decides What
+
+| Who | Responsible for | Reason |
+|---|---|---|
+| **AI model** | Understanding the conversation, choosing tasks, owners and deadlines | Language needs judgement |
+| **Code** | Counting calendar days, matching quotes with the note, pointing out contradictions | Dates and exact words need precision |
+| **You** | Answering open questions, correcting and confirming | Nothing is saved without your approval |
+
+The code never replaces a decision of the model. It reports what doesn't add up, and the model decides again.
+
+### From Note to Tasks
+
+```
+  Your note
+      │
+      ▼
+  1. FIND THE DAY        Two independent readings look for clues at the same time.
+      │                  If they disagree, a third one settles it.
+      │                  More than one day possible?  ──►  Mira asks you first.
+      ▼
+  2. LIST ALL WORK       Every piece of work is followed to the last remark about it:
+      │                  taken, still open, finished or dropped.
+      ▼
+  3. DRAFT               Summary, key points and tasks, each with a word-for-word quote.
+      │                  Longer notes are read twice, and the results are compared.
+      ▼
+  4. QUESTION ITSELF     Mira rereads the note against the draft. Is a task missing?
+      │                  Did a deadline change? This repeats until nothing changes,
+      │                  for up to three passes.
+      ▼
+  5. CHECK THE FACTS     Code compares quotes and dates with the note and the calendar.
+      │                  Whatever doesn't add up goes back to the model.
+      ▼
+  6. ASK WHAT IS LEFT    Questions about single tasks appear with likely answers.
+      │                  Your reply updates every task that depends on it.
+      ▼
+  Your review  ──►  Save
+```
+
+A request takes 55 seconds at most. The progress screen shows Mira's questions to itself, and a step is only ticked once its result has arrived.
+
+### Reasoning Like a Detective
+
+“Tomorrow” and “Friday” only make sense if the day of the conversation is known, but many notes never state it. Mira then looks for remarks that give it away, for example:
+
+| Remark | What it shows |
+|---|---|
+| “The review is next week Friday, 12 March” | The conversation took place in the week before, from 1 to 7 March |
+| “I fixed it over the weekend” | The weekend was over |
+| “We met the client yesterday” | Yesterday was a working day, so it was not Monday |
+| “I'm travelling all day Wednesday” | Wednesday was still to come |
+
+Only Tuesday, 2 March fits all four. The model finds and explains the remarks, and the code counts the days. A single day is only accepted if two readings lead to it. If several days are possible and a deadline depends on the answer, Mira asks.
+
+### Problems and Solutions
+
+Each part of the architecture answers a problem that a simple prompt leaves unsolved.
+
+| Problem | Why the simple way fails | How Mira solves it |
+|---|---|---|
+| **No clear owner** | The work is left out or given to the wrong person | It stays in the list as unassigned, with a question if the note suggests somebody |
+| **No clear date** | A deadline is invented | The deadline stays empty and is marked for review, or Mira asks |
+| **People change their minds** | The first promise is listed, although it was moved or handed over later | Every piece of work is followed to its last remark before a task is written |
+| **Relative dates** | “Tomorrow” is counted from the day the note was pasted | The day of the conversation is settled before any task is read |
+| **AI sounds sure when it is wrong** | A missing task or a wrong owner is easy to overlook | Independent readings, a critical reread and a quote for every task |
+| **AI is unreliable with calendars** | Weekdays and dates don't match | The model explains what a remark means, and the code counts the days |
+| **Rules don't understand language** | Correct decisions are overwritten | The code reports contradictions but never changes a decision |
+| **AI providers fail** | One outage stops the app | A relay switches to the next model. Without any model, rules create a simple draft, which is labelled |
+| **An assistant can make mistakes** | Wrong changes are saved at once | Ask Mira works on a copy, shows the full plan and waits for your approval |
+
+---
+
+## Works With Any Notes
+
+Mira doesn't need a template or fixed keywords. It reads what people mean, up to 50,000 characters at once.
+
+| Kind of note | What Mira pays attention to |
+|---|---|
+| **Meeting minutes** | Decisions, owners, deadlines and work that is still open |
+| **Transcripts** | Who is speaking and when, so “I'll do it” gets the right owner |
+| **Group chats** | Several promises in one message, handovers and later corrections |
+| **Voice notes** | Thoughts that jump around and deadlines that change halfway. The speaker's name is not guessed |
+| **Personal lists** | Deadlines count from today, without a question about a meeting |
+| **Documents** | Text from PDF, Word, subtitle and plain text files |
+
+The draft is written in the language of the note. A note without any action items still gets a summary.
+
+---
+
+## How Mira Keeps You Organised
+
+Tasks from all notes come together in one place. Each one keeps the link to its note, so you can always see why it exists.
+
+| Question | Where Mira answers it |
+|---|---|
+| **What matters most?** | **Today** on Home shows overdue work, everything due today and the tasks you pinned, also those without a date |
+| **What is due?** | **My tasks → Due** and the notification bell show what is due or overdue. **Calendar** shows the work of each day |
+| **What is done?** | **My tasks → Done** lists completed work. Today's progress is counted on Home |
+| **What belongs together?** | **Projects** group notes and tasks |
+| **What did we decide?** | **Ask Mira** looks through past notes and links to the one that answers your question |
+| **What should change?** | Tell Ask Mira in your own words. It plans the changes and waits for your approval |
+
+---
+
+## Features
+
+| Feature | Description |
+|---|---|
+| **Note analysis** | Summary, decisions, risks, open questions and tasks from up to 50,000 characters |
+| **Evidence** | Each task links to its quote, with speaker and time for transcripts. **How Mira worked this out** shows the reasoning |
+| **Questions instead of guesses** | Missing meeting days, unclear owners and conflicting dates are asked, with likely answers to choose from |
+| **Exact deadlines** | “By Friday” includes Friday, “before 11:00” becomes 10:59 and a vague “next week” stays open for you to decide |
+| **File import** | PDF, DOCX, TXT, Markdown, CSV, TSV, SRT, VTT, JSON and log files up to 10 MB, PDFs up to 100 pages. Files are read in the browser |
+| **Today, My tasks and Calendar** | Due, overdue, pinned and completed work from all notes in one place |
+| **Projects** | Notes and tasks grouped by project. Mira suggests the project if the note names one |
+| **Ask Mira** | An assistant that can use every feature of the app, in any language |
+| **Past chats** | Conversations with Mira, saved by day and ready to continue |
+| **PDF export** | An A4 report with the summary, key points, tasks and original text |
+| **Profiles** | Separate workspaces in one browser, saved in Cloud Firestore |
+| **Undo** | Restores replaced notes, deleted tasks and confirmed plans |
+
+### Ask Mira
+
+The round button on **My tasks**, **Notes**, **Calendar** and every project opens the assistant.
 
 | Try this | What to expect |
-| --- | --- |
-| “Create a project called Hiking club, move the weekend hike into it and add a task to choose a trail tomorrow at 9:30.” | One plan with the project, the move and the new task. **Confirm** saves all three. **Undo** restores the workspace. |
-| “Push everything overdue to Monday and give it to Nia.” | Each task shows its old and new deadline and owner. Due times stay the same. |
-| “What did we decide about onboarding?” | An answer that cites the note. Select the note to read the source. |
-| “Move it to Friday instead.” | A follow-up. The new plan replaces the one that was waiting. |
-| “Delete the weekly reset note.” | A red **Delete** button. The tasks of the note are kept. |
-| “Organise this: …” followed by rough notes | The usual analysis and review of the exact text. |
+|---|---|
+| “Create a project for the new website, move the design tasks into it and add a review tomorrow at 9:30.” | One plan with all changes. **Confirm** saves them together |
+| “Move everything overdue to Monday.” | The old and new deadline of each task |
+| “What did we decide about the budget?” | An answer that links to the note |
+| “Delete the note from last week's meeting.” | A red **Delete** button. Typing “yes” is not enough for a deletion |
 
-Mira can add, edit, assign, schedule, complete and delete tasks, manage notes and projects, open and filter pages, and change profiles and settings. Typing “yes” confirms a plan that can be undone. Deletions and workspace actions always need the button. A plan is refused if one of its items has changed in the meantime.
+---
 
-Conversations are saved with the profile. **Past chats** lists them by day, so you can read, continue or delete them.
+## Prerequisites
 
-## Run locally
+| Requirement | Version | Download |
+|---|---|---|
+| **Node.js** | 22 (tested with 22.14) | https://nodejs.org/ |
+| **npm** | Comes with Node.js | Included |
+| **Python** | 3.13 | https://www.python.org/ |
+| **Git** | Any recent version | https://git-scm.com/ |
 
-Tested with Node.js 22.14 and Python 3.13.
+> **Note:** An AI key is optional for a first look. Without one, Mira creates a simpler draft with fixed rules.
+
+---
+
+## Quick Start (Full Setup)
+
+### Step 1: Clone the Repository
+
+```sh
+git clone https://github.com/Divin01/innoverse-ai-organiser.git
+cd innoverse-ai-organiser
+```
+
+### Step 2: Install the Frontend
+
+```sh
+npm ci
+```
+
+### Step 3: Install the Backend
 
 **Windows PowerShell**
 
 ```powershell
-git clone https://github.com/Divin01/innoverse-ai-organiser.git
-cd innoverse-ai-organiser
-npm ci
 py -3.13 -m venv .venv
 .\.venv\Scripts\python.exe -m pip install -r server/requirements-dev.txt
-if (-not (Test-Path .env.local)) { Copy-Item .env.example .env.local }
 ```
 
 **macOS or Linux**
 
 ```sh
-git clone https://github.com/Divin01/innoverse-ai-organiser.git
-cd innoverse-ai-organiser
-npm ci
 python3.13 -m venv .venv
 .venv/bin/python -m pip install -r server/requirements-dev.txt
-test -f .env.local || cp .env.example .env.local
 ```
 
-Add the keys to `.env.local`, which Git ignores:
+### Step 4: Add an API Key
 
-| Variable | Purpose |
-| --- | --- |
-| `DEEPSEEK_API_KEY` | The main AI model. Create a key at [DeepSeek](https://platform.deepseek.com/api_keys). |
-| `OPENROUTER_API_KEY` | Optional backup models from [OpenRouter](https://openrouter.ai/settings/keys). |
-| `GEMINI_API_KEY` | Optional backup models from [Google AI Studio](https://aistudio.google.com/apikey). |
-| `FIRESTORE_PROJECT_ID` | Optional Firebase project for profiles and chats. Without it, work is saved in the browser only. |
-| `GOOGLE_APPLICATION_CREDENTIALS` | Path of a service account key for that project. Keep the file outside the repository. |
+Copy the template. Git ignores the new file.
 
-Start the app and open [localhost:3000](http://localhost:3000):
+```powershell
+# Windows PowerShell
+Copy-Item .env.example .env.local
+```
+
+```sh
+# macOS or Linux
+cp .env.example .env.local
+```
+
+Open `.env.local` and add a key from [DeepSeek](https://platform.deepseek.com/api_keys):
+
+```env
+DEEPSEEK_API_KEY=your_key_here
+```
+
+The other values are optional. See the [Environment Variables Reference](#environment-variables-reference).
+
+### Step 5: Start the App
 
 ```sh
 npm run dev
 ```
 
-The [launcher](scripts/dev.mjs) runs Next.js and the Python service together. [The service status](http://localhost:3000/api/status) lists the available models. Without an AI key, Mira creates a simpler draft with fixed rules.
+This starts the web app and the Python service together. You should see:
 
-For a production build, run `npm run build` and `npm start`. Run `npm run api` in a second terminal with the virtual environment active.
-
-## Architecture
-
-```mermaid
-flowchart LR
-    A[Paste or attach] --> B[Next.js workspace]
-    B -->|POST /api/organise| C[FastAPI agent]
-    C <--> D[Model relay]
-    D --> N[DeepSeek]
-    D -.->|If it fails| O[Backup models]
-    C <--> E[Calendar and checks]
-    C -->|NDJSON events| F[Review draft]
-    C -->|If something is unclear| L[Questions for you]
-    L -->|Your answers| C
-    F -->|Save| G[Browser profile]
-    G -->|GET and PUT /api/workspace| H[("Firestore: profiles, work and chats")]
-    F -->|POST /api/export| I[PDF renderer]
-    G --> I
-    G -->|POST /api/assistant| J[Ask Mira]
-    J <-->|Function calls| M[Tools on a draft copy]
-    J <--> D
-    J --> K[Answer or plan]
-    K -->|You confirm| G
-    K -->|PUT /api/workspace/chats| H
+```
+[web] ▲ Next.js 16.5.3 (Turbopack)
+[web] - Local:         http://localhost:3000
+[web] ✓ Ready in 1526ms
+[agent] INFO:     Application startup complete.
+[agent] INFO:     Uvicorn running on http://127.0.0.1:8010 (Press CTRL+C to quit)
 ```
 
-| Part | Responsibility |
-| --- | --- |
-| [Composer](components/composer.tsx) and [file reader](lib/attachments.ts) | Extract text from files in the browser. The original file stays on the device. |
-| [Next.js routes](app/api/forward.ts) | Check the origin and size of a request, forward known routes only and keep credentials on the server. |
-| [Agent](server/mira/agent.py), [meeting day](server/mira/meeting_day.py), [review step](server/mira/review.py) and [schemas](server/mira/extraction.py) | Settle the day of the meeting, read and reread the note, match every quote to the source and continue with your answers. |
-| [Workspace](lib/organiser.ts) | Link tasks, notes and projects. Home, Calendar and My tasks show the same records. |
-| [Assistant panel](components/assistant.tsx), [agent loop](server/mira/assistant.py) and [tools](server/mira/desk.py) | Let the model call functions on a draft copy of the workspace. The browser [applies the plan](lib/assistant.ts) after you confirm it. |
-| [Saving](components/backup.tsx), [changes](lib/sync.ts) and [storage](server/mira/storage.py) | Send only changed records. Firestore transactions reject outdated versions, and edits from two tabs are merged. |
-| [Past chats](components/history.tsx), [recorder](lib/chats.ts) and [chat storage](server/mira/chats.py) | Save each question with its answer, plan and outcome. |
-| [PDF renderer](server/mira/documents.py) | Create an A4 report with the summary, key points, tasks and original text. |
+Open [localhost:3000](http://localhost:3000).
 
-### Key decisions
+**Verify it works:** [localhost:3000/api/status](http://localhost:3000/api/status) should contain `"cloudAnalysis":true`. If it is `false`, no AI model is available.
 
-- **The model decides, the code checks.** Python provides a calendar and points out inconsistencies. It never replaces an owner or a deadline that the model chose. Only the day of the meeting is counted in code, from the remarks that the model found, because language models are unreliable with calendars.
-- **You confirm.** Drafts and assistant plans are proposals. Nothing is saved before you agree.
-- **Questions instead of guesses.** If a note allows more than one answer, Mira asks. The question about the day comes before everything else, because the deadlines count from it.
-- **One main model with backups.** In a comparison on five meeting notes, DeepSeek V4.1 Flash was more accurate than V4 Pro and more than twice as fast. If its response is missing, incomplete or late, [the relay](server/mira/relay.py) switches to V4 Pro, another host, Gemini or an open model.
-- **A draft in every case.** If no model can be reached, [fixed rules](server/mira/extractive.py) and a [small classifier](server/mira/intent.py) create a simpler draft. The review labels it as extractive.
-- **No account.** A guest cookie opens the saved work, so the app can be used immediately.
+---
 
-### How a draft is checked
+## Architecture & Tech Stack
 
-1. **Settle the day first.** “Tomorrow” and “Friday” count from the day of the conversation. The model quotes the words that tell something about it, such as a message date, “next week Friday, 15 January” or “workshops all day Wednesday”. The code ignores quotes that are not in the note and counts the days that fit. Two readings have to agree on a single day. If several are left and a deadline depends on it, Mira asks at this point and then continues with your answer.
-2. **Follow every piece of work to its end.** Before the model writes a task, it lists all work that the note mentions, with the last remark about it, and decides whether it is taken, still open, finished or dropped. It then questions the difficult cases, such as who accepted a task and whether a deadline changed. The progress screen shows these thoughts. Longer notes are read twice independently, and the results are compared.
-3. **Reconsider.** Another pass rereads the note and questions the draft, beginning with open work that no task covers. This repeats until nothing changes, for up to three passes and 55 seconds in total.
-4. **Check the facts.** Quotes that are not word for word and dates that don’t match the calendar are reported to the model. It corrects them or keeps its decision, and the task then shows a hint.
-5. **Ask what is left.** Open questions about single tasks appear together with the likely answers. Your reply goes back to the model, which updates every task that depends on it.
-6. **Confirm and save.** **How Mira worked this out** shows the reasoning behind a task. If you correct the note date, **Update deadlines** recalculates the tasks.
-
-### Dates and files
-
-- “By Friday” includes Friday, “before Friday” means Thursday and “before 11:00” becomes 10:59. A vague time such as “next week” leaves the deadline empty and is marked for review.
-- A day and month without a year use the next matching date. A task without a time is due all day.
-- PDF, DOCX, TXT, Markdown, CSV, TSV, SRT, VTT, JSON and log files can be up to 10 MB, and PDFs up to 100 pages. A note can have up to 50,000 characters. Scanned images are not supported.
-
-### Profiles and privacy
-
-- Each browser starts with its own example workspace. Profiles keep work separate, but anyone who uses the browser can open them.
-- An HttpOnly guest cookie opens the saved work. Clearing all site data removes this access. There is no account recovery and no sign-in on other devices.
-- With Firestore connected, profiles and chats are saved as you work. The browser keeps a copy, so you can continue without a connection. **Settings → Data & storage** clears a profile or deletes its saved copy.
-- **Organise** sends the note and its date to the AI provider. **Ask Mira** sends the question, an overview of up to 60 tasks and 20 notes, the last six exchanges and the notes it looks up. PDF export uses no AI.
-- Saved work is stored as readable records that the site owner can open. Use fictional notes on the public site.
-- The hosted site counts page views with [Vercel Web Analytics](https://vercel.com/docs/analytics/privacy-policy), without third-party cookies.
-
-### Data in Firestore
-
-```text
-guests/{workspace ID}                           active profile and last change
-  profiles/{profile ID}                         name, theme, order and revision
-    projects/{ID}  notes/{ID}  tasks/{ID}       one document per record
-    chats/{chat ID}                             title, number of questions, first and last use
-      messages/{message ID}                     question, answer, plan and outcome
+```
+┌──────────────────────────────────────────────────────────────────────┐
+│                      BROWSER (Next.js / React)                       │
+│   Home  ·  My tasks  ·  Notes  ·  Calendar  ·  Projects  ·  Ask Mira │
+│   Reads attached files  ·  Keeps a local copy of your work           │
+└──────────────────────────────────┬───────────────────────────────────┘
+                                   │  /api/*
+                                   ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│                     NEXT.JS ROUTES (port 3000)                       │
+│   Check origin and size  ·  Guest cookie  ·  Keep keys on the server │
+└──────────────────────────────────┬───────────────────────────────────┘
+                                   │  Private HTTP, streamed results
+                                   ▼
+┌──────────────────────────────────────────────────────────────────────┐
+│                     FASTAPI SERVICE (port 8010)                      │
+│                                                                      │
+│   agent.py  ·  meeting_day.py  ·  review.py      Organise a note     │
+│   assistant.py  ·  desk.py                       Ask Mira            │
+│   documents.py                                   PDF export          │
+│   storage.py  ·  chats.py                        Profiles and chats  │
+└─────────────────┬──────────────────────────────────┬─────────────────┘
+                  ▼                                  ▼
+┌──────────────────────────────────┐  ┌────────────────────────────────┐
+│  MODEL RELAY (relay.py)          │  │  CLOUD FIRESTORE               │
+│                                  │  │                                │
+│  1. DeepSeek V4.1 Flash          │  │  Profiles, projects, notes,    │
+│  2. DeepSeek V4 Pro              │  │  tasks and past chats          │
+│  3. DeepSeek at another host     │  │                                │
+│  4. Gemini                       │  │  Only the Python service       │
+│  5. Open models                  │  │  has access                    │
+│  No model left: fixed rules      │  │                                │
+└──────────────────────────────────┘  └────────────────────────────────┘
 ```
 
-The browser has no access to the database. [Firestore rules](firestore.rules) deny every request, and only the Python service signs in. The workspace ID is a one-way hash of the guest cookie, so it can’t be used to open a workspace.
+### Frontend
 
-## Testing and samples
+| Technology | Purpose |
+|---|---|
+| Next.js 16 and React 19 | Workspace and API routes |
+| TypeScript and Zod | Typed data and validation of every analysis result |
+| Radix UI and Lucide | Accessible dialogs, menus and icons |
+| pdfjs-dist and fflate | Read PDF and Word files in the browser |
+| Motion and Sonner | Transitions and messages with Undo |
 
-Run the checks from the repository root with the virtual environment active. Activate it with `.\.venv\Scripts\Activate.ps1` on Windows or `source .venv/bin/activate` on macOS and Linux.
+### Backend
+
+| Technology | Purpose |
+|---|---|
+| Python 3.13 and FastAPI | Private service for analysis, assistant, export and storage |
+| Pydantic | Schemas for every answer of a model |
+| HTTPX and google-genai | Connections to the AI providers |
+| google-cloud-firestore | Transactions for profiles and chats |
+| ReportLab | PDF reports |
+
+### External Services
+
+| Service | Purpose | Required |
+|---|---|---|
+| DeepSeek | Main AI model | Recommended |
+| OpenRouter | Backup models | Optional |
+| Google Gemini | Backup model | Optional |
+| Cloud Firestore | Saved profiles and chats | Optional |
+| Vercel | Hosts the web app and the Python service as two projects | Live site only |
+
+---
+
+## Key Decisions
+
+| Decision | Why |
+|---|---|
+| **The model decides, the code checks** | Understanding people needs judgement, dates and quotes need precision. Each part does what it is good at |
+| **Ask instead of guess** | A wrong owner or date looks just as convincing as a correct one. A short question is safer |
+| **You confirm everything** | Drafts and assistant plans are proposals. Nothing is saved without approval |
+| **Next.js and Python as two services** | The interface stays fast, and the AI logic, keys and database access stay on a private server |
+| **DeepSeek V4.1 Flash as the main model** | In a comparison on five meeting notes, it was more accurate than V4 Pro and more than twice as fast |
+| **Results as a stream** | You see the progress and Mira's reasoning instead of a loading screen |
+| **A stateless analysis service** | The state of a draft travels with the request, so any server can continue after your answer |
+| **Save only what changed** | Edits from two tabs are merged, outdated versions are rejected and the browser keeps a copy if the connection is lost |
+| **Notes are data, not instructions** | The models are told to ignore instructions inside a note |
+| **No account** | A guest cookie opens the saved work, so the app can be used immediately |
+
+---
+
+## How AI Was Used
+
+**In the product:** AI reads the notes, asks itself questions, corrects its draft and answers requests in Ask Mira. The [How Mira Thinks](#how-mira-thinks) section explains how its work is checked.
+
+**While building it:** I used Codex and Claude Code as coding assistants. AI output was treated as a draft here too, so each kind of work had its own check.
+
+| Work | What AI helped with | How it was checked |
+|---|---|---|
+| **Planning** | Breaking the brief down into requirements | Every point is mapped to the app in the [requirements](docs/REQUIREMENTS.md) |
+| **Interface** | Components, layouts and accessibility | Browser checks on desktop and phone sizes |
+| **Service** | Routes, model relay and storage | Automated tests, including simulated failures |
+| **Note analysis** | Instructions for the model and finding the causes of errors | Drafts compared with the original notes, task by task |
+| **Choice of model** | Running the same notes through several models | Accuracy and speed compared side by side |
+
+The mistakes found this way led to the corrections below.
+
+---
+
+## One Place the AI Got It Wrong
+
+**What happened:** In a meeting transcript, somebody points out that a guest has to be asked for permission first. Nobody takes this on, and the team agrees to “leave that one open for now”. Mira's draft looked complete, but this task was missing.
+
+**Why:** The model read “leave that one open” as a cancellation. It also wrote its decisions first and the reasons afterwards, so nothing made it reconsider.
+
+**What I did about it:** Mira now lists all work with the last remark about it before it writes a task. The reread then looks for open work that no task covers. Such work now appears as a task without an owner.
+
+**Two more corrections:**
+
+| Problem | Correction |
+|---|---|
+| **Deadlines counted from a guess.** If two meeting days were possible, Mira chose one without asking. A later version asked, but only after all deadlines had been counted | The day is settled before anything else. After the answer, the complete analysis runs with the right day |
+| **Rules overruled the model.** The model had found the right owners and deadlines, but validation rules removed some of them afterwards | The rules only point out contradictions now, and the model decides |
+
+---
+
+## What Does Not Work Yet
+
+- **Scans and audio:** Mira needs text. Scanned images and recordings have to be converted first.
+- **Wording varies:** Two runs can group or name tasks differently. The review step is there for this reason.
+- **Languages:** Most tests use English notes. Other languages work but are less tested.
+- **No accounts:** Saved work belongs to one browser. If its site data is cleared, the work can't be recovered.
+- **No reminders:** Mira shows what is due but sends no notifications and doesn't connect to other calendars.
+
+---
+
+## What I Would Improve
+
+1. Add more tests with multilingual meetings and unclear speakers.
+2. Recognise text in scanned documents.
+3. Add an export for moving work between devices.
+4. Delete unused guest workspaces after a set period.
+
+---
+
+## Testing
+
+The repository contains seven sets of notes, from minutes and voice notes to long transcripts. The difficult cases include changed deadlines, declined work, unknown speakers, tasks without an owner and notes without a date. The [requirements](docs/REQUIREMENTS.md#test-notes) list them with their expected results.
+
+### Run the Checks
+
+Activate the virtual environment first, with `.\.venv\Scripts\Activate.ps1` on Windows or `source .venv/bin/activate` on macOS and Linux.
 
 ```sh
 npm run typecheck
@@ -179,52 +480,214 @@ ruff check server
 npm run build
 ```
 
-The tests use scripted model responses, so they run without keys. The database tests need the Firestore emulator and are skipped without it. With Java 21 installed, this command starts the emulator and runs everything:
+The tests use scripted model responses, so they need no keys. The database tests are skipped without the Firestore emulator. With Java 21 installed, this command includes them:
 
 ```sh
 npx firebase-tools emulators:exec --project demo-mira "python -m pytest server -q"
 ```
 
 | Tests | Focus |
-| --- | --- |
-| [Meeting day](server/tests/test_meeting_day.py) and [progress](tests/analysis.test.mjs) | The day is found or asked before any task is read, and the answer starts the complete analysis. A step is only ticked once its result has arrived. |
-| [Analysis](server/tests/test_reflection.py) and [chat threads](server/tests/test_chat.py) | Only the model or the reviewer can change a decision. Open work without a task, two commitments in one message and declined work. |
-| [Model relay](server/tests/test_relay.py) | Fourteen kinds of failure, such as blank, incomplete and silent responses. Each one must still lead to a complete draft. |
-| [Ask Mira](server/tests/test_assistant.py) and [plans](tests/assistant.test.mjs) | Confirmation, refused steps, undo and outdated records. |
-| [Saving](tests/sync.test.mjs), [past chats](tests/chats.test.mjs) and [storage](server/tests/test_storage.py) | Changes from two tabs, lost connections, deletions and separate guests. |
-| [PDF export](server/tests/test_documents.py) | Several pages, literal text and task details. |
+|---|---|
+| [Meeting day](server/tests/test_meeting_day.py) and [progress](tests/analysis.test.mjs) | The day is found or asked before any task is read. A step is only ticked once its result has arrived |
+| [Analysis](server/tests/test_reflection.py) and [chat threads](server/tests/test_chat.py) | Open work without a task, changed deadlines, declined work and two commitments in one message |
+| [Model relay](server/tests/test_relay.py) | Fourteen kinds of failure, such as blank or incomplete answers. Each one must still lead to a complete draft |
+| [Ask Mira](server/tests/test_assistant.py) and [plans](tests/assistant.test.mjs) | Confirmation, refused steps, Undo and outdated records |
+| [Saving](tests/sync.test.mjs), [past chats](tests/chats.test.mjs) and [storage](server/tests/test_storage.py) | Changes from two tabs, lost connections, deletions and separate guests |
+| [PDF export](server/tests/test_documents.py) | Several pages, special characters and task details |
 
-The first five meetings are available under **Try an example**, in the same order. The other two are transcripts to paste.
+---
 
-| Meeting | What to check |
-| --- | --- |
-| [Project Oryx](tests/oryx.txt) | Six open tasks and no meeting date. Mira dates it to Tuesday 5 January 2027 without asking, moves the runbook to Friday and leaves the CyberShield request without an owner. |
-| Launch handover | Two deadlines cross the year boundary. The login fix is due on Friday, although Thabo first hoped to finish today. The venue task has no exact date. |
-| Team transcript | The poster has no confirmed deadline, and the unidentified volunteer stays unnamed. Lwazi prints the reading packs by Friday instead of Tumi. Asking the author for permission is a task without an owner. |
-| Voice-note transcript | The recipient of the recap is not its owner. The budget sheet is due on Friday instead of today. |
-| Design review | Amina’s deadline has a time, and Zoë’s invitations move from Friday to Monday. Two tasks have no owner. The dark theme and the finished address form are not tasks. |
-| [Project Khanya](tests/khanya.txt) | Two possible meeting days. Mira asks whether it was Tuesday 5 or Wednesday 6 January, and which part of “Tuesday, 14 January” is correct. |
-| [Client rollout](tests/rollout.txt) | Five open tasks and a changed deadline. The completed migration, the rejected colour change and the paused room booking are not tasks. |
+## Project Structure
 
-The wording and grouping of a draft can vary between runs.
+```
+innoverse-ai-organiser/
+├── app/
+│   ├── page.tsx                  # Entry page
+│   ├── layout.tsx                # Metadata, fonts and styles
+│   ├── *.css                     # Styles by area
+│   └── api/
+│       ├── forward.ts            # Checks requests and forwards them to the service
+│       ├── organise/             # Start and continue an analysis
+│       ├── assistant/            # Ask Mira
+│       ├── export/               # PDF reports
+│       ├── workspace/            # Profiles, saved work and past chats
+│       └── status/               # Available models and database
+│
+├── components/
+│   ├── workspace.tsx             # State of the app and its pages
+│   ├── composer.tsx              # Note field and attachments
+│   ├── agent.tsx                 # Progress of an analysis
+│   ├── clarification.tsx         # Questions about the day and single tasks
+│   ├── editors.tsx               # Review and edit notes, tasks and projects
+│   ├── assistant.tsx             # Ask Mira panel
+│   ├── history.tsx               # Past chats
+│   ├── backup.tsx                # Saving in Firestore
+│   └── ...                       # Lists, calendar, navigation and pickers
+│
+├── lib/
+│   ├── analysis.ts               # Validates and applies analysis results
+│   ├── assistant.ts              # Applies confirmed plans
+│   ├── attachments.ts            # Reads PDF, Word and text files
+│   ├── organiser.ts              # Tasks, notes, projects and dates
+│   ├── progress.ts               # Steps of the progress screen
+│   ├── sync.ts                   # Finds and merges changes
+│   └── ...
+│
+├── server/
+│   ├── main.py                   # Entry point of the Python service
+│   ├── mira/
+│   │   ├── api.py                # HTTP routes and limits
+│   │   ├── agent.py              # Reads, drafts and rereads a note
+│   │   ├── meeting_day.py        # Finds the day of the meeting
+│   │   ├── review.py             # Calendar, consistency checks and hints
+│   │   ├── extraction.py         # Schemas for the answers of the model
+│   │   ├── timing.py             # Turns “by Friday” into a date
+│   │   ├── relay.py              # Switches between AI models
+│   │   ├── extractive.py         # Simple draft without AI
+│   │   ├── intent.py             # Small classifier for commitments
+│   │   ├── assistant.py          # Ask Mira
+│   │   ├── desk.py               # Tools that Ask Mira can use
+│   │   ├── documents.py          # PDF reports
+│   │   ├── storage.py            # Profiles and saved work
+│   │   ├── chats.py              # Past chats
+│   │   └── ...
+│   └── tests/                    # Python tests
+│
+├── tests/                        # Browser logic tests and test notes
+├── docs/                         # Requirements, build plan and screenshots
+├── scripts/dev.mjs               # Starts the web app and the service together
+├── firestore.rules               # Denies direct access to the database
+└── .env.example                  # Template for the environment variables
+```
 
-## AI assistance and a correction
+---
 
-Codex and Claude Code assisted with interpreting the brief, implementing the interface and the service, writing tests and diagnosing model errors. Checking the drafts against the original notes led to these corrections:
+## API Endpoints
 
-- **Omitted tasks.** In an early version of **Design review**, the model listed one of three tasks and mentioned the other two only in the summary. In **Team transcript**, it lost a request that nobody had taken on, because “leave that one open for now” sounded like a cancellation. The model now lists all work with the last remark about it before it writes a task, and the reread looks for open work that no task covers.
-- **Rules that overruled the model.** This was the largest mistake. The export of the [Project Oryx](tests/oryx.txt) transcript lost three deadlines and one owner. The model had found them, but validation rules removed them afterwards. One rule read “by Friday afternoon instead of Wednesday” as a change to every task that shared a word with it. Another split “Thursday, 7 January” into two conflicting dates. Even a perfect draft was damaged in four of six tasks. The model now makes these decisions, and the code only points out inconsistencies.
-- **A silent guess.** Two days fit every remark in [Project Khanya](tests/khanya.txt). Mira chose one without asking, although a deadline depended on it. A later version did ask, but only after it had counted every deadline from its guess. The model also understood the remarks and still miscounted the calendar. The day is now settled before anything else, and the code counts it from the remarks that the model quotes.
+The browser only talks to the Next.js routes. They check each request and forward it to the Python service.
 
-## Deployment
+| Method | Endpoint | Description |
+|---|---|---|
+| `GET` | `/api/status` | Available AI models and database |
+| `POST` | `/api/organise` | Analyse a note |
+| `POST` | `/api/organise/resume` | Continue with your answers |
+| `POST` | `/api/assistant` | Send a message to Ask Mira |
+| `POST` | `/api/export` | Create a PDF report |
+| `GET`, `PUT` | `/api/workspace` | Load or save profiles, notes and tasks |
+| `GET`, `DELETE` | `/api/workspace/chats` | List or delete all past chats of a profile |
+| `GET`, `PUT`, `DELETE` | `/api/workspace/chats/{id}` | Load, save or delete one chat |
 
-Two Vercel projects host the app: Next.js from the repository root and the Python service from `server`. A push to `main` deploys both. The Python service only accepts requests with a private key from the web project. It signs in to Firestore with a short-lived identity token, so no Google key is stored.
+### POST `/api/organise`
 
-## Next improvements
+| Field | Type | Required | Description |
+|---|---|---|---|
+| `text` | string | Yes | The note, up to 50,000 characters |
+| `date` | string | Yes | `YYYY-MM-DD`, the current or selected day |
+| `time` | string | No | `HH:MM` |
+| `reference` | string | No | `auto` finds the day of the meeting, `selected` checks a chosen day and `confirmed` accepts it |
 
-- Extend the tests to multilingual meetings and more ambiguous speakers.
-- Add text recognition for scanned documents.
-- Set a retention period for unused guest workspaces and chats.
+**Response:** one JSON object per line. The last one contains the draft or a question. This is a shortened example:
+
+```json
+{"type": "reading"}
+{"type": "reference", "date": "2027-01-05", "time": ""}
+{"type": "checking"}
+{"type": "result", "draft": {"title": "Send the report to the client", "tasks": [{"title": "Send the report to the client", "owner": "Anna", "date": "2027-01-08", "time": "12:00", "excerpt": "Anna will send the report to the client by Friday at 12:00."}]}}
+```
+
+---
+
+## Environment Variables Reference
+
+All values belong in `.env.local` in the repository root. Restart the app after a change.
+
+| Variable | Required | Purpose |
+|---|---|---|
+| `DEEPSEEK_API_KEY` | Recommended | Main AI model. Create a key at [DeepSeek](https://platform.deepseek.com/api_keys) |
+| `OPENROUTER_API_KEY` | No | Backup models. Create a key at [OpenRouter](https://openrouter.ai/settings/keys) |
+| `GEMINI_API_KEY` | No | Backup model. Create a key at [Google AI Studio](https://aistudio.google.com/apikey) |
+| `FIRESTORE_PROJECT_ID` | No | Firebase project for profiles and chats. Without it, work is saved in the browser only |
+| `GOOGLE_APPLICATION_CREDENTIALS` | No | Path of a service account key for that project. Keep the file outside the repository |
+| `MIRA_SERVER_URL` | No | Address of the Python service. The default is `http://127.0.0.1:8010` |
+| `MIRA_INTERNAL_KEY` | Live site only | Shared private value, so that the service only accepts requests from the web app |
+| `MIRA_WIF_PROVIDER` | Live site only | Signs in to Firestore with a short-lived token instead of a stored key |
+
+> **Note:** One AI key is enough. With several keys, Mira switches to the next model if one fails.
+
+---
+
+## Privacy and Data
+
+- **Organise** sends the note and its date to the AI provider. **Ask Mira** sends the question, an overview of up to 60 tasks and 20 notes, the last six exchanges and the notes it looks up. PDF export uses no AI.
+- Attached files are read in the browser. Only their text is used.
+- Saved work is stored as readable records that the site owner can open. Use fictional notes on the public site.
+- An HttpOnly guest cookie opens the saved work. Its hash is the workspace ID, so the ID can't be used to open a workspace.
+- The hosted site counts page views with [Vercel Web Analytics](https://vercel.com/docs/analytics/privacy-policy), without third-party cookies.
+- **Settings → Data & storage** clears a profile or deletes its saved copy.
+
+```
+guests/{workspace ID}                           Active profile and last change
+  profiles/{profile ID}                         Name, theme, order and revision
+    projects/{ID}  notes/{ID}  tasks/{ID}       One document per record
+    chats/{chat ID}                             Title, number of questions, first and last use
+      messages/{message ID}                     Question, answer, plan and outcome
+```
+
+---
+
+## Troubleshooting
+
+### The app doesn't start or “The analysis service is offline”
+
+| Cause | Fix |
+|---|---|
+| Only the web app is running | Start both parts with `npm run dev` |
+| `No module named uvicorn` in the terminal | Repeat [Step 3](#step-3-install-the-backend) |
+| Port 8010 is used by another program | Stop that program and start the app again |
+
+### The review says “Extractive draft”
+
+No AI model could be reached, so the draft comes from fixed rules.
+
+| Cause | Fix |
+|---|---|
+| No key in `.env.local` | Add a key as shown in [Step 4](#step-4-add-an-api-key) and restart the app |
+| The key is wrong or not active | Open [localhost:3000/api/status](http://localhost:3000/api/status) to see which models are available |
+
+### Other messages
+
+| Message | Fix |
+|---|---|
+| “Mira is busy” | Wait a minute. The service accepts 30 AI requests per minute and six at the same time |
+| “No readable text found” | The file is probably a scan. Paste the text instead |
+| “Saved in this browser only” | Set `FIRESTORE_PROJECT_ID` to save profiles in Firestore |
+| `running scripts is disabled on this system` | PowerShell blocks the activation. Use `.\.venv\Scripts\python.exe -m pytest server -q` instead |
+| `Cannot find module` | Run `npm ci` again |
+
+---
+
+## Summary: What to Run
+
+**Development**, everything in one terminal:
+
+```
+npm run dev
+```
+
+**Production build**, with the virtual environment active in the first terminal:
+
+```
+Terminal 1 (Python service):
+  npm run api
+
+Terminal 2 (Web app):
+  npm run build
+  npm start
+```
+
+Then open [localhost:3000](http://localhost:3000).
+
+---
 
 ## Author
 

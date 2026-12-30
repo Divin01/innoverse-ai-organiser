@@ -91,20 +91,20 @@ TODO: Find out why messages from the contact form end up in spam.
   assert.equal(draftNote("Send report by 2026-02-30", reference).tasks[0].date, "");
 });
 
-test("examples are complete meetings, and only Project Oryx has fixed dates", () => {
+test("examples are complete meetings, and only one has fixed dates", () => {
   const months = "january|february|march|april|may|june|july|august|september|october|november|december";
   for (const { title, text } of samples) {
     // Notes of at least 1,200 characters are read twice.
     assert.ok(text.length >= 1200, title);
     const dates = new RegExp("\\b(?:\\d{1,2} (?:" + months + ")|(?:" + months + ") \\d|20\\d\\d|\\d{1,2}/\\d)", "i");
-    assert.equal(dates.test(text), title === "Project Oryx", title);
+    assert.equal(dates.test(text), title === "Meeting transcript", title);
     // A line such as "Venue: about 60 people" would be parsed as a speaker turn.
-    if (!["Team transcript", "Project Oryx"].includes(title)) assert.doesNotMatch(text, /^(?!TODO)[A-Z][\w ]{1,30}:/m, title);
+    if (!["Team transcript", "Meeting transcript"].includes(title)) assert.doesNotMatch(text, /^(?!TODO)[A-Z][\w ]{1,30}:/m, title);
     assert.ok(isExample("\n" + text + "\n"));
     assert.ok(!isExample(text + "\nAlso call Sam."));
   }
   assert.deepEqual(samples.map(sample => sample.title).reverse(),
-    ["Project Oryx", "Launch handover", "Team transcript", "Voice-note transcript", "Design review"]);
+    ["Meeting transcript", "Launch handover", "Team transcript", "Voice-note transcript", "Design review"]);
   // Topic words such as "design" must not suggest an unrelated project.
   const { projects } = exampleData(reference);
   assert.deepEqual(samples.filter(({ text }) => projectSuggestion(text, undefined, projects)?.existing).map(({ title }) => title), ["Design review"]);

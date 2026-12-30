@@ -1,7 +1,6 @@
 /**
- * Example meetings for "Try an example", with fictional people and projects. The menu starts with the last one.
- * The dates in Project Oryx settle the day of its meeting. The deadlines in the others are relative,
- * such as "tomorrow" or "by Friday", so they stay valid.
+ * Example notes for "Try an example", with fictional people and projects. The menu starts with the last one.
+ * They are analysed like any other note.
  */
 export const samples = [
   { title: "Design review", text: `Mobile checkout, design review
@@ -147,7 +146,7 @@ The press release is approved and the invitations are out, so nobody has to chas
 
 It's still open who welcomes the guests at the door. Nobody has taken that yet. And if the login isn't fixed by Friday, the launch moves and every invitation needs a correction.` },
 
-  { title: "Project Oryx", text: `Transcript: Project Oryx — Q1 Enterprise API & Billing Migration Sync
+  { title: "Meeting transcript", text: `Transcript: Project Oryx — Q1 Enterprise API & Billing Migration Sync
 Recording exported from Teams (raw unedited auto-captions)
 
 [00:00:14] Thandeka: Morning everyone, sorry for the echo—let me mute my laptop mic. Okay, can everyone hear me clearly now?

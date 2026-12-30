@@ -132,7 +132,7 @@ class Question(Schema):
 
 
 class Named(Filled):
-    """What each half of "Tuesday, 14 January" says, before anyone decides which is right."""
+    """What each half of "Monday, 9 June" says, before anyone decides which is right."""
 
     weekday: Literal[
         "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"
@@ -169,7 +169,7 @@ class Action(Filled):
     )
     time: str | None = Field(
         default=None,
-        description="The last minute that still counts as 24-hour HH:MM, so before 16:00 is 15:59. Null without a clock time.",
+        description="The last minute that still counts as 24-hour HH:MM, so before 15:00 is 14:59. Null without a clock time.",
     )
     ask: Question | None = Field(
         default=None,
@@ -227,7 +227,7 @@ class Promise(Schema):
     """Open work with a deadline that is counted from the day of the conversation."""
 
     what: Annotated[str, shorten(80)] = Field(
-        description="Whose work it is and what, in a few words, such as: Kabelo's pull request."
+        description="Whose work it is and what, in a few words, such as: Mia's report."
     )
     due: Annotated[str, clip(60)] = Field(
         description="The words that set the deadline, copied exactly, such as: tomorrow morning."
@@ -700,7 +700,7 @@ def contextual_evidence(task: Action, text: str) -> tuple[str, str]:
             and (not task.due or task.due.casefold() in suffix[0].casefold())
         ):
             quote = text[position : suffix.end()]
-    # Add a name that was separated from its verb, such as "Sarah | is sending".
+    # Add a name that was separated from its verb, such as "Mia | is sending".
     if owner and re.match(r"(?i)^(will|needs?|must|has|is|should|to)\b", quote):
         subject = re.search(rf"(?<!\w){re.escape(owner)}\s+$", prefix, re.IGNORECASE)
         if subject:

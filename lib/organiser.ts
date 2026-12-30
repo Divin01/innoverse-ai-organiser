@@ -1,5 +1,4 @@
 import type { Reply, Review } from "./analysis";
-import { samples } from "./samples.ts";
 
 export const colours = ["violet", "blue", "amber", "mint", "rose"] as const;
 export type Colour = typeof colours[number];
@@ -236,7 +235,7 @@ export function draftNote(text: string, date: string, projectId = "", time?: str
     tasks.push({ ...newTask(projectId, deadline), time: dueTime, noteId: id, excerpt: part, title: title[0].toUpperCase() + title.slice(1),
       owner: assigned?.[1] || "" });
   }
-  const title = samples.find(s => s.text === text.trim())?.title || parts[0]?.replace(/^[-*• ]+/, "").replace(/[.!]$/, "").split(/\s+/).slice(0, 7).join(" ").slice(0, 72) || "Untitled note";
+  const title = parts[0]?.replace(/^[-*• ]+/, "").replace(/[.!]$/, "").split(/\s+/).slice(0, 7).join(" ").slice(0, 72) || "Untitled note";
   const summary = (context.length ? context : parts).slice(0, 2).join(" ");
   const note: Note = { id, text: text.trim(), date, time, title, summary: summary.length > 260 ? summary.slice(0, 257).trimEnd() + "…" : summary, projectId, colour: "violet" };
   return { note, tasks };

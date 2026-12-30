@@ -81,7 +81,7 @@ def spoken(day: date, lies: str) -> tuple[date, date]:
 def meeting_window(note: NoteInput) -> tuple[date, date, re.Match] | None:
     """Return the period in which the meeting took place, derived from phrases with dates.
 
-    For example, "next week Friday, 15 January" places the meeting in the week before.
+    For example, "next week Friday, 12 March" places the meeting in the week before.
     """
     window = None
     for match in TIED.finditer(note.text):

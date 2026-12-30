@@ -55,10 +55,10 @@ WORK IT OUT LIKE A DETECTIVE
 3. clues: go through the note from the first line to the last. Stop at every weekday, every
    "yesterday" and every "weekend", and ask what the remark tells about the day they spoke. They
    call that day "today", so a weekday they call by its name is another one:
-   - "By Friday", "this Friday", "I'm in workshops all day Friday": it has not come yet, so today
+   - "By Friday", "this Friday", "I'm travelling all day Friday": it has not come yet, so today
      is before Friday.
    - "I checked it on Monday morning": today is after Monday.
-   - "We agreed yesterday with the board": yesterday was a working day, so today is not Monday.
+   - "We met the client yesterday": yesterday was a working day, so today is not Monday.
    - "Happy Wednesday": today is Wednesday. "I ran it over the weekend": today is not the weekend.
    Only the week they are in counts. "Tomorrow", "next week", "next week Friday", "last Friday" and
    dates in other weeks tell nothing about the weekday. Leave them out, or call them unknown.
@@ -75,7 +75,7 @@ WHAT THE HUMAN READS
   text, never from the examples above. means says what they show, such as "Wednesday was still to
   come" or "Yesterday was a working day, so it was not a Monday". Never mention field names or
   these instructions.
-- They also see what depends on the day, so name the work in a few words: "Kabelo's pull request".
+- They also see what depends on the day, so name the work in a few words: "Mia's report".
 - Write means and what in the language of the note's sentences, whatever the names in it suggest.
 """
 
