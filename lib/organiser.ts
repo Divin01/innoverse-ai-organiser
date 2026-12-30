@@ -1,4 +1,5 @@
 import type { Reply, Review } from "./analysis";
+import type { Theme } from "./theme";
 
 export const colours = ["violet", "blue", "amber", "mint", "rose"] as const;
 export type Colour = typeof colours[number];
@@ -37,7 +38,7 @@ export type Data = {
   projects: Project[];
   tasks: Task[];
   notes: Note[];
-  dark: boolean;
+  theme: Theme;
 };
 export type Screen = "Home" | "My tasks" | "Notes" | "Calendar" | "Project";
 export type View = { filter: string; sort: string; noteSort: string; day: string; list: boolean };
@@ -111,7 +112,7 @@ export function exampleData(today: string): Data {
   const yesterday = shift(today, -1);
   return {
     name: "", starter: "added",
-    dark: false,
+    theme: "auto",
     projects: [
       { id: "design", name: "Design", colour: "violet" },
       { id: "dev", name: "Development", colour: "blue" },
@@ -148,7 +149,7 @@ export function isBlank(data: Data) {
 
 export function initialiseWorkspace(data: Data, today: string) {
   if (data.starter || !isBlank(data)) return data;
-  return { ...exampleData(today), name: data.name, dark: data.dark };
+  return { ...exampleData(today), name: data.name, theme: data.theme };
 }
 
 /**
@@ -174,7 +175,7 @@ export function addExamples(data: Data, today: string): Data {
 }
 
 export function clearWorkspace(data: Data): Data {
-  return { name: data.name, dark: data.dark, starter: "cleared", tasks: [], notes: [], projects: [] };
+  return { name: data.name, theme: data.theme, starter: "cleared", tasks: [], notes: [], projects: [] };
 }
 
 /** Resolve common deadline phrases in the browser, for drafts without the server. */

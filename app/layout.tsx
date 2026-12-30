@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Analytics } from "@vercel/analytics/next";
+import { themeScript } from "@/lib/theme";
 import "@fontsource-variable/figtree";
 import "./globals.css";
 import "./workspace.css";
@@ -17,5 +18,9 @@ export const metadata: Metadata = {
 export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover" };
 
 export default function Layout({ children }: Readonly<{ children: React.ReactNode }>) {
-  return <html lang="en"><body>{children}<Analytics/></body></html>;
+  // The script sets data-theme on <html>, which the server cannot know.
+  return <html lang="en" suppressHydrationWarning>
+    <head><script dangerouslySetInnerHTML={{ __html: themeScript }}/></head>
+    <body>{children}<Analytics/></body>
+  </html>;
 }

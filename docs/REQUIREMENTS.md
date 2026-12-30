@@ -55,6 +55,7 @@ The first five are available in the app under **Try an example**, in the same or
 | Missing information | Show Unassigned and No due date when appropriate. Allow saving a summary with zero actions. |
 | Cancellation or model failure | Keep the input available. Save only once the user confirms the reviewed draft. A discarded draft comes back with Undo. |
 | Navigation and layout | Keep the sidebar visible during analysis on desktop. Keep toolbars and dialog actions accessible while the content scrolls. Let Home scroll naturally. |
+| Theme | With **Automatic** in Settings, the page is dark from 18:00 to 08:00 and whenever the device prefers dark. Light and Dark stay all day. The page opens in the right theme from the first moment. |
 | Persistence | A task links back to its original note. Completion, edits and pins survive reload. Every profile is saved in Firebase as readable records, also one that isn’t open. A guest gets the workspace back with its cookie intact. |
 | Past chats | Ask Mira something, confirm a plan and reload. **Past chats** shows the conversation with its outcome. Continue it, then delete it. Each profile has its own list. |
 | Conflicting saves | Change different tasks in two tabs and both changes stay. If the same task changed in both, the user chooses which version to keep. |

@@ -1,5 +1,6 @@
 """Past chats, tested with the local Firestore emulator."""
 
+import asyncio
 import json
 import logging
 import secrets
@@ -100,6 +101,8 @@ def test_chats_are_listed_by_last_use_in_pages():
         keys = [f"20261228-09{n:07}-aaaaaa" for n in range(PAGE + 3)]
         for key in keys:
             await chats.save(key, talk({key: ANSWERED}))
+            # The emulator counts in milliseconds, and each chat needs its own time.
+            await asyncio.sleep(0.002)
         # Continuing the oldest chat moves it to the top.
         await chats.save(keys[0], talk({keys[0]: ANSWERED, SECOND: ANSWERED}))
         order = [keys[0], *reversed(keys[1:])]

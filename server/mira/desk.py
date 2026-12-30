@@ -16,6 +16,7 @@ from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_valida
 
 COLOURS = ("violet", "blue", "amber", "mint", "rose")
 Colour = Literal["violet", "blue", "amber", "mint", "rose"]
+Theme = Literal["auto", "light", "dark"]
 Kind = Literal["tasks", "notes", "projects"]
 SHOWN = 40
 BULK = 500
@@ -70,7 +71,7 @@ class Project(Entry):
 class Workspace(BaseModel):
     model_config = ConfigDict(extra="ignore")
     starter: str | None = None
-    dark: bool = False
+    theme: Theme = "auto"
     projects: list[Project] = Field(max_length=2000)
     notes: list[Note] = Field(max_length=5000)
     tasks: list[Task] = Field(max_length=10_000)
@@ -270,10 +271,11 @@ class ExportNote(Args):
     format: Literal["pdf", "copy"]
 
 
-class SetDarkMode(Args):
-    """Plan to turn dark mode on or off."""
+class SetTheme(Args):
+    """Plan to change the theme. auto follows the device and is dark from 18:00 to 08:00.
+    light and dark stay the same all day."""
 
-    on: bool
+    theme: Theme
 
 
 class ManageWorkspace(Args):
@@ -364,14 +366,14 @@ TOOLS: dict[str, type[Args]] = {
     "organise_note": OrganiseNote,
     "show": Show,
     "export_note": ExportNote,
-    "set_dark_mode": SetDarkMode,
+    "set_theme": SetTheme,
     "manage_workspace": ManageWorkspace,
     "start_over": StartOver,
 }
 LOOKUPS = {"find_tasks", "find_notes", "read_note"}
 PLANNING = {
     "add_tasks", "edit_tasks", "delete_tasks", "edit_notes", "delete_notes",
-    "save_project", "delete_projects", "set_dark_mode", "manage_workspace", "start_over",
+    "save_project", "delete_projects", "set_theme", "manage_workspace", "start_over",
 }  # fmt: skip
 
 
@@ -433,7 +435,7 @@ class Desk:
             kind: {row.id: row for row in getattr(workspace, kind)}
             for kind in ("projects", "notes", "tasks")
         }
-        self.was_dark = workspace.dark
+        self.old_theme = workspace.theme
         # Short ids, which models copy more reliably than 36-character ids.
         self.ids: dict[str, tuple[Kind, str]] = {}
         self.labels: dict[tuple[Kind, str], str] = {}
@@ -455,7 +457,7 @@ class Desk:
 
     def start_over(self, args: Args | None = None):
         self.rows = {kind: dict(rows) for kind, rows in self.original.items()}
-        self.dark = self.was_dark
+        self.theme = self.old_theme
         self.command: dict | None = None
         return {"plan": "empty"}
 
@@ -819,12 +821,12 @@ class Desk:
             [f"remove project {p.name!r}, keep its notes and tasks" for p in targets]
         )
 
-    def set_dark_mode(self, args: SetDarkMode):
+    def set_theme(self, args: SetTheme):
         self.alone()
-        self.dark = args.on
+        self.theme = args.theme
         return self.report(
-            [f"dark mode {'on' if args.on else 'off'}" if args.on != self.was_dark else ""]
-        )  # fmt: skip
+            [f"theme {args.theme}" if args.theme != self.old_theme else ""]
+        )
 
     def manage_workspace(self, args: ManageWorkspace):
         if self.changes() or self.command:
@@ -978,9 +980,9 @@ class Desk:
                 for key in old
                 if key not in new
             ]
-        if self.dark != self.was_dark:
+        if self.theme != self.old_theme:
             result.append(
-                {"list": "settings", "id": "dark", "kind": "edit", "fields": {"dark": self.dark}}
+                {"list": "settings", "id": "theme", "kind": "edit", "fields": {"theme": self.theme}}
             )  # fmt: skip
         return result
 
@@ -1005,7 +1007,7 @@ class Desk:
         for change in self.changes():
             kind, key, how = change["list"], change["id"], change["kind"]
             if kind == "settings":
-                lines.append(f"dark mode {'on' if self.dark else 'off'}")
+                lines.append(f"theme {self.theme}")
             elif how == "delete":
                 row = self.original[kind][key]
                 name = row.name if kind == "projects" else row.title

@@ -27,13 +27,13 @@ test("a plan is applied as a whole, undo restores the workspace and later edits 
     edit("tasks", "f", { projectId: "club", pinned: true }),
     edit("tasks", "b", { noteId: null, excerpt: null }),
     remove("tasks", "c"),
-    { list: "settings", id: "dark", kind: "edit", fields: { dark: true } },
+    { list: "settings", id: "theme", kind: "edit", fields: { theme: "dark" } },
   ]);
   const next = applyPlan(data, plan);
   assert.deepEqual(next.tasks.map(t => t.id), ["new", "a", "b", "d", "e", "f", "g"]);
   assert.equal(next.projects.at(-1).name, "Hiking club");
   assert.equal(next.tasks[2].noteId, undefined);
-  assert.ok(next.dark && next.notes.length === 2);
+  assert.ok(next.theme === "dark" && next.notes.length === 2);
   assert.deepEqual(applyPlan(next, plan, true), data);
   assert.equal(applyPlan(next, plan), next);
   const edited = { ...next, tasks: next.tasks.map(t => t.id === "f" ? { ...t, title: "Edited" } : t) };
@@ -106,7 +106,7 @@ test("replies are validated before they are shown", async t => {
   assert.deepEqual(steps, ["Looking through your tasks"]);
   for (const change of [
     edit("tasks", "a", { date: "Friday" }), edit("tasks", "a", { title: "" }), edit("tasks", "a", { colour: "red" }),
-    { list: "notes", id: "n", kind: "add", fields: {} }, edit("settings", "dark", { dark: "yes" }), edit("profiles", "x", {}),
+    { list: "notes", id: "n", kind: "add", fields: {} }, edit("settings", "theme", { theme: "blue" }), edit("profiles", "x", {}),
   ]) {
     lines = [{ ...reply, changes: [change] }];
     await assert.rejects(ask, JSON.stringify(change));

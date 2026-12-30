@@ -146,7 +146,7 @@ def briefing(query: Question, desk: Desk) -> str:
         "settings": {
             "profile": query.profile,
             "other profiles": [p for p in query.profiles if p != query.profile],
-            "dark mode": desk.was_dark,
+            "theme": desk.old_theme,
             "sync": query.sync,
             "past chats": "kept" if query.chats else "not kept",
         },

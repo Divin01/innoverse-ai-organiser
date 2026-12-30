@@ -15,7 +15,7 @@ from fastapi.testclient import TestClient
 from google.cloud import firestore
 
 from ..main import app
-from ..mira.storage import GuestStorage, Save
+from ..mira.storage import GuestStorage, Save, Settings
 
 NOTE = {
     "id": "sync",
@@ -52,7 +52,7 @@ def save(revision: int, name="Alex Gray", removed=None, order=None, **rows) -> S
         {
             "revision": revision,
             "save": str(uuid4()),
-            "data": {"name": name, "dark": False, "order": order, "removed": removed or {}, **rows},
+            "data": {"name": name, "theme": "auto", "order": order, "removed": removed or {}, **rows},
         }
     )  # fmt: skip
 
@@ -130,7 +130,7 @@ def test_each_record_is_a_readable_document():
         assert task["created"] == task["updated"] and "description" not in task
         saved = (await guest.read())["data"]
         assert saved == {
-            "name": "Alex Gray", "dark": False, "projects": [PROJECT], "notes": [NOTE], "tasks": [TASK],
+            "name": "Alex Gray", "theme": "auto", "projects": [PROJECT], "notes": [NOTE], "tasks": [TASK],
         }  # fmt: skip
 
         # A save contains changed records only. New ones come first, cleared fields are deleted.
@@ -245,6 +245,12 @@ def test_a_large_workspace_fits():
     with_emulator(exercise)
 
 
+def test_dark_mode_of_earlier_versions_is_kept():
+    assert Settings.model_validate({"dark": True}).theme == "dark"
+    assert Settings.model_validate({"dark": False}).theme == "auto"
+    assert Settings.model_validate({"dark": True, "theme": "light"}).theme == "light"
+
+
 def test_the_previous_layout_is_migrated():
     async def exercise(db):
         secret, key = secrets.token_hex(32), secrets.token_hex(16)
@@ -264,7 +270,8 @@ def test_the_previous_layout_is_migrated():
             }
         )
         assert {row["name"] for row in await guest.profiles()} == {"Alex Gray", "Jamie Green"}  # fmt: skip
-        assert await guest.read() == {"revision": 0, "data": data}
+        del data["dark"]
+        assert await guest.read() == {"revision": 0, "data": {**data, "theme": "dark"}}
         await guest.save(save(0, projects=[PROJECT], notes=[NOTE], tasks=[TASK]))
         assert not (await old.doc.get()).exists
         assert list((await old.directory.get()).to_dict()) == ["p_" + "f" * 32]

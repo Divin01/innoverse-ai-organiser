@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { colours, newTask, pretty, projectKey, relative, withTime, type Data, type Note, type Project, type Task } from "./organiser.ts";
 import { events } from "./stream.ts";
+import { themes, type Theme } from "./theme.ts";
 
 const text = z.string();
 const day = z.union([z.iso.date(), z.literal("")]);
@@ -18,7 +19,7 @@ const change = z.discriminatedUnion("list", [
   z.object({ list: z.literal("tasks"), id: text, kind, fields: taskFields }),
   z.object({ list: z.literal("notes"), id: text, kind: kind.exclude(["add"]), fields: noteFields }),
   z.object({ list: z.literal("projects"), id: text, kind, fields: projectFields }),
-  z.object({ list: z.literal("settings"), fields: z.object({ dark: z.boolean() }) }),
+  z.object({ list: z.literal("settings"), fields: z.object({ theme: z.enum(themes) }) }),
 ]);
 const command = z.object({
   action: z.enum(["clear_workspace", "add_examples", "enable_sync", "delete_sync", "use_cloud_copy", "keep_browser_copy", "delete_chats", "switch_profile", "create_profile"]),
@@ -75,10 +76,10 @@ export async function askMira(question: Question, signal: AbortSignal, onStep: (
 }
 
 /** Copy the workspace for a request. The longest notes are shortened if it exceeds the size limit. */
-export function snapshot({ starter, dark, projects, notes, tasks }: Data, limit = 500000) {
+export function snapshot({ starter, theme, projects, notes, tasks }: Data, limit = 500000) {
   let room = 50000;
   while (true) {
-    const copy = { starter, dark, projects, tasks,
+    const copy = { starter, theme, projects, tasks,
       notes: notes.map(({ id, title, text, summary, insights, date, time, projectId, colour }) => ({
         id, title, summary, insights, date, time, projectId, colour, text: text.slice(0, room), cut: text.length > room })) };
     if (room < 200 || new TextEncoder().encode(JSON.stringify(copy)).length <= limit) return copy;
@@ -89,7 +90,7 @@ export function snapshot({ starter, dark, projects, notes, tasks }: Data, limit 
 type Step<T> = { before?: T; after?: T; at: number };
 export type Plan = {
   projects: Step<Project>[]; notes: Step<Note>[]; tasks: Step<Task>[];
-  dark?: boolean; command?: Command;
+  theme?: { before: Theme; after: Theme }; command?: Command;
 };
 
 /** Create a plan that links each change to the current version of its record. */
@@ -104,7 +105,7 @@ export function makePlan(data: Data, changes: Change[], command?: Command | null
     return { before, at, after: { ...(before ?? blank), ...given, id } as T };
   }
   for (const item of changes) {
-    if (item.list === "settings") plan.dark = item.fields.dark;
+    if (item.list === "settings") plan.theme = { before: data.theme, after: item.fields.theme };
     else if (item.list === "tasks") plan.tasks.push(step(data.tasks, newTask(), item));
     else if (item.list === "notes") plan.notes.push(step(data.notes, {}, item));
     else plan.projects.push(step(data.projects, { name: "", colour: "violet" }, item));
@@ -112,7 +113,7 @@ export function makePlan(data: Data, changes: Change[], command?: Command | null
   return plan;
 }
 
-export const isEmpty = (plan: Plan) => !plan.command && plan.dark === undefined && !plan.projects.length && !plan.notes.length && !plan.tasks.length;
+export const isEmpty = (plan: Plan) => !plan.command && !plan.theme && !plan.projects.length && !plan.notes.length && !plan.tasks.length;
 
 /** Whether a plan deletes data. Such plans can only be confirmed with the button. */
 export function isDestructive(plan: Plan) {
@@ -163,7 +164,7 @@ export function applyPlan(data: Data, plan: Plan, undo = false): Data {
     || ("noteId" in to && to.noteId && to.noteId !== (from as Task | undefined)?.noteId && !sources.has(to.noteId)));
   const clash = landed(plan.projects).some(({ to }) => names.filter(name => name === projectKey(to.name)).length > 1);
   if (lost || clash) return data;
-  return { ...data, projects, notes, tasks, ...(plan.dark !== undefined && { dark: plan.dark !== undo }) };
+  return { ...data, projects, notes, tasks, ...(plan.theme && { theme: plan.theme[undo ? "before" : "after"] }) };
 }
 
 export type Row = { key: string; kind: "add" | "edit" | "delete"; label: string; title: string; lines: string[] };
@@ -244,7 +245,9 @@ export function describe(plan: Plan, data: Data, today: string, profile = "", ch
       before.colour !== after.colour && "Colour: " + before.colour + " → " + after.colour].filter(line => line !== false) });
   }
   rows.push(...noteRows, ...taskRows);
-  if (plan.dark !== undefined) rows.push({ key: "dark", kind: "edit", label: "Settings", title: plan.dark ? "Use dark mode" : "Use light mode", lines: [] });
+  if (plan.theme) rows.push({ key: "theme", kind: "edit", label: "Settings",
+    title: { auto: "Choose the theme automatically", light: "Use light mode", dark: "Use dark mode" }[plan.theme.after],
+    lines: plan.theme.after === "auto" ? ["Follows your device and is dark from 18:00 to 08:00"] : [] });
   if (plan.command) {
     const { action, name = "" } = plan.command;
     const contents = [count(data.notes.length, "note"), count(data.tasks.length, "task"), count(data.projects.length, "project")];

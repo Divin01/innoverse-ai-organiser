@@ -119,7 +119,7 @@ test("Today keeps pinned undated work, overdue work and today's completions with
 });
 
 test("only initialise an empty workspace once, including after an explicit clear", () => {
-  const guest = { name: "Guest", dark: true, tasks: [], projects: [], notes: [] };
+  const guest = { name: "Guest", theme: "dark", tasks: [], projects: [], notes: [] };
   const data = initialiseWorkspace(guest, reference);
   assert.deepEqual([data.projects.length, data.notes.length, data.tasks.length], [3, 3, 7]);
   assert.equal(initialiseWorkspace(data, "2027-01-01"), data);
@@ -128,7 +128,7 @@ test("only initialise an empty workspace once, including after an explicit clear
   assert.equal(initialiseWorkspace(cleared, "2027-01-02"), cleared);
   assert.equal(cleared.tasks.length, 0);
   assert.equal(cleared.name, "Guest");
-  assert.equal(cleared.dark, true);
+  assert.equal(cleared.theme, "dark");
 });
 
 test("import examples by choice into existing work without replacing it", () => {

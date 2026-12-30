@@ -109,7 +109,7 @@ function LibraryHeading() {
 }
 
 export function Content({ hour }: { hour: number }) {
-  const { screen, today, clock, open, data, update, navigate, backup, project, view } = useWorkspace();
+  const { screen, today, clock, open, data, dark, toggleTheme, navigate, backup, project, view } = useWorkspace();
   const home = screen === "Home";
   const { filter, sort, noteSort, list } = view;
   const selected = view.day || today;
@@ -132,7 +132,7 @@ export function Content({ hour }: { hour: number }) {
             <span data-sync={backup.pending ? "saving" : backup.state.mode}/>{saveStatus(backup)}
           </button>
           <IconButton className="mobile-only" icon={Search} label="Search workspace" onClick={() => open({ kind: "search" })}/>
-          <IconButton icon={data.dark ? Sun : Moon} label={data.dark ? "Use light mode" : "Use dark mode"} onClick={() => update(d => ({ ...d, dark: !d.dark }))}/>
+          <IconButton icon={dark ? Sun : Moon} label={dark ? "Use light mode" : "Use dark mode"} onClick={toggleTheme}/>
           <IconButton icon={Bell} label="Notifications" className={data.tasks.some(t => !t.completed && t.date && t.date <= today) ? "has-alert" : ""}
             onClick={() => open({ kind: "notifications" })}/>
         </div>

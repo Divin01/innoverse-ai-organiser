@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { exampleData, newTask } from "../lib/organiser.ts";
-import { changes, loadWorkspace, marks, merge, saveWorkspace } from "../lib/sync.ts";
+import { changes, loadWorkspace, marks, merge, saveWorkspace, workspaceSchema } from "../lib/sync.ts";
 
 const base = { ...exampleData("2026-12-25"), name: "Alex Gray" };
 const known = marks(base);
@@ -28,7 +28,16 @@ test("a save contains only changed records and the complete order", () => {
   assert.deepEqual(data.order.tasks, ids(next.tasks));
   assert.deepEqual(data.order.notes, ids(base.notes));
   assert.equal(changes(after, next), null);
-  assert.deepEqual(changes(known, { ...base, dark: true }).data.tasks, []);
+  const { data: look } = changes(known, { ...base, theme: "dark" });
+  assert.deepEqual([look.theme, look.tasks], ["dark", []]);
+});
+
+test("work saved by earlier versions keeps its dark mode", () => {
+  const { theme, ...before } = base;
+  assert.equal(theme, "auto");
+  assert.deepEqual(workspaceSchema.parse({ ...before, dark: false }), workspaceSchema.parse(base));
+  assert.equal(workspaceSchema.parse({ ...before, dark: true }).theme, "dark");
+  assert.equal(workspaceSchema.parse({ ...base, dark: true }).theme, "auto");
 });
 
 test("a large workspace is saved in parts within the size limit", () => {
@@ -52,14 +61,14 @@ test("a large workspace is saved in parts within the size limit", () => {
 
 test("changes from two tabs are merged", () => {
   const added = { ...newTask(), id: "mine", title: "From this tab" };
-  const mine = edit({ ...base, tasks: [added, ...base.tasks], dark: true }, "a", { owner: "Nia" });
+  const mine = edit({ ...base, tasks: [added, ...base.tasks], theme: "dark" }, "a", { owner: "Nia" });
   const theirs = without(edit({ ...base, projects: [...base.projects, { id: "club", name: "Hiking club", colour: "mint" }] }, "b", { title: "Renamed there" }), "g");
   const both = merge(known, mine, theirs);
   assert.deepEqual(ids(both.tasks), ["mine", "a", "b", "c", "d", "e", "f"]);
   assert.equal(both.tasks[1].owner, "Nia");
   assert.equal(both.tasks[2].title, "Renamed there");
   assert.equal(both.projects.at(-1).name, "Hiking club");
-  assert.equal(both.dark, true);
+  assert.equal(both.theme, "dark");
   // A side without changes accepts the other one.
   assert.equal(changes(marks(theirs), merge(known, base, theirs)), null);
   assert.equal(changes(marks(mine), merge(known, mine, base)), null);

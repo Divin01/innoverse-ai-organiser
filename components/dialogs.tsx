@@ -2,6 +2,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { ArrowUpRight, Bell, Database, Moon, Plus, CheckCircle2, ChevronRight, FileText, Folder, Search, X } from "lucide-react";
 import { useState } from "react";
 import { compareDue, isBlank, isOverdue, relative, withTime, type Editor } from "@/lib/organiser";
+import { themes } from "@/lib/theme";
 import { useWorkspace } from "./context";
 import { Composer } from "./composer";
 import { BackupSettings } from "./backup";
@@ -48,7 +49,7 @@ function Settings() {
   if (adding) return <form className="form" onSubmit={event => {
     event.preventDefault();
     if (!displayName || duplicate || backup.pending) return;
-    profiles.create(displayName, data.dark);
+    profiles.create(displayName, data.theme);
   }}>
     <div className="form-fields">
       <div className="new-profile">
@@ -79,12 +80,14 @@ function Settings() {
     <button className="add-profile" type="button" disabled={backup.pending} onClick={() => setAdding(true)}>
       <Plus size={18}/>Create new profile workspace
     </button>
-    <label className="toggle theme-row"><Moon size={17}/>Dark mode
-      <input type="checkbox" checked={data.dark} onChange={e => {
-        const dark = e.target.checked;
-        update(d => ({ ...d, dark }));
-      }}/>
-    </label>
+    <div className="theme-row" role="group" aria-label="Theme">
+      <Moon size={17}/>Theme
+      <div className="segmented">
+        {themes.map(theme => <button type="button" key={theme} aria-pressed={data.theme === theme}
+          onClick={() => update(d => ({ ...d, theme }))}>{{ auto: "Automatic", light: "Light", dark: "Dark" }[theme]}</button>)}
+      </div>
+      {data.theme === "auto" && <p>Follows your device and is dark from 18:00 to 08:00.</p>}
+    </div>
     <details className="data-panel" open={issue || undefined}>
       <summary><Database size={16}/>Data &amp; storage<ChevronRight size={16}/></summary>
       <div className="data-controls">

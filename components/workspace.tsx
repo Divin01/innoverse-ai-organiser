@@ -1,12 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState, useSyncExternalStore } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useState, useSyncExternalStore } from "react";
 import { MotionConfig } from "motion/react";
 import { Toaster, toast } from "sonner";
 import { addExamples, clearWorkspace, colours, dateKey, timeKey, initialiseWorkspace, isBlank, newTask, plainView, recordId, type Data, type Editor, type Project, type Screen, type Task, type View } from "@/lib/organiser";
 import { AgentScreen } from "./agent";
 import { Assistant } from "./assistant";
-import { LoadingWorkspace } from "./loading";
+import { Opening } from "./loading";
 import { Sidebar, MobileNav } from "./navigation";
 import { WorkspaceDialog } from "./dialogs";
 import { Content } from "./content";
@@ -14,17 +14,26 @@ import { Context, type NoteBox, type NoteReference, type Profile, type Profiles 
 import type { Review } from "@/lib/analysis";
 import { isExample } from "@/lib/samples";
 import { workspaceSchema } from "@/lib/sync";
+import { deviceDark, isDark, switchTheme, themeKey, type Theme } from "@/lib/theme";
 import { isBehind, isOff, useBackup } from "./backup";
 
 const workspaceKey = (id: string) => "mira.workspace.v1" + (id && "." + id);
 const directory = "mira.profiles.v1";
+/** Shortest time of the opening screen in milliseconds. */
+const openingTime = 3000;
 const emptyBox: NoteBox = { draft: "", attachment: "" };
 const subscribe = () => () => {};
 const client = () => true;
 const server = () => false;
+function watchDevice(update: () => void) {
+  const device = window.matchMedia(deviceDark);
+  device.addEventListener("change", update);
+  return () => device.removeEventListener("change", update);
+}
+const deviceIsDark = () => window.matchMedia(deviceDark).matches;
 function readData(id: string) {
   const key = workspaceKey(id);
-  const empty: Data = { name: "", dark: false, tasks: [], projects: [], notes: [] };
+  const empty: Data = { name: "", theme: "auto", tasks: [], projects: [], notes: [] };
   try {
     const raw = localStorage.getItem(key);
     const data = raw ? workspaceSchema.parse(JSON.parse(raw)) : empty;
@@ -54,7 +63,7 @@ function OtherProfiles({ profiles }: { profiles: Profile[] }) {
   return left[0] ? <Unsaved key={left[0].id} profile={left[0]} done={() => setLeft(left.slice(1))}/> : null;
 }
 
-function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
+function CurrentWorkspace({ profiles, onWaiting }: { profiles: Profiles; onWaiting: (waiting: boolean) => void }) {
   const id = profiles.current.id;
   const key = workspaceKey(id);
   const [start] = useState(() => readData(id));
@@ -70,6 +79,8 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
   }, start.error, profiles.current, profiles.discover);
   const [now, setNow] = useState(() => new Date());
   const today = dateKey(now);
+  const device = useSyncExternalStore(watchDevice, deviceIsDark, server);
+  const dark = isDark(data.theme, now.getHours(), device);
   const [{ screen, projectId, view }, setPlace] = useState<{ screen: Screen; projectId: string; view: View }>({ screen: "Home", projectId: "", view: plainView });
   const [box, setBox] = useState(emptyBox);
   const { draft, attachment, reference } = box;
@@ -112,10 +123,12 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
     };
   }, []);
 
+  useEffect(() => { document.documentElement.dataset.theme = dark ? "dark" : "light"; }, [dark]);
+
   useEffect(() => {
-    document.documentElement.dataset.theme = data.dark ? "dark" : "light";
     try {
       if (start.error) throw new Error();
+      localStorage.setItem(themeKey, data.theme);
       localStorage.setItem(key, JSON.stringify(data));
     } catch {
       toast.error("Browser storage unavailable. Changes will only last in this tab.", { id: "storage", duration: Infinity });
@@ -169,10 +182,16 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
     navigate("Home");
     toast.success(blank ? "Example workspace restored" : "Added example projects, notes and tasks");
   }
-  if (backup.state.mode === "checking" && isBlank(data) && !data.starter) return <LoadingWorkspace/>;
+  function toggleTheme() {
+    setData(d => ({ ...d, theme: switchTheme(d.theme, now.getHours(), device) }));
+  }
+  // The opening screen stays until the saved workspace has arrived.
+  const waiting = backup.state.mode === "checking" && isBlank(data) && !data.starter;
+  useLayoutEffect(() => onWaiting(waiting), [waiting, onWaiting]);
+  if (waiting) return null;
 
   return <Context.Provider value={{
-    data, update: setData, today, clock, screen, project, view, editor, open, navigate, editProject, deleteTask, clear, addStarter,
+    data, update: setData, dark, toggleTheme, today, clock, screen, project, view, editor, open, navigate, editProject, deleteTask, clear, addStarter,
     editTask: (task, editing) => open({ kind: "task", task, editing }), createTask, viewNote: note => open({ kind: "note", note }),
     profiles, attachment, attach, draft, setDraft, replaceDraft, showReview, discard, reference, setAnchor, compact, setCompact, backup,
   }}>
@@ -190,7 +209,7 @@ function CurrentWorkspace({ profiles }: { profiles: Profiles }) {
       </div>
       {backup.guest && <OtherProfiles profiles={profiles.list.filter(p => p.id !== id)}/>}
       {editor && editor.kind !== "organise" && <WorkspaceDialog key={editor.kind} editor={editor}/>}
-      <Toaster position="bottom-center" theme={data.dark ? "dark" : "light"} closeButton offset={28} mobileOffset={{ bottom: 90 }} />
+      <Toaster position="bottom-center" theme={dark ? "dark" : "light"} closeButton offset={28} mobileOffset={{ bottom: 90 }} />
     </MotionConfig>
   </Context.Provider>;
 }
@@ -205,7 +224,7 @@ function readDirectory() {
   } catch { return empty; }
 }
 
-function ProfileWorkspace() {
+function ProfileWorkspace({ onWaiting }: { onWaiting: (waiting: boolean) => void }) {
   const [state, set] = useState(readDirectory);
   const [primary] = useState(() => ({ id: "", name: readData("").data.name || "Divin Daniel" }));
   const list = [primary, ...state.others];
@@ -229,10 +248,10 @@ function ProfileWorkspace() {
     toast.dismiss();
   }
 
-  function create(name: string, dark: boolean) {
+  function create(name: string, theme: Theme) {
     const id = recordId().replaceAll("-", "");
     try {
-      const fresh: Data = { starter: "cleared", name, dark, notes: [], tasks: [], projects: [] };
+      const fresh: Data = { starter: "cleared", name, theme, notes: [], tasks: [], projects: [] };
       localStorage.setItem(workspaceKey(id), JSON.stringify(fresh));
       const others = readDirectory().others;
       remember(id, [...others, { id, name }]);
@@ -240,10 +259,31 @@ function ProfileWorkspace() {
     } catch { toast.error("This browser couldn’t save the profile. Free up some space and try again."); }
   }
 
-  return <CurrentWorkspace key={current.id} profiles={{ current, list, create, switchTo, discover }}/>;
+  return <CurrentWorkspace key={current.id} profiles={{ current, list, create, switchTo, discover }} onWaiting={onWaiting}/>;
 }
+
+// The end of the opening screen must not draw the whole app again.
+const App = memo(ProfileWorkspace);
 
 export default function Workspace() {
   const mounted = useSyncExternalStore(subscribe, client, server);
-  return mounted ? <ProfileWorkspace/> : <LoadingWorkspace/>;
+  const [waiting, setWaiting] = useState(true);
+  const [early, setEarly] = useState(true);
+  const opening = waiting || early;
+  useEffect(() => {
+    // Counted from the start of the page load, so a slow connection doesn't wait longer.
+    const timer = window.setTimeout(() => setEarly(false), Math.max(0, openingTime - performance.now()));
+    return () => window.clearTimeout(timer);
+  }, []);
+  useEffect(() => {
+    if (!opening) return;
+    // Shortcuts must not open anything behind the opening screen.
+    const hold = (e: KeyboardEvent) => e.stopPropagation();
+    window.addEventListener("keydown", hold, true);
+    return () => window.removeEventListener("keydown", hold, true);
+  }, [opening]);
+  return <>
+    <div className="app" inert={opening}>{mounted && <App onWaiting={setWaiting}/>}</div>
+    <Opening waiting={opening}/>
+  </>;
 }

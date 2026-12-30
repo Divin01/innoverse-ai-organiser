@@ -2,6 +2,7 @@ import { createContext, useContext } from "react";
 import type { Dispatch, SetStateAction } from "react";
 import type { Data, Editor, Note, Project, Screen, Task, View } from "@/lib/organiser";
 import type { Review } from "@/lib/analysis";
+import type { Theme } from "@/lib/theme";
 
 export type NoteReference = { date: string; time: string };
 /** Content of the composer: text, attachment name and selected date. */
@@ -11,7 +12,7 @@ export type Profile = { id: string; name: string };
 export type Profiles = {
   current: Profile;
   list: Profile[];
-  create: (name: string, dark: boolean) => void;
+  create: (name: string, theme: Theme) => void;
   switchTo: (id: string) => void;
   discover: (profiles: Profile[]) => void;
 };
@@ -23,6 +24,9 @@ type WorkspaceState = {
   backup: ReturnType<typeof import("./backup").useBackup>;
   data: Data;
   update: (fn: (current: Data) => Data) => void;
+  /** Whether the page is dark now, chosen or automatic. */
+  dark: boolean;
+  toggleTheme: () => void;
   today: string;
   clock: string;
   screen: Screen;

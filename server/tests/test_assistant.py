@@ -13,7 +13,7 @@ from ..mira.desk import TOOLS, Desk, View, Workspace
 
 NOW = "2027-01-06 10:00"
 WORKSPACE = {
-    "dark": False,
+    "theme": "auto",
     "projects": [
         {"id": "cedar", "name": "Cedar", "colour": "mint"},
         {"id": "birch", "name": "Birch", "colour": "blue"},
@@ -410,7 +410,8 @@ def test_workspace_actions_stand_alone_and_respect_their_state():
         "only step" in d.run("edit_tasks", {"tasks": ["T1"], "pinned": True})["error"]
     )
     d = desk()
-    d.run("set_dark_mode", {"on": True})
+    d.run("set_theme", {"theme": "dark"})
+    assert d.changes()[0]["fields"] == {"theme": "dark"}
     assert "only step" in d.run("manage_workspace", {"action": "enable_sync"})["error"]
     for state, action, allowed in [
         ("off", "enable_sync", True),

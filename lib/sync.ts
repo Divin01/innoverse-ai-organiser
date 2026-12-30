@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { colours, type Data } from "./organiser.ts";
+import { themes } from "./theme.ts";
 
 const text = z.string();
 const day = z.union([z.iso.date(), z.literal("")]);
@@ -7,7 +8,9 @@ const time = z.iso.time({ precision: -1 }).optional();
 const colour = z.enum(colours);
 export const workspaceSchema = z.object({
   starter: z.enum(["added", "cleared"]).optional(),
-  name: text, dark: z.boolean(),
+  name: text, theme: z.enum(themes).optional(),
+  // Earlier versions saved dark mode as on or off.
+  dark: z.boolean().optional(),
   projects: z.array(z.object({ id: text, name: text, colour })),
   notes: z.array(z.object({ id: text, title: text, text, date: day, time, colour, projectId: text, summary: text, highlights: z.array(text).optional(),
     insights: z.array(z.object({ kind: z.enum(["Decision", "Priority", "Risk", "Open question"]), text, excerpt: text })).optional() })),
@@ -15,7 +18,7 @@ export const workspaceSchema = z.object({
     id: text, title: text, projectId: text, owner: text, date: day, time, completed: day, completedTime: time, pinned: z.boolean(),
     description: text.optional(), noteId: text.optional(), excerpt: text.optional(), speaker: text.optional(), timestamp: text.optional(),
   })),
-});
+}).transform(({ dark, theme = dark ? "dark" : "auto", ...data }) => ({ ...data, theme }));
 const stored = z.object({
   // False if the server has no database. A missing value is an error, so the page tries again.
   enabled: z.boolean(),
@@ -42,7 +45,7 @@ function mark(value: unknown) {
   return (4294967296 * (2097151 & b) + (a >>> 0)).toString(36);
 }
 
-const settings = ({ name, dark, starter }: Data) => ({ name, dark, starter });
+const settings = ({ name, theme, starter }: Data) => ({ name, theme, starter });
 
 export function marks(data: Data): Marks {
   // Parsing normalises the order of the fields.

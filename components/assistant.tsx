@@ -270,7 +270,7 @@ export function Assistant() {
       const match = profiles.list.find(p => p.name.toLowerCase() === name.toLowerCase());
       if (action === "create_profile") {
         if (!name || match) return "This name is already in use.";
-        profiles.create(name, data.dark);
+        profiles.create(name, data.theme);
       } else if (match) profiles.switchTo(match.id);
       else return "This profile no longer exists.";
     }

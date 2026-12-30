@@ -21,9 +21,9 @@ from weakref import WeakValueDictionary
 from cryptography.fernet import Fernet
 from fastapi import HTTPException
 from google.cloud import firestore
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
-from .desk import Colour
+from .desk import Colour, Theme
 
 log = logging.getLogger(__name__)
 Key = Annotated[str, Field(pattern=r"^[A-Za-z0-9_-]{1,80}$")]
@@ -82,8 +82,16 @@ RECORDS: dict[str, type[Record]] = {"projects": Project, "notes": Note, "tasks":
 
 class Settings(BaseModel):
     name: str = Field(default="", max_length=50)
-    dark: bool = False
+    theme: Theme = "auto"
     starter: Literal["added", "cleared"] | None = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def from_dark_mode(cls, saved):
+        """Earlier versions saved dark mode as on or off."""
+        if isinstance(saved, dict) and saved.get("dark") is True:
+            return {"theme": "dark", **saved}
+        return saved
 
 
 class Contents(Settings):
@@ -289,7 +297,7 @@ class GuestStorage:
         transaction.set(
             self.profile,
             {
-                **data.model_dump(include={"name", "dark", "starter", "order"}),
+                **data.model_dump(include={"name", "theme", "starter", "order"}),
                 "counts": {kind: len(getattr(data.order, kind)) for kind in RECORDS},
                 "revision": change.revision + 1,
                 "save": change.save,

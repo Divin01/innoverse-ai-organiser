@@ -4,6 +4,8 @@
 
 [Open the live app](https://innoverse-ai.divindaniel.com) · [Example PDF report](output/pdf/project-finch.pdf) · [Requirements](docs/REQUIREMENTS.md) · [Build plan](docs/BUILD_PLAN.md)
 
+![Mira home with today's tasks, three projects and recent notes](docs/mira-workspace.png)
+
 ---
 
 ## Table of Contents
@@ -52,8 +54,6 @@ After a meeting, the real work is hidden in the conversation. People change dead
 3. **Stay organised**: Tasks from all notes come together in Today, My tasks, Calendar and projects.
 4. **Ask Mira**: An assistant answers questions about your work and plans changes, which you confirm.
 5. **Export and save**: Notes can be exported as PDF. Work is saved in the browser and in Cloud Firestore.
-
-![Mira home with today's tasks, three projects and recent notes](docs/mira-workspace.png)
 
 ---
 
@@ -221,6 +221,7 @@ Tasks from all notes come together in one place. Each one keeps the link to its 
 | **PDF export** | An A4 report with the summary, key points, tasks and original text |
 | **Profiles** | Separate workspaces in one browser, saved in Cloud Firestore |
 | **Undo** | Restores replaced notes, deleted tasks and confirmed plans |
+| **Light and dark theme** | Follows the device and turns dark from 18:00 to 08:00. Settings can keep it light or dark |
 
 ### Ask Mira
 
@@ -515,6 +516,7 @@ innoverse-ai-organiser/
 │
 ├── components/
 │   ├── workspace.tsx             # State of the app and its pages
+│   ├── loading.tsx               # Opening screen
 │   ├── composer.tsx              # Note field and attachments
 │   ├── agent.tsx                 # Progress of an analysis
 │   ├── clarification.tsx         # Questions about the day and single tasks
@@ -531,6 +533,7 @@ innoverse-ai-organiser/
 │   ├── organiser.ts              # Tasks, notes, projects and dates
 │   ├── progress.ts               # Steps of the progress screen
 │   ├── sync.ts                   # Finds and merges changes
+│   ├── theme.ts                  # Automatic, light and dark theme
 │   └── ...
 │
 ├── server/
