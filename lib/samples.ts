@@ -1,6 +1,7 @@
 /**
- * Example meetings for "Try an example", with fictional people and projects.
- * Deadlines are relative, such as "tomorrow" or "by Friday", so they stay valid.
+ * Example meetings for "Try an example", with fictional people and projects. The menu starts with the last one.
+ * The dates in Project Oryx settle the day of its meeting. The deadlines in the others are relative,
+ * such as "tomorrow" or "by Friday", so they stay valid.
  */
 export const samples = [
   { title: "Design review", text: `Mobile checkout, design review
@@ -32,38 +33,6 @@ Somebody brought up a podcast. Maybe later in the year, I'm not promising anythi
 What worries me is the language. The signup form only works in English, and about a third of our visitors come from Mozambique. If we don't add Portuguese, we lose them. I don't know who could translate it, so that one is still open.
 
 Oh, and remind me to book a table for the team lunch next week. Eight people, somewhere with a terrace. That's it, I'm at the car.` },
-
-  { title: "Project catch-up", text: `Project catch-up, new website
-
-The project is on track. The home page, the menu and the search are finished, and the client approved them last week. We might change the colour palette at some point. Nobody wants to open that discussion before the launch.
-
-The photos arrived four days late, and two of them are too small to use. Femi already asked the photographer for bigger files and has them now. The pages load in under two seconds on a phone, which was our goal.
-
-TODO: Review the accessibility feedback.
-TODO: Find out why messages from the contact form end up in spam.
-- Organise a planning session next week.
-- Femi will replace the two small photos by tomorrow.
-- Helena will write the privacy text and send it to the client by Friday at 12:00.
-
-Helena also offered to write the first blog posts. We took that back, because the blog moves to the second phase. The budget stays at R60,000. Anything above that needs a yes from the client first. The old site stays online for a month after the launch, so that old links keep working.
-
-Nobody has decided yet who answers the chat messages after the launch. The client expects a reply within a day, and there is nobody for that. A chatbot could perhaps help, but that was only an idea. The client also asked about a German version. Our answer was no for now, because nobody here could check the texts.
-
-If the privacy text comes late, the launch moves too. Everything else can wait until after the launch.` },
-
-  { title: "Launch handover", text: `Quick sync with Thabo, he needs to fix the login bug by Friday and Sarah is sending the client deck tomorrow. Oh, also remind me to book the venue next week. Important: the launch is on hold until the login works.
-
-A bit more on each, before I forget.
-
-The login only fails for people with a plus sign in their email address, about one in fifty. Thabo found the cause. He hoped to finish today, but the fix needs its own test, so we left it at Friday. Once the fix is in, Mandla will test the login on three phones.
-
-The slides for the client deck look good, and Sarah has the numbers. Only the two customer quotes are missing. Joost will send Sarah the quotes today before 17:00. No prices in the deck. We decided that together, because the new price list isn't approved yet. The client will ask for them anyway, so our answer is: after the launch.
-
-The venue needs room for about 60 people, no stairs, and it should be close to the station. The Foundry is our favourite, and it has its own sound system. We could maybe stream the evening too, but that's just an idea for now.
-
-The press release is approved and the invitations are out, so nobody has to chase those. 43 people have already said yes.
-
-It's still open who welcomes the guests at the door. Nobody has taken that yet. And if the login isn't fixed by Friday, the launch moves and every invitation needs a correction.` },
 
   { title: "Team transcript", text: `02:10 - Nandi Khumalo
 Project: Cedar. We agreed to invite 24 readers, six per person. Can everyone hear me?
@@ -163,6 +132,48 @@ That's plenty of time. Last time we were done by half past eight.
 
 08:47 - Nandi Khumalo
 Then that's everything. 24 readers, no stream, and we stay under the limit. Thanks, all.` },
+
+  { title: "Launch handover", text: `Quick sync with Thabo, he needs to fix the login bug by Friday and Sarah is sending the client deck tomorrow. Oh, also remind me to book the venue next week. Important: the launch is on hold until the login works.
+
+A bit more on each, before I forget.
+
+The login only fails for people with a plus sign in their email address, about one in fifty. Thabo found the cause. He hoped to finish today, but the fix needs its own test, so we left it at Friday. Once the fix is in, Mandla will test the login on three phones.
+
+The slides for the client deck look good, and Sarah has the numbers. Only the two customer quotes are missing. Joost will send Sarah the quotes today before 17:00. No prices in the deck. We decided that together, because the new price list isn't approved yet. The client will ask for them anyway, so our answer is: after the launch.
+
+The venue needs room for about 60 people, no stairs, and it should be close to the station. The Foundry is our favourite, and it has its own sound system. We could maybe stream the evening too, but that's just an idea for now.
+
+The press release is approved and the invitations are out, so nobody has to chase those. 43 people have already said yes.
+
+It's still open who welcomes the guests at the door. Nobody has taken that yet. And if the login isn't fixed by Friday, the launch moves and every invitation needs a correction.` },
+
+  { title: "Project Oryx", text: `Transcript: Project Oryx — Q1 Enterprise API & Billing Migration Sync
+Recording exported from Teams (raw unedited auto-captions)
+
+[00:00:14] Thandeka: Morning everyone, sorry for the echo—let me mute my laptop mic. Okay, can everyone hear me clearly now?
+[00:00:28] Marcus: Loud and clear. Let's make this quick because I have a hard stop at 10:30 for the vendor call.
+[00:00:41] Thandeka: Cool. So this is our Q1 kickoff for Project Oryx. We have a lot to unpack across the legacy billing migration, the new webhook retry worker, security pen-testing, and the client sandbox rollout. Before we dive into tasks, let's lock in the big constraints from leadership: first, the total Q1 cloud infrastructure budget is capped at R85,000 per month—no new GPU or dedicated Redis clusters without CFO sign-off. Second, we agreed yesterday with executive steering that the production cutover date is permanently fixed for 26 February 2027.
+[00:01:35] Naledi: Noted on the R85k cap and the 26 Feb cutover. Let's start with the legacy PostgreSQL billing migration. Last week we thought we still needed to clean up the orphaned invoice rows, right?
+[00:01:52] Devin: Actually, good news on that—I finished running the orphaned invoice cleanup script over the weekend and verified all 18,400 rows in staging. So the data cleanup is 100% done, nobody needs to touch that.
+[00:02:14] Thandeka: Awesome, thank you Devin! What about the actual schema migration runbook for production? Who is writing that?
+[00:02:29] Devin: I can write the production schema migration runbook and share it with the team. Let's say by Wednesday afternoon? Yeah, put me down to finish the production schema migration runbook by Wednesday afternoon.
+[00:02:51] Marcus: Wait—before we move off databases, what about the read-replica failover test? Earlier we discussed doing that by Thursday this week.
+[00:03:10] Naledi: Honestly, staging is going to be hammered by QA until Thursday, so doing a failover drill on Thursday will block everyone. Let's push the read-replica failover test out to next week Friday, 15 January. Marcus, can you own that failover drill?
+[00:03:32] Marcus: Yeah, fine by me. I'll run the read-replica failover test on 15 January. Also, someone asked in Slack if we should migrate the old SOAP XML endpoints to GraphQL during this sprint.
+[00:03:54] Thandeka: Hard no on GraphQL. We explicitly rejected the GraphQL rewrite because it adds six weeks of risk. Keep the existing REST wrappers as-is.
+[00:04:15] Naledi: Agreed. Now let's talk about the webhook retry worker. Right now, if a client endpoint times out, our worker drops the payload after one retry. We need exponential backoff implemented before the security audit. Kabelo, are you taking the webhook retry worker?
+[00:04:42] Kabelo: Eish, I would love to, but I'm completely swamped with the OAuth token rotation tickets until Friday—so I have to pass on the webhook retry worker. Maybe Devin or Priya can take it?
+[00:05:03] Priya: I can jump on the webhook retry worker! Let me check my calendar... I'll have the exponential backoff logic implemented and pushed to staging by Friday before 16:00.
+[00:05:25] Thandeka: Legend, thanks Priya. Make sure it's before 16:00 on Friday so QA can run overnight tests. Speaking of Kabelo—Kabelo, since you're on the OAuth token rotation tickets, when will the production key-rotation PR be ready for review?
+[00:05:48] Kabelo: I'll submit the OAuth production key-rotation PR tomorrow morning before 10:30.
+[00:06:05] Marcus: Great. What about the external penetration test scope document for CyberShield? Someone needs to send them the updated API endpoint inventory, but I don't think anyone on this call owns vendor procurement yet.
+[00:06:24] Thandeka: Good catch. Leave sending the API endpoint inventory to CyberShield unassigned for now—I'll bring it up at tomorrow's ops standup to see who from SecOps takes it. There's no exact date on it yet, just sometime next week.
+[00:06:50] Naledi: One more thing on compliance: we need an updated POPIA data-retention addendum signed off by legal. Naledi—meaning me—I'll draft the POPIA data-retention addendum and email it to legal by Thursday, 7 January.
+[00:07:18] Devin: Wait a second, let me interrupt before we wrap up! About that production schema migration runbook I volunteered for earlier—I just remembered I have client onboarding workshops all day Wednesday. Can I have until Friday afternoon instead of Wednesday afternoon to finish the schema migration runbook?
+[00:07:42] Thandeka: Totally fine, Devin. Let's relax that deadline: finish the production schema migration runbook by Friday afternoon instead of Wednesday.
+[00:08:01] Priya: Oh, and one tiny housekeeping item—should we book the Rosebank training room for the dry-run rehearsal?
+[00:08:12] Thandeka: Hold off on booking the Rosebank training room until executive steering confirms travel budgets next week. Do not book it yet.
+[00:08:28] Marcus: Okay, I have to drop for my 10:30 call! Let's recap: Project Oryx is moving forward, no GraphQL, R85k monthly cloud cap, and everyone knows their deliverables. Cheers folks!` },
 ];
 
 /** Whether a text is an unmodified example. */

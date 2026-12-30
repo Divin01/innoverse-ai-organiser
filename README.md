@@ -10,7 +10,7 @@ Built with Next.js, React, FastAPI, DeepSeek and Cloud Firestore, and hosted on 
 
 ## Try the workflow
 
-For a quick look, open the app, pick any meeting under **Try an example** and choose **Organise**. The AI model reads the examples in the same way as your own notes. They carry no date, so Mira first asks when the meeting was. No sign-in is needed.
+For a quick look, open the app, pick any meeting under **Try an example** and choose **Organise**. The AI model reads the examples in the same way as your own notes. The dates in **Project Oryx** are enough for Mira to work out the day of the meeting. The others carry no date, so Mira first asks when the meeting was. No sign-in is needed.
 
 This walkthrough covers the main features:
 
@@ -194,16 +194,15 @@ npx firebase-tools emulators:exec --project demo-mira "python -m pytest server -
 | [Saving](tests/sync.test.mjs), [past chats](tests/chats.test.mjs) and [storage](server/tests/test_storage.py) | Changes from two tabs, lost connections, deletions and separate guests. |
 | [PDF export](server/tests/test_documents.py) | Several pages, literal text and task details. |
 
-The first five meetings are available under **Try an example**. The other three are longer transcripts to paste.
+The first five meetings are available under **Try an example**, in the same order. The other two are transcripts to paste.
 
 | Meeting | What to check |
 | --- | --- |
-| Design review | Amina’s deadline has a time, and Zoë’s invitations move from Friday to Monday. Two tasks have no owner. The dark theme and the finished address form are not tasks. |
-| Voice-note transcript | The recipient of the recap is not its owner. The budget sheet is due on Friday instead of today. |
-| Project catch-up | The tentative colour change and the withdrawn blog posts are not tasks. “Next week” has no exact date. |
+| [Project Oryx](tests/oryx.txt) | Six open tasks and no meeting date. Mira dates it to Tuesday 5 January 2027 without asking, moves the runbook to Friday and leaves the CyberShield request without an owner. |
 | Launch handover | Two deadlines cross the year boundary. The login fix is due on Friday, although Thabo first hoped to finish today. The venue task has no exact date. |
 | Team transcript | The poster has no confirmed deadline, and the unidentified volunteer stays unnamed. Lwazi prints the reading packs by Friday instead of Tumi. Asking the author for permission is a task without an owner. |
-| [Project Oryx](tests/oryx.txt) | Six open tasks and no meeting date. Mira dates it to Tuesday 5 January 2027 without asking, moves the runbook to Friday and leaves the CyberShield request without an owner. |
+| Voice-note transcript | The recipient of the recap is not its owner. The budget sheet is due on Friday instead of today. |
+| Design review | Amina’s deadline has a time, and Zoë’s invitations move from Friday to Monday. Two tasks have no owner. The dark theme and the finished address form are not tasks. |
 | [Project Khanya](tests/khanya.txt) | Two possible meeting days. Mira asks whether it was Tuesday 5 or Wednesday 6 January, and which part of “Tuesday, 14 January” is correct. |
 | [Client rollout](tests/rollout.txt) | Five open tasks and a changed deadline. The completed migration, the rejected colour change and the paused room booking are not tasks. |
 

@@ -73,7 +73,15 @@ test("the transcript keeps discussion separate from commitments", () => {
 });
 
 test("missing dates and owners stay unknown, including an ambiguous week", () => {
-  const { tasks } = draftNote(samples[2].text, reference);
+  const { tasks } = draftNote(`Project catch-up, new website
+
+We might change the colour palette at some point.
+
+TODO: Review the accessibility feedback.
+TODO: Find out why messages from the contact form end up in spam.
+- Organise a planning session next week.
+- Femi will replace the two small photos by tomorrow.
+- Helena will write the privacy text and send it to the client by Friday at 12:00.`, reference);
   const [known, unknown] = [tasks.filter(t => t.owner), tasks.filter(t => !t.owner)];
   assert.deepEqual(known.map(t => [t.owner, t.date, t.time]), [["Femi", "2027-01-01", undefined], ["Helena", "2027-01-01", "12:00"]]);
   assert.equal(unknown.length, 3);
@@ -83,18 +91,20 @@ test("missing dates and owners stay unknown, including an ambiguous week", () =>
   assert.equal(draftNote("Send report by 2026-02-30", reference).tasks[0].date, "");
 });
 
-test("examples are complete meetings with relative deadlines", () => {
+test("examples are complete meetings, and only Project Oryx has fixed dates", () => {
   const months = "january|february|march|april|may|june|july|august|september|october|november|december";
   for (const { title, text } of samples) {
     // Notes of at least 1,200 characters are read twice.
     assert.ok(text.length >= 1200, title);
-    assert.doesNotMatch(text, new RegExp("\\b(?:\\d{1,2} (?:" + months + ")|(?:" + months + ") \\d|20\\d\\d|\\d{1,2}/\\d)", "i"), title);
+    const dates = new RegExp("\\b(?:\\d{1,2} (?:" + months + ")|(?:" + months + ") \\d|20\\d\\d|\\d{1,2}/\\d)", "i");
+    assert.equal(dates.test(text), title === "Project Oryx", title);
     // A line such as "Venue: about 60 people" would be parsed as a speaker turn.
-    if (title !== "Team transcript") assert.doesNotMatch(text, /^(?!TODO)[A-Z][\w ]{1,30}:/m, title);
+    if (!["Team transcript", "Project Oryx"].includes(title)) assert.doesNotMatch(text, /^(?!TODO)[A-Z][\w ]{1,30}:/m, title);
     assert.ok(isExample("\n" + text + "\n"));
     assert.ok(!isExample(text + "\nAlso call Sam."));
   }
-  assert.equal(new Set(samples.map(sample => sample.title)).size, 5);
+  assert.deepEqual(samples.map(sample => sample.title).reverse(),
+    ["Project Oryx", "Launch handover", "Team transcript", "Voice-note transcript", "Design review"]);
   // Topic words such as "design" must not suggest an unrelated project.
   const { projects } = exampleData(reference);
   assert.deepEqual(samples.filter(({ text }) => projectSuggestion(text, undefined, projects)?.existing).map(({ title }) => title), ["Design review"]);
